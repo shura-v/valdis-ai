@@ -202,6 +202,133 @@ final class ToolsSettingsFeatureTests: XCTestCase {
         XCTAssertTrue(didCancel.value)
     }
 
+    func testWebSearchProviderAndSearXNGSettingsPersistToDefaults() async {
+        let persistedStrings = LockIsolated<[(key: String, value: String?)]>([])
+        let store = TestStore(initialState: ToolsSettingsFeature.State()) {
+            ToolsSettingsFeature()
+        } withDependencies: {
+            var defaults = DefaultsClient.testValue
+            defaults.setString = { value, key in
+                persistedStrings.withValue { writes in
+                    writes.append((key: key.rawValue, value: value))
+                }
+            }
+            $0.defaults = defaults
+        }
+
+        await store.send(.setWebSearchProviderKind(.searxng)) {
+            $0.webSearchProviderKind = .searxng
+        }
+        await store.send(.setWebSearchSearXNGBaseURL("  https://search.example.com/ui  ")) {
+            $0.webSearchSearXNGBaseURL = "  https://search.example.com/ui  "
+        }
+        await store.send(.setWebSearchSearXNGAuthMode(.bearer)) {
+            $0.webSearchSearXNGAuthMode = .bearer
+        }
+        await store.send(.setWebSearchSearXNGBaseURL("   ")) {
+            $0.webSearchSearXNGBaseURL = "   "
+        }
+
+        await store.finish()
+
+        XCTAssertEqual(
+            persistedStrings.value.map { "\($0.key)=\($0.value ?? "nil")" },
+            [
+                "\(DefaultsKey<String>.webSearchProviderKind.rawValue)=\(WebSearchProviderKind.searxng.rawValue)",
+                "\(DefaultsKey<String>.webSearchSearXNGBaseURL.rawValue)=https://search.example.com/ui",
+                "\(DefaultsKey<String>.webSearchSearXNGAuthMode.rawValue)=\(SearXNGAuthMode.bearer.rawValue)",
+                "\(DefaultsKey<String>.webSearchSearXNGBaseURL.rawValue)=nil"
+            ]
+        )
+    }
+
+    func testWebSearchSecretSetDeleteAndHasSecretFlowsUseSecretsClient() async {
+        let braveRef = WebSearchKeychainRef.apiKey(for: .brave)
+        let bearerRef = WebSearchKeychainRef.searxngBearerToken
+        let storedRefs = LockIsolated<Set<String>>([braveRef, bearerRef])
+        let setCalls = LockIsolated<[(secret: String, ref: String)]>([])
+        let deleteCalls = LockIsolated<[String]>([])
+
+        let store = TestStore(initialState: ToolsSettingsFeature.State()) {
+            ToolsSettingsFeature()
+        } withDependencies: {
+            $0.defaults = .testValue
+            $0.secretsClient = SecretsClient(
+                hasSecret: { ref in
+                    storedRefs.value.contains(ref)
+                },
+                setSecret: { secret, ref in
+                    setCalls.withValue { $0.append((secret: secret, ref: ref)) }
+                    _ = storedRefs.withValue { $0.insert(ref) }
+                },
+                deleteSecret: { ref in
+                    deleteCalls.withValue { $0.append(ref) }
+                    _ = storedRefs.withValue { $0.remove(ref) }
+                }
+            )
+        }
+
+        await store.send(.loadWebSearchSettings)
+        await store.receive(.webSearchSettingsLoaded(
+            ToolsSettingsFeature.WebSearchSettingsPayload(
+                providerKind: .brave,
+                searxngBaseURL: "",
+                searxngAuthMode: .none,
+                hasStoredBraveAPIKey: true,
+                hasStoredSearXNGBearerToken: true
+            )
+        )) {
+            $0.webSearchProviderKind = .brave
+            $0.webSearchSearXNGBaseURL = ""
+            $0.webSearchSearXNGAuthMode = .none
+            $0.hasStoredBraveAPIKey = true
+            $0.hasStoredSearXNGBearerToken = true
+            $0.webSearchSecretError = nil
+            $0.webSearchTestStatus = .idle
+        }
+
+        await store.send(.setWebSearchBraveAPIKey(" brave-token ")) {
+            $0.webSearchBraveAPIKey = " brave-token "
+        }
+        await store.send(.saveWebSearchBraveAPIKey)
+        await store.receive(.webSearchSecretOperationResponse(.saveBraveAPIKey, .success(true))) {
+            $0.hasStoredBraveAPIKey = true
+            $0.webSearchBraveAPIKey = ""
+        }
+
+        await store.send(.clearWebSearchBraveAPIKey)
+        await store.receive(.webSearchSecretOperationResponse(.clearBraveAPIKey, .success(false))) {
+            $0.hasStoredBraveAPIKey = false
+            $0.webSearchBraveAPIKey = ""
+        }
+
+        await store.send(.setWebSearchSearXNGBearerToken(" bearer-token ")) {
+            $0.webSearchSearXNGBearerToken = " bearer-token "
+        }
+        await store.send(.saveWebSearchSearXNGBearerToken)
+        await store.receive(.webSearchSecretOperationResponse(.saveSearXNGBearerToken, .success(true))) {
+            $0.hasStoredSearXNGBearerToken = true
+            $0.webSearchSearXNGBearerToken = ""
+        }
+
+        await store.send(.clearWebSearchSearXNGBearerToken)
+        await store.receive(.webSearchSecretOperationResponse(.clearSearXNGBearerToken, .success(false))) {
+            $0.hasStoredSearXNGBearerToken = false
+            $0.webSearchSearXNGBearerToken = ""
+        }
+
+        await store.finish()
+
+        XCTAssertEqual(
+            setCalls.value.map { "\($0.ref)=\($0.secret)" },
+            [
+                "\(braveRef)=brave-token",
+                "\(bearerRef)=bearer-token"
+            ]
+        )
+        XCTAssertEqual(deleteCalls.value, [braveRef, bearerRef])
+    }
+
     func testWebSearchSecretSaveAndClearInvalidateToolCatalog() async {
         let invalidationCount = LockIsolated(0)
         let store = TestStore(initialState: ToolsSettingsFeature.State()) {
