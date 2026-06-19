@@ -1,3 +1,6 @@
+## 2026-06-19 19:54 – Prefer SearXNG in Web Search setup
+- Put SearXNG first in the Web Search provider setup flow and use it as the default provider for new Web Search settings.
+
 ## 2026-06-19 18:14 – Fix local attachment-only edits
 - Allowed local message edits with attachments and empty text to pass backend validation, matching the chat reducer behavior and preserving attachment-only user messages.
 
