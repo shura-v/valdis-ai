@@ -1,3 +1,6 @@
+## 2026-06-19 18:14 – Fix local attachment-only edits
+- Allowed local message edits with attachments and empty text to pass backend validation, matching the chat reducer behavior and preserving attachment-only user messages.
+
 ## 2026-06-19 17:52 – Show active tool execution in chat
 - Added shared tool execution status tracking for local tool calls and surfaced active/used tool names in the chat status indicator during an inference.
 - Renamed the app-owned Web Search runtime tool to `app_web_search` while keeping the persisted `web_search` id stable.
