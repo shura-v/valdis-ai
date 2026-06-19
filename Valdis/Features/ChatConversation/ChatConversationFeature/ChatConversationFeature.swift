@@ -115,7 +115,7 @@ struct ChatConversationFeature {
     @CasePathable
     enum Action: Equatable {
         case setActiveConversation(UUID?)
-        case sendText(String)
+        case sendText(String, attachmentIDs: [UUID] = [])
         case updateDraft(String)
         case addAttachments([AttachmentRef])
         case removeAttachment(UUID)

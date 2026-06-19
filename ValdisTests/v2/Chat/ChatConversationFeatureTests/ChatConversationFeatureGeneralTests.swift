@@ -210,6 +210,132 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
         }
     }
 
+    func testSameActiveConversationStartsToolExecutionStatusObservation() async {
+        let conversationID = UUID()
+        let toolCallID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost:11434"
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let stream = AsyncStream<[ToolExecutionStatus]>.makeStream()
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                connectionState: .connected,
+                sessionState: sessionState
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSettings = .testValue
+            $0.toolExecutionStatus = ToolExecutionStatusClient(
+                observe: { id in
+                    XCTAssertEqual(id, conversationID)
+                    return stream.stream
+                }
+            )
+        }
+
+        await store.send(.setActiveConversation(conversationID))
+
+        stream.continuation.yield([
+            ToolExecutionStatus(
+                id: toolCallID,
+                conversationID: conversationID,
+                toolName: WebSearchTool.name,
+                displayName: WebSearchTool.displayName,
+                startedAt: Date(timeIntervalSince1970: 1)
+            )
+        ])
+
+        await store.receive(._toolExecutionStatusUpdated([
+            ToolExecutionStatus(
+                id: toolCallID,
+                conversationID: conversationID,
+                toolName: WebSearchTool.name,
+                displayName: WebSearchTool.displayName,
+                startedAt: Date(timeIntervalSince1970: 1)
+            )
+        ])) {
+            $0.activeToolDisplayNames = [WebSearchTool.displayName]
+        }
+
+        stream.continuation.yield([])
+        await store.receive(._toolExecutionStatusUpdated([]))
+
+        await store.send(.sessionEvent(.responseCompleted(
+            ConversationResponseCompletedEvent(
+                conversationID: conversationID,
+                responseID: UUID(),
+                updatedAt: Date(timeIntervalSince1970: 2)
+            )
+        ))) {
+            $0.activeToolDisplayNames = []
+        }
+    }
+
+    func testResponseCreatedClearsPreviousToolDisplayNames() async {
+        let conversationID = UUID()
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                activeToolDisplayNames: [WebSearchTool.displayName]
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(.sessionEvent(.responseCreated(
+            ConversationResponseCreatedEvent(
+                conversationID: conversationID,
+                responseID: UUID(),
+                createdAt: Date(timeIntervalSince1970: 1),
+                model: "llm"
+            )
+        ))) {
+            $0.presentedError = nil
+            $0.presentedAppError = nil
+            $0.activeToolDisplayNames = []
+        }
+    }
+
+    func testConversationStreamingSnapshotClearsPreviousToolDisplayNames() async {
+        let conversationID = UUID()
+        let timestamp = Date(timeIntervalSince1970: 1)
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                conversationState: .idle,
+                activeToolDisplayNames: [WebSearchTool.displayName]
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        await store.send(.conversationSnapshotUpdated(
+            ConversationSnapshot(
+                id: conversationID,
+                title: nil,
+                createdAt: timestamp,
+                lastActivityAt: timestamp,
+                state: .streaming
+            )
+        )) {
+            $0.conversationState = .streaming
+            $0.activeToolDisplayNames = []
+        }
+    }
+
     func testIsSendingClearsAfterConversationCreationSyncCompletion() async {
         let newConversationID = UUID()
         let messageID = UUID()
@@ -259,7 +385,6 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
         store.exhaustivity = .off
 
         await store.send(._sendTextValidated("Hello")) {
-            $0.sendValidationState = .accepted
             $0.activeConversationId = newConversationID
             $0.connectionState = .connecting
             $0.isSending = true
@@ -283,6 +408,95 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.isSending = false
             $0.presentedError = nil
         }
+    }
+
+    func testNewConversationStartsToolExecutionStatusObservation() async {
+        let newConversationID = UUID()
+        let messageID = UUID()
+        let toolCallID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { nil },
+            llmProvider: { provider },
+            llmContext: { LlmSelectionContext(selection: nil, provider: provider) }
+        )
+        let uuidValues = LockIsolated([newConversationID, messageID])
+        let stream = AsyncStream<[ToolExecutionStatus]>.makeStream()
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: nil,
+                sessionState: sessionState
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.serverBackedMessageFacet = .testValue
+            $0.localMessageFacet = .testValue
+            $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
+            $0.history = .noop
+            $0.historySyncStateClient = HistorySyncStateClientStub()
+            $0.toolExecutionStatus = ToolExecutionStatusClient(
+                observe: { id in
+                    XCTAssertEqual(id, newConversationID)
+                    return stream.stream
+                }
+            )
+            $0.uuid = IdGenerator {
+                uuidValues.withValue { $0.removeFirst() }
+            }
+            $0.date = .constant(Date(timeIntervalSince1970: 1_700_000_000))
+        }
+
+        store.exhaustivity = .off
+
+        await store.send(._sendTextValidated("Hello")) {
+            $0.activeConversationId = newConversationID
+            $0.connectionState = .connecting
+            $0.isSending = true
+            $0.isSessionConnected = false
+            $0.hasRequestedPrimarySync = false
+            $0.isFlushInFlight = false
+        }
+
+        stream.continuation.yield([
+            ToolExecutionStatus(
+                id: toolCallID,
+                conversationID: newConversationID,
+                toolName: WebSearchTool.name,
+                displayName: WebSearchTool.displayName,
+                startedAt: Date(timeIntervalSince1970: 1)
+            )
+        ])
+
+        await store.receive(._toolExecutionStatusUpdated([
+            ToolExecutionStatus(
+                id: toolCallID,
+                conversationID: newConversationID,
+                toolName: WebSearchTool.name,
+                displayName: WebSearchTool.displayName,
+                startedAt: Date(timeIntervalSince1970: 1)
+            )
+        ])) {
+            $0.activeToolDisplayNames = [WebSearchTool.displayName]
+        }
+
+        stream.continuation.finish()
+        await store.finish()
     }
 
     func testSessionConnectivityChangedEmitsConnectedEvent() async {

@@ -25,7 +25,7 @@ There are also cloud providers (your own API keys), and offline mode via Apple F
 **Links**
 
 * [Official website](https://valdis.app)
-* [GitHub (issues + macOS releases)](https://github.com/valdis-app/valdis)
+* [GitHub (issues + macOS releases)](https://github.com/shura-v/valdis)
 * [iOS App Store](https://apps.apple.com/app/id6757744130)
 
 

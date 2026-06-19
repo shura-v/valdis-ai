@@ -1,10 +1,13 @@
 import Foundation
+import Logging
 
 extension InferenceRunner {
     static func makeToolLoopStream(
         runtimeStore: ConversationRuntimeStore,
         toolExecutor: ToolExecutorClient,
         clientToolExecutionBroker: ClientToolExecutionBroker?,
+        toolExecutionStatusTracker: ToolExecutionStatusTracker?,
+        logger: Logger,
         now: @escaping @Sendable () -> Date,
         request: InferenceRequest,
         conversationId: UUID,
@@ -57,6 +60,8 @@ extension InferenceRunner {
                                         runtimeStore: runtimeStore,
                                         toolExecutor: toolExecutor,
                                         clientToolExecutionBroker: clientToolExecutionBroker,
+                                        toolExecutionStatusTracker: toolExecutionStatusTracker,
+                                        logger: logger,
                                         now: now,
                                         request: request,
                                         conversationId: conversationId,
@@ -149,6 +154,8 @@ extension InferenceRunner {
         runtimeStore: ConversationRuntimeStore,
         toolExecutor: ToolExecutorClient,
         clientToolExecutionBroker: ClientToolExecutionBroker?,
+        toolExecutionStatusTracker: ToolExecutionStatusTracker?,
+        logger: Logger,
         now: @escaping @Sendable () -> Date,
         request: InferenceRequest,
         conversationId: UUID,
@@ -202,9 +209,43 @@ extension InferenceRunner {
                 continue
             }
             let rawOutcome: ToolExecutionOutcome
-            if request.tools.isEmpty == false,
+            let hostToolNames = request.tools.filter(\.enabled).map(\.name).joined(separator: ",")
+            let clientToolNames = request.clientTools.filter(\.enabled).map(\.name).joined(separator: ",")
+            let registryToolKnown = ClientToolRegistry.tool(named: pendingToolCall.toolName) != nil
+            let shouldExecuteRemotely = request.tools.isEmpty == false
+                && request.realtimeClientID != nil
+                && request.clientTools.contains { $0.enabled && $0.name == pendingToolCall.toolName }
+                && clientToolExecutionBroker != nil
+            logger.info(
+                "Executing tool call",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "responseId": .string(responseId.uuidString),
+                    "toolCallId": .string(pendingToolCall.toolCallID.uuidString),
+                    "providerToolCallId": .string(pendingToolCall.providerToolCallID),
+                    "toolName": .string(pendingToolCall.toolName),
+                    "executionRoute": .string(shouldExecuteRemotely ? "remote_client" : "local_executor"),
+                    "registryToolKnown": .string(registryToolKnown ? "true" : "false"),
+                    "hostToolNames": .string(hostToolNames),
+                    "clientToolNames": .string(clientToolNames),
+                    "hasRealtimeClientId": .string(request.realtimeClientID == nil ? "false" : "true")
+                ]
+            )
+            if let toolExecutionStatusTracker {
+                await toolExecutionStatusTracker.start(
+                    requestID: pendingToolCall.toolCallID,
+                    conversationID: conversationId,
+                    toolName: pendingToolCall.toolName,
+                    displayName: toolDisplayName(
+                        for: pendingToolCall.toolName,
+                        request: request
+                    ),
+                    startedAt: now()
+                )
+            }
+
+            if shouldExecuteRemotely,
                let clientId = request.realtimeClientID,
-               request.clientTools.contains(where: { $0.enabled && $0.name == pendingToolCall.toolName }),
                let clientToolExecutionBroker {
                 do {
                     rawOutcome = try await clientToolExecutionBroker.execute(
@@ -214,6 +255,9 @@ extension InferenceRunner {
                         request: executionRequest
                     )
                 } catch is CancellationError {
+                    if let toolExecutionStatusTracker {
+                        await toolExecutionStatusTracker.finish(requestID: pendingToolCall.toolCallID)
+                    }
                     return nil
                 } catch {
                     rawOutcome = .failure(AppError.from(error))
@@ -235,10 +279,16 @@ extension InferenceRunner {
                         try await toolExecutor.execute(executionRequest)
                     }
                 } catch is CancellationError {
+                    if let toolExecutionStatusTracker {
+                        await toolExecutionStatusTracker.finish(requestID: pendingToolCall.toolCallID)
+                    }
                     return nil
                 } catch {
                     rawOutcome = .failure(AppError.from(error))
                 }
+            }
+            if let toolExecutionStatusTracker {
+                await toolExecutionStatusTracker.finish(requestID: pendingToolCall.toolCallID)
             }
 
             let outcome = if let tool = ClientToolRegistry.tool(named: executionRequest.toolName) {
@@ -256,6 +306,16 @@ extension InferenceRunner {
 
             switch outcome {
             case let .success(result):
+                logger.info(
+                    "Tool call completed",
+                    metadata: [
+                        "conversationId": .string(conversationId.uuidString),
+                        "responseId": .string(responseId.uuidString),
+                        "toolCallId": .string(pendingToolCall.toolCallID.uuidString),
+                        "providerToolCallId": .string(pendingToolCall.providerToolCallID),
+                        "toolName": .string(pendingToolCall.toolName)
+                    ]
+                )
                 providerToolCalls.append(providerToolCall)
                 results.append(result)
                 continuation.yield(
@@ -274,6 +334,17 @@ extension InferenceRunner {
                 )
 
             case let .recoverable(result, appError):
+                logger.warning(
+                    "Tool call returned recoverable error",
+                    metadata: [
+                        "conversationId": .string(conversationId.uuidString),
+                        "responseId": .string(responseId.uuidString),
+                        "toolCallId": .string(pendingToolCall.toolCallID.uuidString),
+                        "providerToolCallId": .string(pendingToolCall.providerToolCallID),
+                        "toolName": .string(pendingToolCall.toolName),
+                        "appErrorCode": .string(appError.code.stableCode)
+                    ]
+                )
                 providerToolCalls.append(providerToolCall)
                 results.append(result)
                 continuation.yield(
@@ -294,6 +365,18 @@ extension InferenceRunner {
                 continue
 
             case let .failure(appError):
+                logger.error(
+                    "Tool call failed",
+                    metadata: [
+                        "conversationId": .string(conversationId.uuidString),
+                        "responseId": .string(responseId.uuidString),
+                        "toolCallId": .string(pendingToolCall.toolCallID.uuidString),
+                        "providerToolCallId": .string(pendingToolCall.providerToolCallID),
+                        "toolName": .string(pendingToolCall.toolName),
+                        "appErrorCode": .string(appError.code.stableCode),
+                        "appErrorDetails": .string(appError.details?.entries.description ?? "")
+                    ]
+                )
                 providerToolCalls.append(providerToolCall)
                 continuation.yield(
                     .toolCall(
@@ -351,6 +434,24 @@ extension InferenceRunner {
             .first(where: { $0.enabled && $0.name == toolName })?
             .execution_policy
         ?? .init()
+    }
+
+    private static func toolDisplayName(
+        for toolName: String,
+        request: InferenceRequest
+    ) -> String {
+        request.tools
+            .first(where: { $0.enabled && $0.name == toolName })?
+            .display_name
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .nonEmpty
+        ?? request.clientTools
+            .first(where: { $0.enabled && $0.name == toolName })?
+            .display_name
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .nonEmpty
+        ?? ClientToolRegistry.tool(named: toolName)?.displayName
+        ?? toolName
     }
 
     private static func mergedCompletedMessage(

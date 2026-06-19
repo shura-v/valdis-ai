@@ -224,6 +224,171 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
         await coordinator.stop()
     }
 
+    func testWebSearchAdvertisedEnabledWhenIntentAndBraveKeyArePresent() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: [],
+            useServerTools: false,
+            webSearchEnabled: true
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
+            secrets: SecretsClient(hasSecret: { ref in
+                ref == WebSearchKeychainRef.apiKey(for: .brave)
+            })
+        )
+
+        await coordinator.start()
+
+        let envelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+        let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
+        XCTAssertEqual(
+            event.tools,
+            expectedKnownTools(
+                locationEnabled: false,
+                currentDateTimeEnabled: false,
+                webSearchEnabled: true
+            )
+        )
+
+        await coordinator.stop()
+    }
+
+    func testEnabledLocalToolsDoesNotEnableWebSearch() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: [WebSearchTool.id],
+            useServerTools: false,
+            webSearchEnabled: false
+        )
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
+            secrets: SecretsClient(hasSecret: { _ in true })
+        )
+
+        await coordinator.start()
+
+        let envelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+        let event = try XCTUnwrap(envelope.decode(ClientToolsUpdatedEvent.self))
+        XCTAssertEqual(
+            event.tools,
+            expectedKnownTools(
+                locationEnabled: false,
+                currentDateTimeEnabled: false,
+                webSearchEnabled: false
+            )
+        )
+
+        await coordinator.stop()
+    }
+
+    func testWebSearchSecretInvalidationResendsAdvertisedSnapshot() async throws {
+        let transport = RecordingTransportConnection()
+        let defaultsStore = DefaultsHarness(
+            useTools: true,
+            enabledLocalTools: [],
+            useServerTools: false,
+            webSearchEnabled: true
+        )
+        let hasBraveKey = LockedValue(false)
+        let invalidation = ToolCatalogInvalidationHarness()
+        let sessions = CapabilitySessionsHarness(
+            transport: transport,
+            initialState: SessionState(
+                capability: .llm,
+                provider: ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "wss://example.invalid"
+                ),
+                phase: .connected,
+                failure: nil
+            )
+        )
+        let coordinator = ClientToolsSessionCoordinator(
+            capabilitySessions: sessions.client,
+            defaults: defaultsStore.client,
+            locationAuthorization: .testValue,
+            secrets: SecretsClient(hasSecret: { ref in
+                ref == WebSearchKeychainRef.apiKey(for: .brave) && hasBraveKey.get()
+            }),
+            toolCatalogInvalidation: invalidation.client
+        )
+
+        await coordinator.start()
+
+        let firstEnvelope = try await waitForEnvelope(on: transport, matching: .clientToolsUpdated)
+        let firstEvent = try XCTUnwrap(firstEnvelope.decode(ClientToolsUpdatedEvent.self))
+        XCTAssertEqual(
+            firstEvent.tools,
+            expectedKnownTools(
+                locationEnabled: false,
+                currentDateTimeEnabled: false,
+                webSearchEnabled: false
+            )
+        )
+        let initialCount = await transport.commands().count
+
+        hasBraveKey.set(true)
+        invalidation.invalidate()
+
+        try await waitForCondition(timeout: 2) {
+            await transport.commands().count > initialCount
+        }
+
+        let commands = await transport.commands()
+        let lastEnvelope = try XCTUnwrap(commands.last?.realtimeEnvelope)
+        let lastEvent = try XCTUnwrap(lastEnvelope.decode(ClientToolsUpdatedEvent.self))
+        XCTAssertEqual(
+            lastEvent.tools,
+            expectedKnownTools(
+                locationEnabled: false,
+                currentDateTimeEnabled: false,
+                webSearchEnabled: true
+            )
+        )
+
+        await coordinator.stop()
+    }
+
     func testToolExecuteRequestRunsClientExecutorAndSendsResult() async throws {
         let transport = RecordingTransportConnection()
         let defaultsStore = DefaultsHarness(
@@ -430,7 +595,6 @@ final class ClientToolsSessionCoordinatorTests: XCTestCase {
 
         await task.value
 
-        let commands = await transport.commands()
         let resultEnvelope = try await waitForEnvelope(on: transport, matching: .toolExecuteResult)
         let resultEvent = try XCTUnwrap(resultEnvelope.decode(ToolExecuteResultEvent.self))
         XCTAssertEqual(resultEvent.request_id, requestEvent.request_id)
@@ -826,14 +990,22 @@ private final class DefaultsHarness: @unchecked Sendable {
     private var useTools: Bool
     private var enabledLocalTools: [String]
     private var useServerTools: Bool
+    private var webSearchEnabled: Bool
     private var useToolsContinuations: [UUID: AsyncStream<Bool?>.Continuation] = [:]
     private var enabledLocalToolsContinuations: [UUID: AsyncStream<[String]?>.Continuation] = [:]
     private var useServerToolsContinuations: [UUID: AsyncStream<Bool?>.Continuation] = [:]
+    private var webSearchEnabledContinuations: [UUID: AsyncStream<Bool?>.Continuation] = [:]
 
-    init(useTools: Bool, enabledLocalTools: [String], useServerTools: Bool) {
+    init(
+        useTools: Bool,
+        enabledLocalTools: [String],
+        useServerTools: Bool,
+        webSearchEnabled: Bool = false
+    ) {
         self.useTools = useTools
         self.enabledLocalTools = enabledLocalTools
         self.useServerTools = useServerTools
+        self.webSearchEnabled = webSearchEnabled
     }
 
     nonisolated var client: DefaultsClient {
@@ -843,8 +1015,11 @@ private final class DefaultsHarness: @unchecked Sendable {
                 if key.rawValue == DefaultsKey<Bool>.useTools.rawValue {
                     return self.currentUseTools()
                 }
-                guard key.rawValue == DefaultsKey<Bool>.useServerTools.rawValue else { return nil }
-                return self.currentUseServerTools()
+                if key.rawValue == DefaultsKey<Bool>.useServerTools.rawValue {
+                    return self.currentUseServerTools()
+                }
+                guard key.rawValue == DefaultsKey<Bool>.webSearchEnabled.rawValue else { return nil }
+                return self.currentWebSearchEnabled()
             },
             setBool: { _, _ in },
             observeBool: { [weak self] key in
@@ -854,13 +1029,16 @@ private final class DefaultsHarness: @unchecked Sendable {
                 if key.rawValue == DefaultsKey<Bool>.useTools.rawValue {
                     return self.observeUseTools()
                 }
-                guard key.rawValue == DefaultsKey<Bool>.useServerTools.rawValue else {
+                if key.rawValue == DefaultsKey<Bool>.useServerTools.rawValue {
+                    return self.observeUseServerTools()
+                }
+                guard key.rawValue == DefaultsKey<Bool>.webSearchEnabled.rawValue else {
                     return AsyncStream { continuation in
                         continuation.yield(nil)
                         continuation.finish()
                     }
                 }
-                return self.observeUseServerTools()
+                return self.observeWebSearchEnabled()
             },
             getInt: { _ in nil },
             setInt: { _, _ in },
@@ -920,6 +1098,12 @@ private final class DefaultsHarness: @unchecked Sendable {
         return useServerTools
     }
 
+    private func currentWebSearchEnabled() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return webSearchEnabled
+    }
+
     private func observeEnabledLocalTools() -> AsyncStream<[String]?> {
         AsyncStream { continuation in
             let id = UUID()
@@ -962,6 +1146,20 @@ private final class DefaultsHarness: @unchecked Sendable {
         }
     }
 
+    private func observeWebSearchEnabled() -> AsyncStream<Bool?> {
+        AsyncStream { continuation in
+            let id = UUID()
+            self.lock.lock()
+            webSearchEnabledContinuations[id] = continuation
+            let currentValue = webSearchEnabled
+            self.lock.unlock()
+            continuation.yield(currentValue)
+            continuation.onTermination = { @Sendable _ in
+                self.removeWebSearchEnabledContinuation(id)
+            }
+        }
+    }
+
     private func removeEnabledLocalToolsContinuation(_ id: UUID) {
         lock.lock()
         defer { lock.unlock() }
@@ -978,6 +1176,58 @@ private final class DefaultsHarness: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         useServerToolsContinuations.removeValue(forKey: id)
+    }
+
+    private func removeWebSearchEnabledContinuation(_ id: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        webSearchEnabledContinuations.removeValue(forKey: id)
+    }
+}
+
+private final class ToolCatalogInvalidationHarness: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuations: [UUID: AsyncStream<Void>.Continuation] = [:]
+
+    nonisolated var client: ClientToolCatalogInvalidationClient {
+        ClientToolCatalogInvalidationClient(
+            invalidate: { [weak self] in
+                self?.invalidate()
+            },
+            observe: { [weak self] in
+                guard let self else {
+                    return AsyncStream { continuation in
+                        continuation.finish()
+                    }
+                }
+                return self.observe()
+            }
+        )
+    }
+
+    func invalidate() {
+        lock.lock()
+        let continuations = Array(continuations.values)
+        lock.unlock()
+        continuations.forEach { $0.yield(()) }
+    }
+
+    private func observe() -> AsyncStream<Void> {
+        AsyncStream { continuation in
+            let id = UUID()
+            self.lock.lock()
+            continuations[id] = continuation
+            self.lock.unlock()
+            continuation.onTermination = { @Sendable _ in
+                self.removeContinuation(id)
+            }
+        }
+    }
+
+    private func removeContinuation(_ id: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        continuations.removeValue(forKey: id)
     }
 }
 
@@ -1198,10 +1448,12 @@ private func waitForCondition(
 
 private func expectedKnownTools(
     locationEnabled: Bool,
-    currentDateTimeEnabled: Bool
+    currentDateTimeEnabled: Bool,
+    webSearchEnabled: Bool = false
 ) -> [ToolDefinitionDTO] {
     [
         ClientToolRegistry.nearbyPlaces.definition(enabled: locationEnabled),
-        ClientToolRegistry.currentDateTime.definition(enabled: currentDateTimeEnabled)
+        ClientToolRegistry.currentDateTime.definition(enabled: currentDateTimeEnabled),
+        ClientToolRegistry.webSearch.definition(enabled: webSearchEnabled)
     ]
 }

@@ -37,85 +37,19 @@ extension ChatConversationFeature {
 
         case let .conversationSnapshotUpdated(snapshot):
             guard snapshot.id == state.activeConversationId else { return .none }
+            if snapshot.state == .streaming, state.conversationState != .streaming {
+                state.activeToolDisplayNames = []
+            }
             state.conversationState = snapshot.state
             return .none
 
         case let .setActiveConversation(id):
-            let previousConversationId = state.activeConversationId
-            let isSameConversation = previousConversationId == id
-            let providerWasNil = state.sessionState?.provider == nil
-            let wasConnected = state.hasConnectedSession
-            let shouldBootstrap = id != nil && (
-                isSameConversation == false ||
-                    providerWasNil ||
-                    wasConnected == false
-            )
+            return activateConversation(id, state: &state, mode: .selection)
 
-            if isSameConversation, shouldBootstrap == false {
-                return .none
-            }
-
-            if id == nil {
-                state.isSending = false
-                state.shouldCreateServerResponseAfterHistorySync = false
-                state.hasPendingHistorySyncRequest = false
-            } else if let previousConversationId, previousConversationId != id {
-                state.isSending = false
-                state.shouldCreateServerResponseAfterHistorySync = false
-                state.hasPendingHistorySyncRequest = false
-            }
-
-            state.activeConversationId = id
-            state.sendValidationState = .idle
-            state.pendingSendAttachmentIDs = []
-            if id == nil || (shouldBootstrap && providerWasNil) {
-                state.hasRequestedPrimarySync = false
-            }
-            state.isSessionConnected = false
-            state.presentedError = nil
-            state.presentedAppError = nil
-            state.isFlushInFlight = false
-            state.historyPhase = .idle
-            state.activeToolDisplayNames = []
-            if id == nil {
-                state.connectionState = .idle
-            } else if shouldBootstrap {
-                state.connectionState = .connecting
-            }
-
-            var effects: [Effect<Action>] = [
-                .run { [chatSettings] _ in
-                    await chatSettings.setActiveConversationId(id)
-                }
-            ]
-
-            if let previousConversationId {
-                effects.append(.cancel(id: CancelID.historySync(previousConversationId)))
-                effects.append(.cancel(id: CancelID.toolExecutionStatus(previousConversationId)))
-            }
-
-            effects.append(.cancel(id: CancelID.sessionStream))
-
-            if let id, shouldBootstrap {
-                if state.shouldSyncHistory {
-                    state.historyPhase = .syncing
-                    effects.append(historySyncEffect(conversationId: id))
-                }
-                effects.append(bootstrapSessionEffect(conversationId: id))
-            }
-            if let sessionState = state.sessionState {
-                effects.append(.send(.sessionConnectivityChanged(sessionState)))
-            }
-            if let id {
-                effects.append(toolExecutionStatusEffect(conversationId: id))
-            }
-
-            return .merge(effects)
-
-        case let .sendText(text):
+        case let .sendText(text, attachmentIDs):
             guard state.isEditing == false else { return .none }
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard normalized.isEmpty == false else { return .none }
+            guard normalized.isEmpty == false || attachmentIDs.isEmpty == false else { return .none }
             state.presentedError = nil
             state.presentedAppError = nil
             state.sendValidationState = .validating
@@ -206,7 +140,7 @@ extension ChatConversationFeature {
             guard state.isEditing else { return .none }
             guard state.editSubmissionPhase == .idle else { return .none }
             let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard normalized.isEmpty == false else { return .none }
+            guard normalized.isEmpty == false || attachmentIDs.isEmpty == false else { return .none }
             state.presentedError = nil
             state.presentedAppError = nil
             state.editSubmissionPhase = .validating
@@ -262,23 +196,22 @@ extension ChatConversationFeature {
 
             var conversationId = state.activeConversationId
             var createdConversationId: UUID?
+            var activationEffect: Effect<Action> = .none
 
             if conversationId == nil {
                 let newId = uuid.next()
                 conversationId = newId
                 createdConversationId = newId
-                state.activeConversationId = newId
-                state.presentedError = nil
-                state.presentedAppError = nil
-                state.isSessionConnected = false
-                state.hasRequestedPrimarySync = false
-                state.isFlushInFlight = false
-                state.connectionState = .connecting
+                activationEffect = activateConversation(
+                    newId,
+                    state: &state,
+                    mode: .createdFromDraft
+                )
             }
 
             guard let conversationId else { return .none }
 
-            var effects: [Effect<Action>] = []
+            var effects: [Effect<Action>] = [activationEffect]
             if let createdConversationId {
                 effects.append(.send(.delegate(.activeConversationCreated(createdConversationId))))
             }
@@ -826,7 +759,21 @@ extension ChatConversationFeature {
         return handleSessionEvent(event, state: &state)
 
     case let ._toolExecutionStatusUpdated(statuses):
-        state.activeToolDisplayNames = resolveActiveToolDisplayNames(statuses)
+        let activeToolDisplayNames = mergeActiveToolDisplayNames(
+            existing: state.activeToolDisplayNames,
+            statuses: statuses
+        )
+        if activeToolDisplayNames != state.activeToolDisplayNames {
+            conversationEventLogger.info(
+                "active_tool_status_updated",
+                metadata: [
+                    "conversationId": .string(state.activeConversationId?.uuidString ?? ""),
+                    "toolCount": .stringConvertible(activeToolDisplayNames.count),
+                    "toolNames": .string(activeToolDisplayNames.joined(separator: ","))
+                ]
+            )
+        }
+        state.activeToolDisplayNames = activeToolDisplayNames
         return .none
 
     case let ._startSession(conversationId, provider, startup):
@@ -894,6 +841,108 @@ private enum SendValidationResult: Equatable {
 }
 
 private extension ChatConversationFeature {
+    enum ConversationActivationMode {
+        case selection
+        case createdFromDraft
+    }
+
+    func activateConversation(
+        _ id: UUID?,
+        state: inout State,
+        mode: ConversationActivationMode
+    ) -> Effect<Action> {
+        let previousConversationId = state.activeConversationId
+        let isSameConversation = previousConversationId == id
+        let providerWasNil = state.sessionState?.provider == nil
+        let wasConnected = state.hasConnectedSession
+        let shouldBootstrap = mode == .selection && id != nil && (
+            isSameConversation == false ||
+                providerWasNil ||
+                wasConnected == false
+        )
+
+        if isSameConversation, shouldBootstrap == false {
+            guard let id else { return .none }
+            return toolExecutionStatusEffect(conversationId: id)
+        }
+
+        if id == nil {
+            state.isSending = false
+            state.shouldCreateServerResponseAfterHistorySync = false
+            state.hasPendingHistorySyncRequest = false
+        } else if let previousConversationId, previousConversationId != id {
+            state.isSending = false
+            state.shouldCreateServerResponseAfterHistorySync = false
+            state.hasPendingHistorySyncRequest = false
+        }
+
+        state.activeConversationId = id
+        state.sendValidationState = .idle
+        state.pendingSendAttachmentIDs = []
+        if id == nil || (shouldBootstrap && providerWasNil) || mode == .createdFromDraft {
+            state.hasRequestedPrimarySync = false
+        }
+        state.isSessionConnected = false
+        state.presentedError = nil
+        state.presentedAppError = nil
+        state.isFlushInFlight = false
+        state.historyPhase = .idle
+        state.activeToolDisplayNames = []
+        if id == nil {
+            state.connectionState = .idle
+        } else if shouldBootstrap || mode == .createdFromDraft {
+            state.connectionState = .connecting
+        }
+
+        var effects: [Effect<Action>] = [
+            .run { [chatSettings] _ in
+                await chatSettings.setActiveConversationId(id)
+            }
+        ]
+
+        if let previousConversationId {
+            effects.append(.cancel(id: CancelID.historySync(previousConversationId)))
+            effects.append(.cancel(id: CancelID.toolExecutionStatus(previousConversationId)))
+        }
+
+        effects.append(.cancel(id: CancelID.sessionStream))
+
+        if let id, shouldBootstrap {
+            if state.shouldSyncHistory {
+                state.historyPhase = .syncing
+                effects.append(historySyncEffect(conversationId: id))
+            }
+            effects.append(bootstrapSessionEffect(conversationId: id))
+        }
+        if mode == .selection, let sessionState = state.sessionState {
+            effects.append(.send(.sessionConnectivityChanged(sessionState)))
+        }
+        if let id {
+            effects.append(toolExecutionStatusEffect(conversationId: id))
+        }
+
+        return .merge(effects)
+    }
+
+    func mergeActiveToolDisplayNames(
+        existing: [String],
+        statuses: [ToolExecutionStatus]
+    ) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for name in existing {
+            let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard normalized.isEmpty == false else { continue }
+            guard seen.insert(normalized).inserted else { continue }
+            result.append(normalized)
+        }
+        for name in resolveActiveToolDisplayNames(statuses) {
+            guard seen.insert(name).inserted else { continue }
+            result.append(name)
+        }
+        return result
+    }
+
     func resolveActiveToolDisplayNames(_ statuses: [ToolExecutionStatus]) -> [String] {
         var seen = Set<String>()
         return statuses

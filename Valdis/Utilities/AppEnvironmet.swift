@@ -19,7 +19,7 @@ struct AppEnvironment {
     let mcpHelpLink = URL(string: "https://valdis.app/mcp")!
     let tailscaleHelpLink = URL(string: "https://valdis.app/tailscale")!
     let emailMeLink = URL(string: "mailto:info@valdis.app?subject=Valdis%20feedback")!
-    let issuesLink = URL(string: "https://github.com/valdis-app/valdis/issues")!
+    let issuesLink = URL(string: "https://github.com/shura-v/valdis/issues")!
 
     /// Max payload size for client-side WS/REST requests and responses.
     let clientNetworkPayloadLimitBytes: Int = 16 * 1024 * 1024
