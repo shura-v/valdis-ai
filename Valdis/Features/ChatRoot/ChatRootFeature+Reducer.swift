@@ -293,9 +293,10 @@ extension ChatRootFeature {
                 state.draftSession.shouldRestoreDraftOnCancel = true
                 return .none
 
-            case let .conversation(.sendText(text)):
+            case let .conversation(.sendText(text, attachmentIDs: attachmentIDs)):
                 let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if normalized.isEmpty == false, state.conversation.isEditing == false {
+                if normalized.isEmpty == false || attachmentIDs.isEmpty == false,
+                   state.conversation.isEditing == false {
                     state.draftSession.shouldClearNewDraftOnAccept =
                         state.conversation.activeConversationId == nil
                 }

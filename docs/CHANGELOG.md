@@ -1,3 +1,23 @@
+## 2026-06-19 17:52 – Show active tool execution in chat
+- Added shared tool execution status tracking for local tool calls and surfaced active/used tool names in the chat status indicator during an inference.
+- Renamed the app-owned Web Search runtime tool to `app_web_search` while keeping the persisted `web_search` id stable.
+
+## 2026-06-19 17:45 – Fix chat tool status lifecycle
+- Reused the conversation activation path when the first draft message creates a new conversation, so tool execution status observation starts consistently for new chats.
+- Cleared previously displayed tool names when a local conversation enters a new streaming response, preventing stale tool usage from appearing on responses that did not use tools.
+
+## 2026-06-18 22:41 – Execute Web Search tool calls
+- Routed live `web_search` execution through `WebSearchClient`, added stable `ok` / `no_results` / recoverable `error` tool outputs, and preserved cancellation plus fatal failure semantics with focused runtime tests.
+
+## 2026-06-18 22:06 – Advertise Web Search availability
+- Wired `web_search` into the client tool catalog and existing `client.tools.updated` snapshot path with separate Web Search intent, provider availability checks, and catalog invalidation after Web Search secret changes.
+
+## 2026-06-18 21:36 – Add Web Search tool intent
+- Added the persisted Web Search enablement intent, surfaced it in Tools settings, and introduced the initial `web_search` tool definition with LLM-facing schema, system instruction, and stable output contract for the next runtime wiring phase.
+
+## 2026-06-18 21:36 – Support attachment-only composer submissions
+- Allowed chat composer send/edit flows to submit attachment-only messages while preserving empty-draft guards and covering the send queue behavior with focused tests.
+
 ## 2026-06-17 23:17 – Add Web Search setup test action
 - Added a `Test` action to the Web Search setup UI that validates the current Brave Search API or SearXNG configuration, including unsaved secret fields and current form settings, and cancels stale in-flight tests when settings change.
 

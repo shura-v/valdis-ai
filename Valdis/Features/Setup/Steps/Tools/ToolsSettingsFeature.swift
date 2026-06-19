@@ -8,6 +8,7 @@ struct ToolsSettingsFeature {
         var useTools: Bool = true
         var enabledLocalToolIDs: Set<String> = []
         var useServerTools: Bool = false
+        var webSearchEnabled = false
         var hasLoadedSettings = false
         var locationAuthorizationStatus: LocationAuthorizationStatus = .denied
         var mcpConfigFileURL: URL?
@@ -70,6 +71,7 @@ struct ToolsSettingsFeature {
         var useTools: Bool
         var enabledLocalTools: [String]
         var useServerTools: Bool
+        var webSearchEnabled: Bool
     }
 
     @CasePathable
@@ -79,6 +81,7 @@ struct ToolsSettingsFeature {
         case setUseTools(Bool)
         case setLocalToolEnabled(String, Bool)
         case setUseServerTools(Bool)
+        case setWebSearchEnabled(Bool)
         case loadWebSearchSettings
         case webSearchSettingsLoaded(WebSearchSettingsPayload)
         case setWebSearchProviderKind(WebSearchProviderKind)
@@ -113,6 +116,8 @@ struct ToolsSettingsFeature {
     private var mcpConfigFileClient
     @Dependency(\.webSearchClient)
     private var webSearchClient
+    @Dependency(\.clientToolCatalogInvalidation)
+    private var clientToolCatalogInvalidation
 
     private enum CancelID: Hashable {
         case locationAuthorizationObservation
@@ -138,6 +143,7 @@ struct ToolsSettingsFeature {
                 state.useTools = snapshot.useTools
                 state.enabledLocalToolIDs = Set(snapshot.enabledLocalTools)
                 state.useServerTools = snapshot.useServerTools
+                state.webSearchEnabled = snapshot.webSearchEnabled
                 state.hasLoadedSettings = true
                 return .none
 
@@ -183,6 +189,13 @@ struct ToolsSettingsFeature {
                 state.useServerTools = value
                 return .run { [appSettingsClient] _ in
                     await appSettingsClient.setUseServerTools(value)
+                }
+
+            case let .setWebSearchEnabled(value):
+                guard state.webSearchEnabled != value else { return .none }
+                state.webSearchEnabled = value
+                return .run { [appSettingsClient] _ in
+                    await appSettingsClient.setWebSearchEnabled(value)
                 }
 
             case .loadWebSearchSettings:
@@ -319,7 +332,12 @@ struct ToolsSettingsFeature {
                     state.hasStoredSearXNGBearerToken = hasSecret
                     state.webSearchSearXNGBearerToken = ""
                 }
-                return .cancel(id: CancelID.webSearchTest)
+                return .merge(
+                    .cancel(id: CancelID.webSearchTest),
+                    .run { [clientToolCatalogInvalidation] _ in
+                        await clientToolCatalogInvalidation.invalidate()
+                    }
+                )
 
             case let .webSearchSecretOperationResponse(_, .failure(error)):
                 state.webSearchSecretError = error

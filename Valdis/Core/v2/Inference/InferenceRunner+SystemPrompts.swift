@@ -2,6 +2,7 @@ import Foundation
 
 private let toolUsagePolicyPrompt = """
 Tools are optional. Use a tool only when it is genuinely needed to answer accurately, access current/external data, or perform a requested action.
+Tool-specific instructions below take priority over this general optional-tool policy.
 If no tool is needed, answer directly in natural language.
 You can still help with ordinary conversation, explanations, brainstorming, and creative writing without using tools.
 Do not claim that you are unable to help merely because a request does not require a tool.

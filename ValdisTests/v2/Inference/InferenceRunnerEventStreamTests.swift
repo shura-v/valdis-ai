@@ -416,6 +416,63 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
     }
 
+    func testRunEventsPublishesActiveToolExecutionStatus() async throws {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let now = Date(timeIntervalSince1970: 10)
+        let toolCallID = UUID()
+        let tracker = ToolExecutionStatusTracker()
+        let gate = ToolExecutionGate()
+        let capability = ToolLoopTestCapability(
+            conversationID: conversationID,
+            responseID: responseID,
+            toolCallID: toolCallID,
+            now: now,
+            leadingText: "Searching",
+            toolName: WebSearchTool.name,
+            arguments: .object(["query": .string("latest news")]),
+            finalText: "Found it"
+        )
+        let runner = makeRunner(
+            inferenceSessions: ToolLoopInferenceSessions(capability: capability).client(),
+            toolExecutor: ToolExecutorClient(
+                execute: { request in
+                    await gate.markStarted()
+                    await gate.waitUntilReleased()
+                    return .success(
+                        ToolExecutionResult(
+                            toolCallID: request.toolCallID,
+                            toolName: request.toolName,
+                            output: .object(["status": .string("ok")])
+                        )
+                    )
+                }
+            ),
+            toolExecutionStatusTracker: tracker
+        )
+
+        let events = try await runner.runEvents(
+            makeRequest(
+                conversationID: conversationID,
+                responseID: responseID,
+                tools: [ClientToolRegistry.webSearch.definition(enabled: true)]
+            )
+        )
+        async let collected = collectInferenceEvents(events)
+
+        await gate.waitUntilStarted()
+        let activeStatuses = await tracker.snapshot(conversationID: conversationID)
+        XCTAssertEqual(activeStatuses.count, 1)
+        XCTAssertEqual(activeStatuses.first?.id, toolCallID)
+        XCTAssertEqual(activeStatuses.first?.toolName, WebSearchTool.name)
+        XCTAssertEqual(activeStatuses.first?.displayName, WebSearchTool.displayName)
+
+        await gate.release()
+        _ = await collected
+        let finishedStatuses = await tracker.snapshot(conversationID: conversationID)
+        XCTAssertEqual(finishedStatuses, [])
+    }
+
     func testRunEventsExecutesNearbyPlacesToolAndAppendsStructuredResultBeforeCompletion() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -1240,7 +1297,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
 
         let task = Task { await collectInferenceEvents(events) }
-        let request = try await waitForRequest(on: requestRecorder)
+        _ = try await waitForRequest(on: requestRecorder)
         _ = await runtimeStore.requestToolSkip(
             conversationId: conversationID,
             responseID: responseID
@@ -1510,7 +1567,8 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         inferenceSessions: InferenceSessionsClient,
         runtimeStore: ConversationRuntimeStore = ConversationRuntimeStore(),
         toolExecutor: ToolExecutorClient = .noop,
-        clientToolExecutionBroker: ClientToolExecutionBroker? = nil
+        clientToolExecutionBroker: ClientToolExecutionBroker? = nil,
+        toolExecutionStatusTracker: ToolExecutionStatusTracker? = nil
     ) -> InferenceRunner {
         InferenceRunner(
             conversationRepo: makeConversationRepoForEventStreamTests(),
@@ -1531,7 +1589,8 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
             languageResolver: { "en" },
             statefulPromptAssembler: StatefulPromptAssemblerPassthrough(),
             toolExecutor: toolExecutor,
-            clientToolExecutionBroker: clientToolExecutionBroker
+            clientToolExecutionBroker: clientToolExecutionBroker,
+            toolExecutionStatusTracker: toolExecutionStatusTracker
         )
     }
 
@@ -1673,6 +1732,45 @@ private func collectInferenceEvents(
         events.append(event)
     }
     return events
+}
+
+private actor ToolExecutionGate {
+    private var started = false
+    private var released = false
+    private var startedContinuations: [CheckedContinuation<Void, Never>] = []
+    private var releasedContinuations: [CheckedContinuation<Void, Never>] = []
+
+    func markStarted() {
+        started = true
+        let continuations = startedContinuations
+        startedContinuations = []
+        for continuation in continuations {
+            continuation.resume()
+        }
+    }
+
+    func waitUntilStarted() async {
+        if started { return }
+        await withCheckedContinuation { continuation in
+            startedContinuations.append(continuation)
+        }
+    }
+
+    func release() {
+        released = true
+        let continuations = releasedContinuations
+        releasedContinuations = []
+        for continuation in continuations {
+            continuation.resume()
+        }
+    }
+
+    func waitUntilReleased() async {
+        if released { return }
+        await withCheckedContinuation { continuation in
+            releasedContinuations.append(continuation)
+        }
+    }
 }
 
 private actor ToolLoopTestCapability: ToolLoopContinuingLlmCapability {

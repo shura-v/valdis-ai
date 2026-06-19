@@ -34,11 +34,16 @@ actor ClientToolsSessionCoordinator {
         capabilitySessions: CapabilitySessionsClient,
         defaults: DefaultsClient,
         locationAuthorization: LocationAuthorizationClient,
+        secrets: SecretsClient = .live(),
+        toolCatalogInvalidation: ClientToolCatalogInvalidationClient = .live,
         transportClient: ClientToolsTransportClient = .live,
         toolExecutor: ToolExecutorClient = .live(),
         executionStatusTracker: ToolExecutionStatusTracker? = nil
     ) {
         let toolCatalog = ClientToolCatalogClient.live(
+            defaults: defaults,
+            secrets: secrets,
+            invalidation: toolCatalogInvalidation,
             locationAuthorization: locationAuthorization
         )
         self.init(

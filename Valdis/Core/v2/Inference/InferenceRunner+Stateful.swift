@@ -123,6 +123,8 @@ extension InferenceRunner {
                 runtimeStore: self.runtimeStore,
                 toolExecutor: self.toolExecutor,
                 clientToolExecutionBroker: self.clientToolExecutionBroker,
+                toolExecutionStatusTracker: self.toolExecutionStatusTracker,
+                logger: self.logger,
                 now: self.dateProvider.now,
                 request: request,
                 conversationId: request.conversationId,
