@@ -125,7 +125,7 @@ struct ToolsSetupView: View {
             HStack(spacing: 6) {
                 Text("Web Search")
                 HelpButton(accessibilityLabel: "Web Search help", sheetHeight: 180) {
-                    Text("Configure Brave Search API or a SearXNG endpoint for web search tools.")
+                    Text("Configure a SearXNG endpoint or Brave Search API for web search tools.")
                     Link("Web Search setup", destination: URL(string: "https://valdis.app/web-search")!)
                 }
             }

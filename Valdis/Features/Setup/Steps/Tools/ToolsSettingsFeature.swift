@@ -13,7 +13,7 @@ struct ToolsSettingsFeature {
         var locationAuthorizationStatus: LocationAuthorizationStatus = .denied
         var mcpConfigFileURL: URL?
         var mcpConfigError: AppError?
-        var webSearchProviderKind: WebSearchProviderKind = .brave
+        var webSearchProviderKind: WebSearchProviderKind = .searxng
         var webSearchSearXNGBaseURL = ""
         var webSearchSearXNGAuthMode: SearXNGAuthMode = .none
         var webSearchBraveAPIKey = ""
@@ -202,7 +202,7 @@ struct ToolsSettingsFeature {
                 return .run { [defaults, secretsClient] send in
                     let provider = defaults.getString(.webSearchProviderKind)
                         .flatMap(WebSearchProviderKind.init(rawValue:))
-                        ?? .brave
+                        ?? .searxng
                     let authMode = defaults.getString(.webSearchSearXNGAuthMode)
                         .flatMap(SearXNGAuthMode.init(rawValue:))
                         ?? .none

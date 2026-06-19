@@ -74,6 +74,10 @@ final class ToolsSettingsFeatureTests: XCTestCase {
             )
         }
 
+        await store.send(.setWebSearchProviderKind(.brave)) {
+            $0.webSearchProviderKind = .brave
+        }
+
         await store.send(.setWebSearchBraveAPIKey(" draft-token ")) {
             $0.webSearchBraveAPIKey = " draft-token "
         }
@@ -110,9 +114,6 @@ final class ToolsSettingsFeatureTests: XCTestCase {
             )
         }
 
-        await store.send(.setWebSearchProviderKind(.searxng)) {
-            $0.webSearchProviderKind = .searxng
-        }
         await store.send(.setWebSearchSearXNGBaseURL("https://search.example.com")) {
             $0.webSearchSearXNGBaseURL = "https://search.example.com"
         }
@@ -151,9 +152,6 @@ final class ToolsSettingsFeatureTests: XCTestCase {
             )
         }
 
-        await store.send(.setWebSearchProviderKind(.searxng)) {
-            $0.webSearchProviderKind = .searxng
-        }
         await store.send(.setWebSearchSearXNGBaseURL("https://search.example.com")) {
             $0.webSearchSearXNGBaseURL = "https://search.example.com"
         }
@@ -184,6 +182,9 @@ final class ToolsSettingsFeatureTests: XCTestCase {
             )
         }
 
+        await store.send(.setWebSearchProviderKind(.brave)) {
+            $0.webSearchProviderKind = .brave
+        }
         await store.send(.setWebSearchBraveAPIKey("token")) {
             $0.webSearchBraveAPIKey = "token"
         }
@@ -216,6 +217,9 @@ final class ToolsSettingsFeatureTests: XCTestCase {
             $0.defaults = defaults
         }
 
+        await store.send(.setWebSearchProviderKind(.brave)) {
+            $0.webSearchProviderKind = .brave
+        }
         await store.send(.setWebSearchProviderKind(.searxng)) {
             $0.webSearchProviderKind = .searxng
         }
@@ -234,6 +238,7 @@ final class ToolsSettingsFeatureTests: XCTestCase {
         XCTAssertEqual(
             persistedStrings.value.map { "\($0.key)=\($0.value ?? "nil")" },
             [
+                "\(DefaultsKey<String>.webSearchProviderKind.rawValue)=\(WebSearchProviderKind.brave.rawValue)",
                 "\(DefaultsKey<String>.webSearchProviderKind.rawValue)=\(WebSearchProviderKind.searxng.rawValue)",
                 "\(DefaultsKey<String>.webSearchSearXNGBaseURL.rawValue)=https://search.example.com/ui",
                 "\(DefaultsKey<String>.webSearchSearXNGAuthMode.rawValue)=\(SearXNGAuthMode.bearer.rawValue)",
@@ -271,14 +276,14 @@ final class ToolsSettingsFeatureTests: XCTestCase {
         await store.send(.loadWebSearchSettings)
         await store.receive(.webSearchSettingsLoaded(
             ToolsSettingsFeature.WebSearchSettingsPayload(
-                providerKind: .brave,
+                providerKind: .searxng,
                 searxngBaseURL: "",
                 searxngAuthMode: .none,
                 hasStoredBraveAPIKey: true,
                 hasStoredSearXNGBearerToken: true
             )
         )) {
-            $0.webSearchProviderKind = .brave
+            $0.webSearchProviderKind = .searxng
             $0.webSearchSearXNGBaseURL = ""
             $0.webSearchSearXNGAuthMode = .none
             $0.hasStoredBraveAPIKey = true

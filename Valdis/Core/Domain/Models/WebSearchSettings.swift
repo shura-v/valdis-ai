@@ -1,17 +1,17 @@
 import Foundation
 
 enum WebSearchProviderKind: String, CaseIterable, Codable, Equatable, Identifiable, Sendable {
-    case brave
     case searxng
+    case brave
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .brave:
-            return "Brave Search API"
         case .searxng:
             return "SearXNG"
+        case .brave:
+            return "Brave Search API"
         }
     }
 }
@@ -22,7 +22,7 @@ struct WebSearchSettings: Codable, Equatable, Sendable {
     var searxngAuthMode: SearXNGAuthMode
 
     init(
-        providerKind: WebSearchProviderKind = .brave,
+        providerKind: WebSearchProviderKind = .searxng,
         searxngBaseURL: String = "",
         searxngAuthMode: SearXNGAuthMode = .none
     ) {
