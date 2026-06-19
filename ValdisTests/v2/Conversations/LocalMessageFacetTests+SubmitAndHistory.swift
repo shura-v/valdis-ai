@@ -609,6 +609,52 @@ extension LocalMessageFacetTests {
         XCTAssertEqual(recorded.first?.replyToMessageID, editedUserId)
     }
 
+    func testEditAcceptsAttachmentOnlyMessage() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: InferenceRunnerStub(),
+            eventEmitter: TestEventEmitter(),
+            runtimeStore: ConversationRuntimeStore(),
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            locationAuthorization: .testValue
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let attachmentID = UUID()
+        try await conversationRepo.create(id: conversationID, createdAt: localFacetFixedDate, state: .idle)
+        try await messageRepo.upsert(
+            MessageSnapshot(
+                id: messageID,
+                conversationId: conversationID,
+                seq: 0,
+                isDeleted: false,
+                role: .user,
+                text: "old text",
+                createdAt: localFacetFixedDate,
+                updatedAt: localFacetFixedDate
+            )
+        )
+
+        try await facet.edit(
+            LocalMessageEditRequest(
+                conversationID: conversationID,
+                messageID: messageID,
+                text: " \n ",
+                attachmentIDs: [attachmentID],
+                requestID: UUID()
+            )
+        )
+
+        let updated = try await messageRepo.snapshot(messageID)
+        XCTAssertEqual(updated?.text, "")
+        XCTAssertEqual(updated?.attachmentIDs, [attachmentID])
+    }
+
     func testSubmitAcceptsServerBackedProvider() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let provider = makeProviderSnapshot(

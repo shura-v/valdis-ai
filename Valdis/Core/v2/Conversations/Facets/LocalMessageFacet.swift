@@ -113,7 +113,8 @@ actor LocalMessageFacet {
 
     func edit(_ request: LocalMessageEditRequest) async throws {
         let trimmedText = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedText.isEmpty == false else {
+        let hasAttachments = request.attachmentIDs?.isEmpty == false
+        guard trimmedText.isEmpty == false || hasAttachments else {
             throw AppError(code: .inference(.invalidRequest))
         }
 
