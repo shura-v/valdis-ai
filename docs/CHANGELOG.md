@@ -1,3 +1,7 @@
+## 2026-06-19 17:52 – Show active tool execution in chat
+- Added shared tool execution status tracking for local tool calls and surfaced active/used tool names in the chat status indicator during an inference.
+- Renamed the app-owned Web Search runtime tool to `app_web_search` while keeping the persisted `web_search` id stable.
+
 ## 2026-06-19 17:45 – Fix chat tool status lifecycle
 - Reused the conversation activation path when the first draft message creates a new conversation, so tool execution status observation starts consistently for new chats.
 - Cleared previously displayed tool names when a local conversation enters a new streaming response, preventing stale tool usage from appearing on responses that did not use tools.

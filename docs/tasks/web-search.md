@@ -129,7 +129,7 @@ search:
 - `Use tools` remains the global gate for all tools.
 - The advertised `web_search` definition should use:
   - `id: "web_search"` for persistence;
-  - `name: "web_search"` for runtime merge/execution;
+  - `name: "app_web_search"` for runtime merge/execution;
   - `enabled: useTools && webSearchEnabled && selected provider is configured enough`;
   - `is_device_only: false`.
 - `ClientToolCatalogClient.snapshot` / `ClientToolDefinitionCatalog.snapshot` should assemble both local tools and Web Search without changing the transport-level DTO.
@@ -143,7 +143,7 @@ search:
 
 Native tool/function definition should expose:
 
-- `name`: `web_search`;
+- `name`: `app_web_search`;
 - `description`: short usage description, e.g. `Searches the web for current or external information and returns normalized search results.`;
 - `input_schema`:
 
@@ -168,7 +168,7 @@ Native tool/function definition should expose:
 `system_instruction` should explain when and how to use the tool. Draft:
 
 ```text
-Use web_search when the user asks for current facts, external web information, recent events, prices, schedules, product availability, or source-backed lookup. Do not use it for stable knowledge, local app state, private user data, or ordinary conversation. Write search queries in the language most likely to find authoritative results. After using web_search, answer from the returned results and do not invent details not present in them.
+Use app_web_search when the user asks for current facts, external web information, recent events, prices, schedules, product availability, or source-backed lookup. Do not use it for local app state, private user data, or ordinary conversation. Write search queries in the language most likely to find authoritative results. After using app_web_search, answer from the returned results and do not invent details not present in them.
 ```
 
 Tool result output should have a stable JSON shape:
@@ -244,7 +244,7 @@ Rules:
 ### Phase 3 — Tool definition and persisted intent
 
 - [x] Добавить separate persisted user intent for Web Search (`webSearchEnabled` or equivalent), не используя `enabledLocalTools`.
-- [x] Добавить `WebSearchTool` definition with stable `id: "web_search"` and runtime `name: "web_search"`.
+- [x] Добавить `WebSearchTool` definition with stable `id: "web_search"` and runtime `name: "app_web_search"`.
 - [x] Добавить LLM-facing description, input schema, and system instruction.
 - [x] Зафиксировать stable tool output JSON contract (`ok` / `no_results` / `error`) near the tool boundary.
 
@@ -272,6 +272,12 @@ Rules:
 - [ ] Ensure provider `toolCall` for `web_search` is executed by runtime, appended back, and the same response continues/completes.
 - [ ] Ensure no host-side surrogate execution is introduced for client-advertised tools.
 
+### Phase 6.5 — Tool execution visibility
+
+- [x] Show active tool display names in the chat status indicator alongside the generic thinking text while a tool is executing.
+- [x] Keep used tool names visible for the current inference and clear them when the inference reaches a terminal state.
+- [x] Publish local host tool execution status through the shared `ToolExecutionStatusTracker`.
+
 ### Phase 7 — Tests
 
 - [x] `ToolsSettingsFeature`: provider/base URL persistence.
@@ -286,6 +292,7 @@ Rules:
 - [x] Phase 4: Web Search remains separate from `enabledLocalTools` / device-local tools.
 - [x] Phase 5: output contract maps results, empty results, and recoverable errors.
 - [x] Phase 5: live dispatch through `ToolExecutorClient`.
+- [x] Phase 6.5: active local tool execution status exposes tool display name and clears after completion.
 - [ ] End-to-end tool-loop test: provider emits `web_search`, runtime executes, appends result, response completes.
 
 ## Acceptance

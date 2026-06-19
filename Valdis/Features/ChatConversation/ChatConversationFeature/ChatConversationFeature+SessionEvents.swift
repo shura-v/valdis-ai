@@ -182,6 +182,7 @@ extension ChatConversationFeature {
             if state.activeConversationId == response.conversationID {
                 state.presentedError = nil
                 state.presentedAppError = nil
+                state.activeToolDisplayNames = []
             }
             return .none
 
@@ -190,6 +191,7 @@ extension ChatConversationFeature {
                 state.presentedError = nil
                 state.presentedAppError = nil
                 state.isFlushInFlight = false
+                state.activeToolDisplayNames = []
             }
             var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
@@ -207,6 +209,7 @@ extension ChatConversationFeature {
                     ? appError.userFacingMessage
                     : errorMessage(response.error)
                 state.isFlushInFlight = false
+                state.activeToolDisplayNames = []
             }
             var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
@@ -221,6 +224,7 @@ extension ChatConversationFeature {
                 state.presentedError = nil
                 state.presentedAppError = nil
                 state.isFlushInFlight = false
+                state.activeToolDisplayNames = []
             }
             var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,

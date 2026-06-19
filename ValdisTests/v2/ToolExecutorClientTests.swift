@@ -38,14 +38,17 @@ final class ToolExecutorClientTests: XCTestCase {
         )
 
         XCTAssertEqual(definition.id, "web_search")
-        XCTAssertEqual(definition.name, "web_search")
+        XCTAssertEqual(definition.name, "app_web_search")
         XCTAssertEqual(definition.display_name, "Web Search")
         XCTAssertTrue(definition.enabled)
         XCTAssertFalse(definition.is_device_only)
         XCTAssertEqual(definition.execution_policy.timeout_seconds, 20)
         XCTAssertTrue(definition.description.contains("Searches the web"))
-        XCTAssertTrue(definition.system_instruction?.contains("Use web_search when the user asks for current facts") == true)
-        XCTAssertTrue(definition.system_instruction?.contains("After using web_search, answer from the returned results") == true)
+        XCTAssertTrue(definition.system_instruction?.contains("You must use the app_web_search tool") == true)
+        XCTAssertTrue(definition.system_instruction?.contains("current, recent, latest, source-backed") == true)
+        XCTAssertTrue(definition.system_instruction?.contains("use the date/time tool first when available") == true)
+        XCTAssertTrue(definition.system_instruction?.contains("Never answer these questions without tool results") == true)
+        XCTAssertFalse(definition.system_instruction?.contains("current_date_time") == true)
 
         guard
             case let .object(inputSchema) = definition.input_schema,
@@ -83,6 +86,14 @@ final class ToolExecutorClientTests: XCTestCase {
 
         XCTAssertTrue(statusValues.contains([.string("ok"), .string("no_results")]))
         XCTAssertTrue(statusValues.contains([.string("error")]))
+    }
+
+    func testLocalToolRuntimeNamesUseSnakeCase() {
+        XCTAssertEqual(CurrentDateTimeTool.id, "current_date_time")
+        XCTAssertEqual(NearbyPlacesTool.id, "nearby_places")
+        XCTAssertEqual(CurrentDateTimeTool.name, "app_current_date_time")
+        XCTAssertEqual(NearbyPlacesTool.name, "app_nearby_places")
+        XCTAssertEqual(WebSearchTool.name, "app_web_search")
     }
 
     func testNearbyPlacesDefinitionUsesFifteenSecondTimeout() {
@@ -346,6 +357,32 @@ final class ToolExecutorClientTests: XCTestCase {
         XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
         XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
         XCTAssertEqual(error.details?.entries["executor"], "stub_live")
+    }
+
+    func testLiveUnknownToolNameReturnsActionableUnknownToolError() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(uuidString: "00000000-0000-0000-0000-000000000163")!,
+            toolName: "app_current-date_time",
+            arguments: .object([:])
+        )
+
+        let result = try await ToolExecutorClient.live().execute(request)
+
+        guard case let .failure(error) = result else {
+            return XCTFail("Expected unknown tool to fail")
+        }
+
+        XCTAssertEqual(error.code, .inference(.toolExecutionUnknown))
+        XCTAssertEqual(
+            error.userFacingMessage,
+            "The model requested an unknown tool. Try again. If it keeps happening, disable tools or choose another model."
+        )
+        XCTAssertEqual(error.details?.entries["tool_call_id"], request.toolCallID.uuidString)
+        XCTAssertEqual(error.details?.entries["tool_name"], request.toolName)
+        XCTAssertEqual(
+            error.details?.entries["available_tool_names"],
+            ClientToolRegistry.allNames.sorted().joined(separator: ",")
+        )
     }
 
     func testLiveExecutesCurrentDateTimeTool() async throws {
