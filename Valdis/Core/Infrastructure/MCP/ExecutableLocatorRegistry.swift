@@ -14,7 +14,7 @@ struct ExecutableLocatorRegistry {
     private let defaultLocator: any ExecutableLocating
 
     init(
-        locators: [any ExecutableLocating] = [NodeExecutableLocator()],
+        locators: [any ExecutableLocating] = [],
         defaultLocator: any ExecutableLocating = DefaultExecutableLocator()
     ) {
         self.locators = locators

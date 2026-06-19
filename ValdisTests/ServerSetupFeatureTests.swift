@@ -78,7 +78,8 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setGlobalSystemPrompt: { _ in },
                 setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
-                setUseServerTools: { _ in }
+                setUseServerTools: { _ in },
+                setWebSearchEnabled: { _ in }
             )
             $0.realtimeServerStore = .live(store: realtimeStore)
         }
@@ -130,7 +131,8 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setGlobalSystemPrompt: { _ in },
                 setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
-                setUseServerTools: { _ in }
+                setUseServerTools: { _ in },
+                setWebSearchEnabled: { _ in }
             )
             $0.realtimeServerStore = .live(store: realtimeStore)
         }
@@ -199,7 +201,8 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setGlobalSystemPrompt: { _ in },
                 setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
-                setUseServerTools: { _ in }
+                setUseServerTools: { _ in },
+                setWebSearchEnabled: { _ in }
             )
             $0.realtimeServerStore = .live(store: realtimeStore)
         }

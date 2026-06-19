@@ -1,3 +1,48 @@
+## 2026-06-19 19:54 – Prefer SearXNG in Web Search setup
+- Put SearXNG first in the Web Search provider setup flow and use it as the default provider for new Web Search settings.
+
+## 2026-06-19 18:14 – Fix local attachment-only edits
+- Allowed local message edits with attachments and empty text to pass backend validation, matching the chat reducer behavior and preserving attachment-only user messages.
+
+## 2026-06-19 17:52 – Show active tool execution in chat
+- Added shared tool execution status tracking for local tool calls and surfaced active/used tool names in the chat status indicator during an inference.
+- Renamed the app-owned Web Search runtime tool to `app_web_search` while keeping the persisted `web_search` id stable.
+
+## 2026-06-19 17:45 – Fix chat tool status lifecycle
+- Reused the conversation activation path when the first draft message creates a new conversation, so tool execution status observation starts consistently for new chats.
+- Cleared previously displayed tool names when a local conversation enters a new streaming response, preventing stale tool usage from appearing on responses that did not use tools.
+
+## 2026-06-18 22:41 – Execute Web Search tool calls
+- Routed live `web_search` execution through `WebSearchClient`, added stable `ok` / `no_results` / recoverable `error` tool outputs, and preserved cancellation plus fatal failure semantics with focused runtime tests.
+
+## 2026-06-18 22:06 – Advertise Web Search availability
+- Wired `web_search` into the client tool catalog and existing `client.tools.updated` snapshot path with separate Web Search intent, provider availability checks, and catalog invalidation after Web Search secret changes.
+
+## 2026-06-18 21:36 – Add Web Search tool intent
+- Added the persisted Web Search enablement intent, surfaced it in Tools settings, and introduced the initial `web_search` tool definition with LLM-facing schema, system instruction, and stable output contract for the next runtime wiring phase.
+
+## 2026-06-18 21:36 – Support attachment-only composer submissions
+- Allowed chat composer send/edit flows to submit attachment-only messages while preserving empty-draft guards and covering the send queue behavior with focused tests.
+
+## 2026-06-17 23:17 – Add Web Search setup test action
+- Added a `Test` action to the Web Search setup UI that validates the current Brave Search API or SearXNG configuration, including unsaved secret fields and current form settings, and cancels stale in-flight tests when settings change.
+
+## 2026-06-17 22:47 – Add Web Search client
+- Added the normalized Web Search client for Brave Search API and SearXNG with Keychain-backed secret resolution, AppError failure mapping, and focused request/auth tests.
+
+## 2026-06-17 22:24 – Preserve macOS composer focus after Enter
+- Kept the macOS chat composer focused after sending with Enter while preserving disabled-state guards for Return and paste handling, and kept iOS dismiss behavior when the composer becomes disabled.
+
+## 2026-06-17 20:37 – Add Web Search settings UI
+- Added the first Web Search settings increment in Tools with Brave Search API and SearXNG provider controls, Keychain-backed secret save/clear flows, SearXNG Bearer auth settings, and focused Tools settings test coverage.
+
+## 2026-06-17 19:50 – Clarify SearXNG Bearer setup for Web Search
+- Updated the Web Search task to use SearXNG `None`/`Bearer token` auth modes, document the Caddy split between Basic-protected HTML search and Bearer-protected JSON requests, and require `search.formats` to include `json`.
+
+## 2026-06-17 19:07 – Plan Web Search and keep WhisperKit storage app-managed
+- Added the Web Search implementation task covering the separate Tools UI section, Brave Search API and SearXNG settings, Keychain-backed secrets, runtime wiring, and focused tests.
+- Pointed WhisperKit model discovery and tokenizer loading at the app-managed installables location so provider metadata and local transcription do not fall back to `Documents/huggingface`.
+
 ## 2026-06-17 10:22 – Move chat markdown rendering to Textual
 - Replaced the legacy MarkdownUI chat renderer with Textual, removed the stale MarkdownUI package wiring, and updated Textual to the newer package version used by the app target.
 - Added a code-block language toolbar with the copy control hidden behind a local feature flag while waiting for Textual selection-overlay support to make embedded buttons clickable.

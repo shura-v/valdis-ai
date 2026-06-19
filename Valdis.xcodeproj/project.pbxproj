@@ -654,7 +654,7 @@
 			repositoryURL = "https://github.com/modelcontextprotocol/swift-sdk.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.12.0;
+				minimumVersion = 0.12.1;
 			};
 		};
 		BF54344C2F6F46990072F16C /* XCRemoteSwiftPackageReference "WhisperKit" */ = {

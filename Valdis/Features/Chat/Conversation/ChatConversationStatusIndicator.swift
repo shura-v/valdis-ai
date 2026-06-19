@@ -52,7 +52,7 @@ struct ChatConversationStatusIndicator: View {
             case .streaming:
                 indicatorRow(
                     text: "\(AppEnvironment.shared.appName) is thinking...",
-                    secondaryText: toolUsageText(),
+                    secondaryText: usedToolsText(),
                     color: .secondary,
                     showsSpinner: true
                 )
@@ -157,13 +157,10 @@ struct ChatConversationStatusIndicator: View {
         return "Something went wrong."
     }
 
-    private func toolUsageText() -> String? {
+    private func usedToolsText() -> String? {
         let names = activeToolDisplayNames.filter { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
         guard names.isEmpty == false else { return nil }
-        if names.count == 1, let name = names.first {
-            return "Using tool: \(name)"
-        }
-        return "Using \(names.joined(separator: ", "))"
+        return "Used tools: \(names.joined(separator: ", "))"
     }
 
     private var retryEligibility: Bool {

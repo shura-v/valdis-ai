@@ -26,6 +26,7 @@ extension DefaultsKey where Value == Bool {
     static let useMacInferenceSettingsForServerBacked = DefaultsKey<Bool>("useMacInferenceSettingsForServerBacked")
     static let useTools = DefaultsKey<Bool>("useTools")
     static let useServerTools = DefaultsKey<Bool>("useServerTools")
+    static let webSearchEnabled = DefaultsKey<Bool>("webSearchEnabled")
 }
 
 extension DefaultsKey where Value == Int {
@@ -39,6 +40,9 @@ extension DefaultsKey where Value == UUID {
 extension DefaultsKey where Value == String {
     static let languageCode = DefaultsKey<String>("languageCode")
     static let globalSystemPrompt = DefaultsKey<String>("globalSystemPrompt")
+    static let webSearchProviderKind = DefaultsKey<String>("webSearchProviderKind")
+    static let webSearchSearXNGBaseURL = DefaultsKey<String>("webSearchSearXNGBaseURL")
+    static let webSearchSearXNGAuthMode = DefaultsKey<String>("webSearchSearXNGAuthMode")
 }
 
 extension DefaultsKey where Value == [String] {
