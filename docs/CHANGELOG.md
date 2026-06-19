@@ -1,3 +1,7 @@
+## 2026-06-19 17:45 – Fix chat tool status lifecycle
+- Reused the conversation activation path when the first draft message creates a new conversation, so tool execution status observation starts consistently for new chats.
+- Cleared previously displayed tool names when a local conversation enters a new streaming response, preventing stale tool usage from appearing on responses that did not use tools.
+
 ## 2026-06-18 22:41 – Execute Web Search tool calls
 - Routed live `web_search` execution through `WebSearchClient`, added stable `ok` / `no_results` / recoverable `error` tool outputs, and preserved cancellation plus fatal failure semantics with focused runtime tests.
 
