@@ -1,3 +1,6 @@
+## 2026-06-19 20:35 – Polish Web Search setup controls
+- Moved Web Search Keychain status into the secret fields, made the test action fit on iPhone as a text button, and switched setup forms to interactive keyboard dismissal.
+
 ## 2026-06-19 19:54 – Prefer SearXNG in Web Search setup
 - Put SearXNG first in the Web Search provider setup flow and use it as the default provider for new Web Search settings.
 

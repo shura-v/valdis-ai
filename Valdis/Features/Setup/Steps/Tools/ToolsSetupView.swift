@@ -134,8 +134,11 @@ struct ToolsSetupView: View {
 
     @ViewBuilder
     private var braveSearchSettings: some View {
-        SecureField("API key", text: webSearchBraveAPIKeyBinding)
-            .textContentType(.password)
+        secretField(
+            title: "API key",
+            text: webSearchBraveAPIKeyBinding,
+            hasStoredSecret: store.hasStoredBraveAPIKey
+        )
 
         secretControls(
             hasStoredSecret: store.hasStoredBraveAPIKey,
@@ -163,8 +166,11 @@ struct ToolsSetupView: View {
         .pickerStyle(.segmented)
 
         if store.webSearchSearXNGAuthMode == .bearer {
-            SecureField("Bearer token", text: webSearchSearXNGBearerTokenBinding)
-                .textContentType(.password)
+            secretField(
+                title: "Bearer token",
+                text: webSearchSearXNGBearerTokenBinding,
+                hasStoredSecret: store.hasStoredSearXNGBearerToken
+            )
 
             secretControls(
                 hasStoredSecret: store.hasStoredSearXNGBearerToken,
@@ -179,43 +185,90 @@ struct ToolsSetupView: View {
         }
     }
 
+    private func secretField(
+        title: String,
+        text: Binding<String>,
+        hasStoredSecret: Bool
+    ) -> some View {
+        HStack(spacing: 8) {
+            SecureField(title, text: text)
+                .textContentType(.password)
+
+            if hasStoredSecret {
+                HelpButton(
+                    accessibilityLabel: "\(title) stored in Keychain",
+                    systemImage: "checkmark.circle.fill"
+                ) {
+                    Text("Stored in Keychain.")
+                }
+            }
+        }
+    }
+
     private func secretControls(
         hasStoredSecret: Bool,
         hasDraftSecret: Bool,
         saveAction: ToolsSettingsFeature.Action,
         clearAction: ToolsSettingsFeature.Action
     ) -> some View {
-        HStack(spacing: 10) {
-            Button("Save") {
-                store.send(saveAction)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(hasDraftSecret == false)
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    secretActionButtons(
+                        hasStoredSecret: hasStoredSecret,
+                        hasDraftSecret: hasDraftSecret,
+                        saveAction: saveAction,
+                        clearAction: clearAction
+                    )
+                }
 
-            Button("Clear") {
-                store.send(clearAction)
-            }
-            .buttonStyle(.bordered)
-            .disabled(hasStoredSecret == false && hasDraftSecret == false)
-
-            webSearchTestControls
-
-            if hasStoredSecret {
-                Label("Stored in Keychain", systemImage: "checkmark.circle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    secretActionButtons(
+                        hasStoredSecret: hasStoredSecret,
+                        hasDraftSecret: hasDraftSecret,
+                        saveAction: saveAction,
+                        clearAction: clearAction
+                    )
+                }
             }
         }
     }
 
-    private var webSearchTestControls: some View {
-        Button {
-            store.send(.testWebSearch)
-        } label: {
-            Label("Test", systemImage: "network")
+    @ViewBuilder
+    private func secretActionButtons(
+        hasStoredSecret: Bool,
+        hasDraftSecret: Bool,
+        saveAction: ToolsSettingsFeature.Action,
+        clearAction: ToolsSettingsFeature.Action
+    ) -> some View {
+        Button("Save") {
+            store.send(saveAction)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(hasDraftSecret == false)
+
+        Button("Clear") {
+            store.send(clearAction)
         }
         .buttonStyle(.bordered)
-        .disabled(store.canTestWebSearch == false || store.webSearchTestStatus == .running)
+        .disabled(hasStoredSecret == false && hasDraftSecret == false)
+
+        webSearchTestControls
+    }
+
+    @ViewBuilder
+    private var webSearchTestControls: some View {
+        if store.canTestWebSearch {
+            Button {
+                store.send(.testWebSearch)
+            } label: {
+                Text("Test connection")
+                    .fixedSize()
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Test Web Search")
+            .disabled(store.webSearchTestStatus == .running)
+        }
     }
 
     @ViewBuilder
