@@ -1055,6 +1055,14 @@ extension OllamaLlmCapability {
     ) async -> AsyncStream<LlmResponseEventStreamBuilder.ProviderStepResult> {
         let content = response.message.content.trimmingCharacters(in: .whitespacesAndNewlines)
         let parsedToolCalls = toolCalls(from: response, enabledTools: request.tools)
+        let parsedToolNames = parsedToolCalls.map(\.toolName).joined(separator: ",")
+        let nativeToolNames = response.message.toolCalls
+            .map(\.function.name)
+            .joined(separator: ",")
+        let enabledToolNames = request.tools
+            .filter(\.enabled)
+            .map(\.name)
+            .joined(separator: ",")
         let leadingText = parsedToolCalls.isEmpty == false && response.message.toolCalls.isEmpty
             ? ""
             : content
@@ -1069,6 +1077,9 @@ extension OllamaLlmCapability {
                 "tokenCount": MetadataValue.stringConvertible(response.evalCount ?? 0),
                 "outputImageCount": MetadataValue.stringConvertible(outputAttachmentIDs.count),
                 "toolCallCount": MetadataValue.stringConvertible(parsedToolCalls.count),
+                "toolNames": .string(parsedToolNames),
+                "nativeToolNames": .string(nativeToolNames),
+                "enabledToolNames": .string(enabledToolNames),
                 "doneReason": .string(response.doneReason ?? ""),
                 "hasThinking": .string(response.message.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "false" : "true")
             ])

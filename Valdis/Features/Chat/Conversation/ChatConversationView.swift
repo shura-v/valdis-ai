@@ -162,6 +162,7 @@ struct ChatConversationView: View {
                     errorMessage: errorMessage,
                     activeToolDisplayNames: activeToolDisplayNames
                 )
+                .id(statusIndicatorID)
                 .frame(maxWidth: maxWidth)
             }
             .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
@@ -221,8 +222,15 @@ struct ChatConversationView: View {
 
     private var bottomID: String {
         let lastMessageId = messages.last?.id.uuidString ?? ""
-        let toolsToken = activeToolDisplayNames.joined(separator: "|")
-        return "\(lastMessageId)-\(conversationState)-\(historyPhase)-\(toolsToken)"
+        return "\(lastMessageId)-\(conversationState)-\(historyPhase)-\(activeToolDisplayNamesToken)"
+    }
+
+    private var statusIndicatorID: String {
+        "\(conversationState)-\(historyPhase)-\(isAwaitingResponse)-\(isSessionConnected)-\(errorMessage ?? "")-\(activeToolDisplayNamesToken)"
+    }
+
+    private var activeToolDisplayNamesToken: String {
+        activeToolDisplayNames.joined(separator: "|")
     }
 
     private var maxWidth: CGFloat {

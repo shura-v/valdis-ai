@@ -3,7 +3,7 @@ import Dependencies
 
 enum WebSearchTool: ClientTool {
     static let id = "web_search"
-    static let name = "web_search"
+    static var name: String { LocalToolNames.webSearch }
     static let displayName = "Web Search"
     static let description = "Searches the web for current or external information and returns normalized search results."
     static let inputSchema: JSONValue = .object([
@@ -36,7 +36,7 @@ enum WebSearchTool: ClientTool {
 
     static func systemInstruction(context _: ToolSystemInstructionContext) -> String? {
         """
-        Use web_search when the user asks for current facts, external web information, recent events, prices, schedules, product availability, or source-backed lookup. Do not use it for stable knowledge, local app state, private user data, or ordinary conversation. Write search queries in the language most likely to find authoritative results. After using web_search, answer from the returned results and do not invent details not present in them.
+        You must use the app_web_search tool for current, recent, latest, source-backed, or time-sensitive external facts. If the request uses relative time such as today, now, or this week, use the date/time tool first when available, then app_web_search. Never answer these questions without tool results, and never invent facts.
         """
     }
 
