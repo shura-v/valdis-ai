@@ -378,7 +378,8 @@ struct RealValdisApp: App {
                 statefulPromptAssembler: statefulPromptAssembler,
                 defaultSummarizer: defaultSummarizer,
                 toolExecutor: .live(),
-                clientToolExecutionBroker: clientToolExecutionBroker
+                clientToolExecutionBroker: clientToolExecutionBroker,
+                toolExecutionStatusTracker: toolExecutionStatusTracker
             )
 
             let localMessageFacetActor = LocalMessageFacet(

@@ -1,7 +1,39 @@
 import Foundation
 
+struct WebSearchToolAvailabilityContext: Equatable, Sendable {
+    let providerKind: WebSearchProviderKind
+    let searxngBaseURL: String
+    let searxngAuthMode: SearXNGAuthMode
+    let hasBraveAPIKey: Bool
+    let hasSearXNGBearerToken: Bool
+
+    init(
+        providerKind: WebSearchProviderKind = .brave,
+        searxngBaseURL: String = "",
+        searxngAuthMode: SearXNGAuthMode = .none,
+        hasBraveAPIKey: Bool = false,
+        hasSearXNGBearerToken: Bool = false
+    ) {
+        self.providerKind = providerKind
+        self.searxngBaseURL = searxngBaseURL
+        self.searxngAuthMode = searxngAuthMode
+        self.hasBraveAPIKey = hasBraveAPIKey
+        self.hasSearXNGBearerToken = hasSearXNGBearerToken
+    }
+}
+
 struct ToolAvailabilityContext: Equatable, Sendable {
     let locationAuthorizationStatus: LocationAuthorizationStatus
+
+    let webSearch: WebSearchToolAvailabilityContext
+
+    init(
+        locationAuthorizationStatus: LocationAuthorizationStatus,
+        webSearch: WebSearchToolAvailabilityContext = .init()
+    ) {
+        self.locationAuthorizationStatus = locationAuthorizationStatus
+        self.webSearch = webSearch
+    }
 }
 
 struct ToolSystemInstructionContext: Equatable, Sendable {

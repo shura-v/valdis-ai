@@ -20,6 +20,7 @@ struct AppSettingsFeature {
         var useTools: Bool
         var enabledLocalTools: [String]
         var useServerTools: Bool
+        var webSearchEnabled: Bool
 
         init(
             isFirstLaunch: Bool = true,
@@ -35,7 +36,8 @@ struct AppSettingsFeature {
             globalSystemPrompt: String = "",
             useTools: Bool = true,
             enabledLocalTools: [String] = [],
-            useServerTools: Bool = false
+            useServerTools: Bool = false,
+            webSearchEnabled: Bool = false
         ) {
             self.isFirstLaunch = isFirstLaunch
             self.isInitialSetupComplete = isInitialSetupComplete
@@ -51,6 +53,7 @@ struct AppSettingsFeature {
             self.useTools = useTools
             self.enabledLocalTools = enabledLocalTools
             self.useServerTools = useServerTools
+            self.webSearchEnabled = webSearchEnabled
         }
 
         static func defaultsSnapshot(from defaults: any DefaultsService) -> Self {
@@ -75,7 +78,8 @@ struct AppSettingsFeature {
                 globalSystemPrompt: defaults.get(String.self, forKey: .globalSystemPrompt) ?? "",
                 useTools: defaults.get(Bool.self, forKey: .useTools) ?? true,
                 enabledLocalTools: defaults.get([String].self, forKey: .enabledLocalTools) ?? [],
-                useServerTools: defaults.get(Bool.self, forKey: .useServerTools) ?? false
+                useServerTools: defaults.get(Bool.self, forKey: .useServerTools) ?? false,
+                webSearchEnabled: defaults.get(Bool.self, forKey: .webSearchEnabled) ?? false
             )
         }
     }
@@ -97,6 +101,7 @@ struct AppSettingsFeature {
         case setUseTools(Bool)
         case setEnabledLocalTools([String])
         case setUseServerTools(Bool)
+        case setWebSearchEnabled(Bool)
         case defaultsFirstLaunchChanged(Bool?)
         case defaultsInitialSetupChanged(Bool?)
         case defaultsLocalRealtimeServerEnabledChanged(Bool?)
@@ -110,6 +115,7 @@ struct AppSettingsFeature {
         case defaultsUseToolsChanged(Bool?)
         case defaultsEnabledLocalToolsChanged([String]?)
         case defaultsUseServerToolsChanged(Bool?)
+        case defaultsWebSearchEnabledChanged(Bool?)
     }
 
     private let logger = Logger(label: "Valdis.AppSettingsFeature")
@@ -150,7 +156,8 @@ struct AppSettingsFeature {
                             globalSystemPrompt: defaults.getString(.globalSystemPrompt) ?? "",
                             useTools: defaults.getBool(.useTools) ?? true,
                             enabledLocalTools: defaults.getStringArray(.enabledLocalTools) ?? [],
-                            useServerTools: defaults.getBool(.useServerTools) ?? false
+                            useServerTools: defaults.getBool(.useServerTools) ?? false,
+                            webSearchEnabled: defaults.getBool(.webSearchEnabled) ?? false
                         )
                         await send(.didLoad(snapshot))
                     },
@@ -255,6 +262,13 @@ struct AppSettingsFeature {
                     defaults.setBool(value, .useServerTools)
                 }
 
+            case let .setWebSearchEnabled(value):
+                guard state.webSearchEnabled != value else { return .none }
+                state.webSearchEnabled = value
+                return .run { [defaults] _ in
+                    defaults.setBool(value, .webSearchEnabled)
+                }
+
             case let .defaultsFirstLaunchChanged(value):
                 let resolved = value ?? true
                 if state.isFirstLaunch != resolved {
@@ -344,6 +358,13 @@ struct AppSettingsFeature {
                     state.useServerTools = resolved
                 }
                 return .none
+
+            case let .defaultsWebSearchEnabledChanged(value):
+                let resolved = value ?? false
+                if state.webSearchEnabled != resolved {
+                    state.webSearchEnabled = resolved
+                }
+                return .none
             }
         }
     }
@@ -364,6 +385,10 @@ extension AppSettingsFeature {
         defaults.remove(.useTools)
         defaults.remove(.enabledLocalTools)
         defaults.remove(.useServerTools)
+        defaults.remove(.webSearchEnabled)
+        defaults.remove(.webSearchProviderKind)
+        defaults.remove(.webSearchSearXNGBaseURL)
+        defaults.remove(.webSearchSearXNGAuthMode)
     }
 
     static func defaultLanguageCode() -> String {
@@ -447,6 +472,11 @@ private extension AppSettingsFeature {
             .run { [defaults] send in
                 for await value in defaults.observeBool(.useServerTools) {
                     await send(.defaultsUseServerToolsChanged(value))
+                }
+            },
+            .run { [defaults] send in
+                for await value in defaults.observeBool(.webSearchEnabled) {
+                    await send(.defaultsWebSearchEnabledChanged(value))
                 }
             }
         )

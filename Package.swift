@@ -20,7 +20,7 @@ let package = Package(
         .package(url: "https://github.com/gonzalezreal/textual", from: "0.5.0"),
         .package(url: "https://github.com/MacPaw/OpenAI.git", from: "0.4.7"),
         .package(url: "https://github.com/jamesrochabrun/SwiftAnthropic", from: "1.4.0"),
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.12.0")
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.12.1")
     ],
     targets: [
         .target(

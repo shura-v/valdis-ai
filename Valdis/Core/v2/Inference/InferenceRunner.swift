@@ -96,6 +96,7 @@ actor InferenceRunner: InferenceRunning {
     let responseLifecycleHandler: any InferenceResponseLifecycleHandling
     let toolExecutor: ToolExecutorClient
     let clientToolExecutionBroker: ClientToolExecutionBroker?
+    let toolExecutionStatusTracker: ToolExecutionStatusTracker?
 
     enum PromptAssemblyMode {
         case stateful
@@ -132,7 +133,8 @@ actor InferenceRunner: InferenceRunning {
         defaultSummarizer: (any LlmSummarizer)? = nil,
         responseLifecycleHandler: (any InferenceResponseLifecycleHandling)? = nil,
         toolExecutor: ToolExecutorClient = .noop,
-        clientToolExecutionBroker: ClientToolExecutionBroker? = nil
+        clientToolExecutionBroker: ClientToolExecutionBroker? = nil,
+        toolExecutionStatusTracker: ToolExecutionStatusTracker? = nil
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -150,6 +152,7 @@ actor InferenceRunner: InferenceRunning {
         self.defaultSummarizer = defaultSummarizer
         self.toolExecutor = toolExecutor
         self.clientToolExecutionBroker = clientToolExecutionBroker
+        self.toolExecutionStatusTracker = toolExecutionStatusTracker
         self.responseLifecycleHandler = responseLifecycleHandler ?? InferenceResponseLifecycleHandler(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,

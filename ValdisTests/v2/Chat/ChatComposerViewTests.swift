@@ -26,6 +26,52 @@ final class ChatComposerViewTests: XCTestCase {
         XCTAssertFalse(view.isMainButtonDisabled)
     }
 
+    func testMainButtonSendsAttachmentOnlyMessage() {
+        let view = makeComposer(
+            text: "",
+            isEditing: false,
+            hasAttachments: true,
+            isAttachmentIntakeInFlight: false
+        )
+
+        XCTAssertEqual(view.mainButtonMode, .send)
+        XCTAssertFalse(view.isMainButtonDisabled)
+    }
+
+    func testAttachmentOnlyUserMessageShowsToolbar() {
+        let attachmentID = UUID()
+        let message = MessageSnapshot(
+            id: UUID(),
+            conversationId: UUID(),
+            seq: 0,
+            isDeleted: false,
+            role: .user,
+            text: "",
+            createdAt: Date(),
+            updatedAt: Date(),
+            attachmentIDs: [attachmentID]
+        )
+        let view = ChatMessageRowView(
+            message: message,
+            attachmentPreviewItems: [
+                .init(
+                    id: attachmentID,
+                    url: URL(fileURLWithPath: "/tmp/attachment.jpg"),
+                    kind: .image
+                )
+            ],
+            isSpeaking: false,
+            onToggleSpeech: nil,
+            onEdit: {},
+            isEditEnabled: true,
+            isLast: true,
+            isUserMessageExpanded: false,
+            onToggleUserMessageExpansion: {}
+        )
+
+        XCTAssertTrue(view.shouldShowToolbar)
+    }
+
     func testMainButtonStaysEnabledForAudioStopDuringAttachmentIntake() {
         let view = makeComposer(
             text: "",
@@ -294,6 +340,7 @@ private extension ChatComposerViewTests {
         text: String,
         isEditing: Bool,
         isAudioRecording: Bool = false,
+        hasAttachments: Bool = false,
         isAttachmentIntakeInFlight: Bool,
         attachmentActionsPolicy: ChatComposerView.AttachmentActionsPolicy = .supported
     ) -> ChatComposerView {
@@ -314,6 +361,7 @@ private extension ChatComposerViewTests {
             onStopAudio: {},
             speechStatus: .idle,
             isSpeechPaused: false,
+            hasAttachments: hasAttachments,
             isAttachmentIntakeInFlight: isAttachmentIntakeInFlight,
             attachmentActionsPolicy: attachmentActionsPolicy
         )

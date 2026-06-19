@@ -113,7 +113,8 @@ actor LocalMessageFacet {
 
     func edit(_ request: LocalMessageEditRequest) async throws {
         let trimmedText = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedText.isEmpty == false else {
+        let hasAttachments = request.attachmentIDs?.isEmpty == false
+        guard trimmedText.isEmpty == false || hasAttachments else {
             throw AppError(code: .inference(.invalidRequest))
         }
 
@@ -580,7 +581,8 @@ private extension LocalMessageFacet {
     func runtimeToolCatalog(for request: LocalMessageRequest) async -> [ToolDefinitionDTO] {
         let hostUseTools = defaults.get(Bool.self, forKey: .useTools) ?? true
         let enabledLocalTools = defaults.get([String].self, forKey: .enabledLocalTools) ?? []
-        let localTools = await toolCatalog.snapshot(enabledLocalTools)
+        let webSearchEnabled = defaults.get(Bool.self, forKey: .webSearchEnabled) ?? false
+        let localTools = await toolCatalog.snapshot(enabledLocalTools, webSearchEnabled)
 
         switch request.source {
         case .ui:

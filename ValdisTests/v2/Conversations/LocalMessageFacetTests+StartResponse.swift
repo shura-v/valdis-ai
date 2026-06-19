@@ -1098,7 +1098,7 @@ extension LocalMessageFacetTests {
 private extension ClientToolCatalogClient {
     static func testSnapshot(_ tools: [ToolDefinitionDTO]) -> Self {
         Self(
-            snapshot: { _ in tools },
+            snapshot: { _, _ in tools },
             observeChanges: {
                 AsyncStream { continuation in
                     continuation.finish()
