@@ -156,12 +156,14 @@ private final actor WhisperTranscriberRuntime {
 
         // Create our live transcriber
         let transcriber = LiveAudioStreamTranscriber(
-            audioEncoder: kit.audioEncoder,
-            featureExtractor: kit.featureExtractor,
-            segmentSeeker: kit.segmentSeeker,
-            textDecoder: kit.textDecoder,
-            tokenizer: tokenizer,
-            audioProcessor: kit.audioProcessor,
+            components: LiveAudioStreamTranscriberComponents(
+                audioEncoder: kit.audioEncoder,
+                featureExtractor: kit.featureExtractor,
+                segmentSeeker: kit.segmentSeeker,
+                textDecoder: kit.textDecoder,
+                tokenizer: tokenizer,
+                audioProcessor: kit.audioProcessor
+            ),
             decodingOptions: decodingOptions(),
             eventHandler: { [weak self] event in
                 guard let self else { return }

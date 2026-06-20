@@ -2,6 +2,31 @@ import Foundation
 import TTSKit
 
 enum TtsKitVoiceCatalog {
+    private static let languageCodes: [Qwen3Language: String] = [
+        .english: "en",
+        .chinese: "zh",
+        .japanese: "ja",
+        .korean: "ko",
+        .german: "de",
+        .french: "fr",
+        .russian: "ru",
+        .portuguese: "pt",
+        .spanish: "es",
+        .italian: "it",
+    ]
+
+    private static let voiceGenders: [Qwen3Speaker: TTSVoiceGender] = [
+        .ryan: .male,
+        .aiden: .male,
+        .eric: .male,
+        .dylan: .male,
+        .uncleFu: .male,
+        .onoAnna: .female,
+        .sohee: .female,
+        .serena: .female,
+        .vivian: .female,
+    ]
+
     static let supportedLanguages: [String] = Qwen3Language.allCases.map(languageCode(for:))
 
     static let voices: [TTSVoice] = Qwen3Speaker.allCases.map { speaker in
@@ -48,36 +73,10 @@ enum TtsKitVoiceCatalog {
     }
 
     static func languageCode(for language: Qwen3Language) -> String {
-        switch language {
-        case .english:
-            return "en"
-        case .chinese:
-            return "zh"
-        case .japanese:
-            return "ja"
-        case .korean:
-            return "ko"
-        case .german:
-            return "de"
-        case .french:
-            return "fr"
-        case .russian:
-            return "ru"
-        case .portuguese:
-            return "pt"
-        case .spanish:
-            return "es"
-        case .italian:
-            return "it"
-        }
+        languageCodes[language] ?? language.rawValue
     }
 
     static func gender(for speaker: Qwen3Speaker) -> TTSVoiceGender {
-        switch speaker {
-        case .ryan, .aiden, .eric, .dylan, .uncleFu:
-            return .male
-        case .onoAnna, .sohee, .serena, .vivian:
-            return .female
-        }
+        voiceGenders[speaker] ?? .unknown
     }
 }

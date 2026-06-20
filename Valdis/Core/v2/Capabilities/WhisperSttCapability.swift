@@ -551,8 +551,7 @@ extension WhisperSttCapability {
                 code: .stt(.modelNotInstalled),
                 details: AppErrorDetails(["reason": message])
             )
-        case let .prefillFailed(message),
-             let .audioProcessingFailed(message),
+        case let .audioProcessingFailed(message),
              let .decodingLogitsFailed(message),
              let .segmentingFailed(message),
              let .loadAudioFailed(message),

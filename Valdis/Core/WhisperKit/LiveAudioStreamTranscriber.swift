@@ -54,6 +54,15 @@ struct LiveAudioStreamTranscriberError: Swift.Error, Equatable, Sendable {
 
 typealias LiveAudioStreamTranscriberCallback = @Sendable (LiveAudioStreamEvent) -> Void
 
+struct LiveAudioStreamTranscriberComponents: @unchecked Sendable {
+    let audioEncoder: any AudioEncoding
+    let featureExtractor: any FeatureExtracting
+    let segmentSeeker: any SegmentSeeking
+    let textDecoder: any TextDecoding
+    let tokenizer: any WhisperTokenizer
+    let audioProcessor: any AudioProcessing
+}
+
 actor LiveAudioStreamTranscriber {
     private let logger = Logger(label: "LiveAudioStreamTranscriber")
     private let eventHandler: LiveAudioStreamTranscriberCallback?
@@ -76,12 +85,7 @@ actor LiveAudioStreamTranscriber {
     private var didEmitError = false
 
     init(
-        audioEncoder: any AudioEncoding,
-        featureExtractor: any FeatureExtracting,
-        segmentSeeker: any SegmentSeeking,
-        textDecoder: any TextDecoding,
-        tokenizer: any WhisperTokenizer,
-        audioProcessor: any AudioProcessing,
+        components: LiveAudioStreamTranscriberComponents,
         decodingOptions: DecodingOptions,
         silenceThreshold: Float = 0.3,
         compressionCheckWindow: Int = 60,
@@ -92,14 +96,14 @@ actor LiveAudioStreamTranscriber {
         self.transcribeTask = TranscribeTask(
             currentTimings: TranscriptionTimings(),
             progress: Progress(),
-            audioProcessor: audioProcessor,
-            audioEncoder: audioEncoder,
-            featureExtractor: featureExtractor,
-            segmentSeeker: segmentSeeker,
-            textDecoder: textDecoder,
-            tokenizer: tokenizer
+            audioProcessor: components.audioProcessor,
+            audioEncoder: components.audioEncoder,
+            featureExtractor: components.featureExtractor,
+            segmentSeeker: components.segmentSeeker,
+            textDecoder: components.textDecoder,
+            tokenizer: components.tokenizer
         )
-        self.audioProcessor = audioProcessor
+        self.audioProcessor = components.audioProcessor
         self.decodingOptions = decodingOptions
         self.silenceThreshold = silenceThreshold
         self.compressionCheckWindow = compressionCheckWindow
