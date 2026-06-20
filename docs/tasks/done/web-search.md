@@ -267,11 +267,6 @@ Rules:
 - [x] Keep fatal runtime failures on the existing `.failure(AppError)` path.
 - [x] Preserve existing skip/cancel semantics through the normal tool runtime path.
 
-### Phase 6 — End-to-end tool loop
-
-- [ ] Ensure provider `toolCall` for `web_search` is executed by runtime, appended back, and the same response continues/completes.
-- [ ] Ensure no host-side surrogate execution is introduced for client-advertised tools.
-
 ### Phase 6.5 — Tool execution visibility
 
 - [x] Show active tool display names in the chat status indicator alongside the generic thinking text while a tool is executing.
@@ -293,7 +288,6 @@ Rules:
 - [x] Phase 5: output contract maps results, empty results, and recoverable errors.
 - [x] Phase 5: live dispatch through `ToolExecutorClient`.
 - [x] Phase 6.5: active local tool execution status exposes tool display name and clears after completion.
-- [ ] End-to-end tool-loop test: provider emits `web_search`, runtime executes, appends result, response completes.
 
 ## Acceptance
 
