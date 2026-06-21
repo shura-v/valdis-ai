@@ -15,7 +15,7 @@ private struct SessionTaskKey: Equatable {
 }
 
 struct ProviderSettingsSetupView: View {
-    enum Mode {
+    enum Mode: Equatable {
         case modelSettings
         case prompts
     }
