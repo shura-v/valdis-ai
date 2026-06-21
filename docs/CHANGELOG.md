@@ -1,3 +1,6 @@
+## 2026-06-21 18:52 – Split setup view components
+- Split the capability setup screen into focused SwiftUI components so provider setup, resources, labels, and footers are easier to maintain.
+
 ## 2026-06-21 18:37 – Reorganize setup settings
 - Added a General setup tab for shared language settings, split LLM setup into provider/model/prompts sections, and added a Tools setup footer.
 
