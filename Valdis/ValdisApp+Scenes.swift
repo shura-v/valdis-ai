@@ -8,7 +8,7 @@ extension RealValdisApp {
         )
         let settingsWindowSizing = WindowSizing(
             min: .init(width: 500, height: 500),
-            ideal: .init(width: 600, height: 680)
+            ideal: .init(width: 600, height: 580)
         )
 
 //        let mainWindowSizing = WindowSizing(
