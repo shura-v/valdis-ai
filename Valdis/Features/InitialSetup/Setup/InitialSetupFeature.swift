@@ -11,7 +11,7 @@ struct InitialSetupFeature {
 
         var steps: [SetupStep]
         var currentIndex: Int = 0
-        var stepValidity: [SetupStep: Bool] = [.server: true]
+        var stepValidity: [SetupStep: Bool] = [.general: true, .server: true]
         var navDirection: NavDirection = .forward
 
         init(isLocalRealtimeServerEnabled: Bool) {
@@ -91,7 +91,7 @@ struct InitialSetupFeature {
                 var validity: [SetupStep: Bool] = [:]
                 for step in newSteps {
                     switch step {
-                    case .server:
+                    case .general, .server:
                         validity[step] = true
                     case .llm:
                         validity[step] = existingValidity[step] ?? false
@@ -143,7 +143,7 @@ private extension InitialSetupFeature {
     func updateStepValidity(state: inout State, snapshot: SetupAggregator.Snapshot) {
         for step in state.steps {
             switch step {
-            case .stt, .tts, .tools, .about:
+            case .general, .stt, .tts, .tools, .about:
                 state.stepValidity[step] = true
                 continue
             case .server, .llm:

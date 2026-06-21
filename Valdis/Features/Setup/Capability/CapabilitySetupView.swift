@@ -8,6 +8,12 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
+private enum LLMSetupTab: Hashable {
+    case provider
+    case model
+    case prompts
+}
+
 struct CapabilitySetupView: View {
     private let store: StoreOf<CapabilitySetupFeature>
 
@@ -16,6 +22,7 @@ struct CapabilitySetupView: View {
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @EnvironmentObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
     @Dependency(\.systemSettingsClient) private var systemSettingsClient
+    @State private var selectedLLMTab: LLMSetupTab = .provider
 
     init(store: StoreOf<CapabilitySetupFeature>) {
         self.store = store
@@ -27,20 +34,72 @@ struct CapabilitySetupView: View {
         let sessionState = activeSessionState()
         let selectedProvider = availableProviders.first { $0.id == store.selectedProviderId }
         let visibleProviderKind = selectedProvider?.kind
-        let providerConfigured = selectedProvider == nil
+        let providerConfigured =
+            selectedProvider == nil
             ? false
             : store.state.isProviderConfigured(sessionState: sessionState)
         let sharedLanguage = appSettingsStore.languageCode
 
-        return SetupContainerView(title: title(for: store.capability, providerKind: visibleProviderKind)) {
-            Form {
-                if store.capability == .llm {
-                    languageSelection
-                }
+        return setupContent(
+            availableProviders: availableProviders,
+            sessionState: sessionState,
+            selectedProvider: selectedProvider,
+            visibleProviderKind: visibleProviderKind,
+            providerConfigured: providerConfigured
+        )
+        .task {
+            await store.send(.task).finish()
+        }
+        .task(id: capabilityEntry) {
+            await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
+        }
+        .task(id: sharedLanguage) {
+            guard store.capability == .llm else { return }
+            await store.send(.setLanguageFromSettings(sharedLanguage)).finish()
+        }
+        .onDisappear {
+        }
+    }
+}
 
-                Section {
-                    providerSelectionSection(providerSnapshots: availableProviders)
-                }
+extension CapabilitySetupView {
+    @ViewBuilder
+    private func setupContent(
+        availableProviders: [ProviderSnapshot],
+        sessionState: SessionState?,
+        selectedProvider: ProviderSnapshot?,
+        visibleProviderKind: ProviderKind?,
+        providerConfigured: Bool
+    ) -> some View {
+        if store.capability == .llm {
+            llmSetupContent(
+                availableProviders: availableProviders,
+                sessionState: sessionState,
+                selectedProvider: selectedProvider,
+                visibleProviderKind: visibleProviderKind,
+                providerConfigured: providerConfigured
+            )
+        } else {
+            standardSetupContent(
+                availableProviders: availableProviders,
+                sessionState: sessionState,
+                selectedProvider: selectedProvider,
+                visibleProviderKind: visibleProviderKind,
+                providerConfigured: providerConfigured
+            )
+        }
+    }
+
+    private func standardSetupContent(
+        availableProviders: [ProviderSnapshot],
+        sessionState: SessionState?,
+        selectedProvider: ProviderSnapshot?,
+        visibleProviderKind: ProviderKind?,
+        providerConfigured: Bool
+    ) -> some View {
+        SetupContainerView(title: title(for: store.capability, providerKind: visibleProviderKind)) {
+            Form {
+                providerSelectionSection(providerSnapshots: availableProviders)
 
                 if let selectedProvider, selectedProvider.kind == .serverBacked {
                     serverBackedSetupSections(sessionState: sessionState)
@@ -73,7 +132,6 @@ struct CapabilitySetupView: View {
                     }
                 #endif
             }
-            .padding(.top, 4)
             .styledForm()
             #if os(macOS)
                 footer(
@@ -83,73 +141,128 @@ struct CapabilitySetupView: View {
                 )
             #endif
         }
-        .task {
-            await store.send(.task).finish()
-        }
-        .task(id: capabilityEntry) {
-            await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
-        }
-        .task(id: sharedLanguage) {
-            guard store.capability == .llm else { return }
-            await store.send(.setLanguageFromSettings(sharedLanguage)).finish()
-        }
-        .onDisappear {
-        }
     }
-}
 
-// MARK: - Language selection
-extension CapabilitySetupView {
-    fileprivate var languageSelection: some View {
-        Section {
-            if store.isLoadingLanguages && store.availableLanguages.isEmpty {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Loading languages…")
-                        .foregroundStyle(.secondary)
-                }
-            } else if store.availableLanguages.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("No system voices found yet.")
-                        .foregroundStyle(.secondary)
-                    Button("Reload") {
-                        store.send(.loadLanguages)
-                    }
-                    .disabled(store.isLoadingLanguages)
-                }
-            } else {
-                Picker("Preferred language", selection: languageBinding()) {
-                    ForEach(languageOptions()) { option in
-                        Text(option.label).tag(option.code)
-                    }
-                }
-                .pickerStyle(.menu)
+    private func llmSetupContent(
+        availableProviders: [ProviderSnapshot],
+        sessionState: SessionState?,
+        selectedProvider: ProviderSnapshot?,
+        visibleProviderKind: ProviderKind?,
+        providerConfigured: Bool
+    ) -> some View {
+        SetupContainerView(title: title(for: .llm, providerKind: visibleProviderKind)) {
+            VStack(spacing: 0) {
+                llmTabPicker(providerConfigured: providerConfigured)
+                    .padding(.horizontal, 16)
+                    #if os(iOS)
+                        .padding(.bottom, 16)
+                    #else
+                        .padding(.top, 16)
+                    #endif
 
-                Text("Applied across chat, speech input, and voice responses.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Form {
+                    switch effectiveLLMTab(providerConfigured: providerConfigured) {
+                    case .provider:
+                        Section {
+                            providerSelectionSection(providerSnapshots: availableProviders)
+                        }
+                        providerConfigurationTab(
+                            sessionState: sessionState,
+                            selectedProvider: selectedProvider,
+                            visibleProviderKind: visibleProviderKind
+                        )
+                    case .model:
+                        modelSettingsTab(visibleProviderKind: visibleProviderKind)
+                    case .prompts:
+                        promptsTab(visibleProviderKind: visibleProviderKind)
+                    }
+                }
+                .styledForm()
             }
+            #if os(macOS)
+                footer(
+                    for: .llm,
+                    providerKind: visibleProviderKind,
+                    provider: selectedProvider
+                )
+            #endif
         }
     }
 
-    private func languageBinding() -> Binding<String> {
+    private func effectiveLLMTab(providerConfigured: Bool) -> LLMSetupTab {
+        providerConfigured ? selectedLLMTab : .provider
+    }
+
+    private func llmTabBinding(providerConfigured: Bool) -> Binding<LLMSetupTab> {
         Binding(
-            get: { store.selectedLanguageCode },
-            set: { code in
-                store.send(.selectLanguage(code))
+            get: {
+                effectiveLLMTab(providerConfigured: providerConfigured)
+            },
+            set: { tab in
+                selectedLLMTab = providerConfigured ? tab : .provider
             }
         )
     }
 
-    private func languageOptions() -> [LanguageOption] {
-        store.availableLanguages
-            .map { LanguageOption(code: $0, label: localizedLanguageName(for: $0)) }
-            .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+    private func llmTabPicker(providerConfigured: Bool) -> some View {
+        Picker("", selection: llmTabBinding(providerConfigured: providerConfigured)) {
+            Text("Provider")
+                .tag(LLMSetupTab.provider)
+            if providerConfigured {
+                Text("Model")
+                    .tag(LLMSetupTab.model)
+                Text("Prompts")
+                    .tag(LLMSetupTab.prompts)
+            }
+        }
+        .pickerStyle(.segmented)
     }
 
-    private func localizedLanguageName(for code: String) -> String {
-        AppLanguage.displayName(for: code)
+    private func providerConfigurationTab(
+        sessionState: SessionState?,
+        selectedProvider: ProviderSnapshot?,
+        visibleProviderKind: ProviderKind?
+    ) -> some View {
+        Group {
+            if let selectedProvider, selectedProvider.kind == .serverBacked {
+                serverBackedSetupSections(sessionState: sessionState)
+            } else if selectedProvider != nil {
+                Section(header: Text("Configuration")) {
+                    providerSetupSection(sessionState: sessionState)
+                }
+            } else {
+                Section {
+                    ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
+                }
+            }
+
+            #if os(iOS)
+                if shouldShowFooter(for: .llm, providerKind: visibleProviderKind) {
+                    Section(
+                        footer: footer(
+                            for: .llm,
+                            providerKind: visibleProviderKind,
+                            provider: selectedProvider
+                        )
+                    ) {
+                        EmptyView()
+                    }
+                }
+            #endif
+        }
+    }
+
+    private func modelSettingsTab(visibleProviderKind: ProviderKind?) -> some View {
+        Section(
+            header: Text(resourceHeader(for: .llm, providerKind: visibleProviderKind)),
+            footer: resourceFooter(for: .llm, providerKind: visibleProviderKind)
+        ) {
+            resourceSection(llmMode: .modelSettings)
+        }
+    }
+
+    private func promptsTab(visibleProviderKind: ProviderKind?) -> some View {
+        resourceSection(llmMode: .prompts)
     }
 }
 
@@ -158,25 +271,27 @@ extension CapabilitySetupView {
 extension CapabilitySetupView {
     @ViewBuilder
     fileprivate func providerSelectionSection(providerSnapshots: [ProviderSnapshot]) -> some View {
-        if providerSnapshots.isEmpty {
-            Text("No providers configured")
-                .foregroundStyle(.secondary)
-        } else {
-            Picker("Provider", selection: providerBinding()) {
-                ForEach(providerSnapshots) { snapshot in
-                    Text(providerLabel(for: snapshot))
-                        .tag(Optional(snapshot.id))
+        Section {
+            if providerSnapshots.isEmpty {
+                Text("No providers configured")
+                    .foregroundStyle(.secondary)
+            } else {
+                Picker("Provider", selection: providerBinding()) {
+                    ForEach(providerSnapshots) { snapshot in
+                        Text(providerLabel(for: snapshot))
+                            .tag(Optional(snapshot.id))
+                    }
                 }
-            }
-            .pickerStyle(.menu)
+                .pickerStyle(.menu)
 
-            if let conflictMessage = providerConflictMessage(
-                capability: store.capability,
-                selectedProviderId: store.selectedProviderId,
-                providerSnapshots: providerSnapshots
-            ) {
-                Label(conflictMessage, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
+                if let conflictMessage = providerConflictMessage(
+                    capability: store.capability,
+                    selectedProviderId: store.selectedProviderId,
+                    providerSnapshots: providerSnapshots
+                ) {
+                    Label(conflictMessage, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                }
             }
         }
     }
@@ -221,7 +336,7 @@ extension CapabilitySetupView {
             VStack {
                 ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .frame(maxWidth: .infinity, alignment: .center)
 
         case .ollama:
             if let providerStore = modeStore.scope(state: \.ollama, action: \.ollama) {
@@ -267,14 +382,16 @@ extension CapabilitySetupView {
 
 extension CapabilitySetupView {
     @ViewBuilder
-    fileprivate func resourceSection() -> some View {
+    fileprivate func resourceSection(
+        llmMode: ProviderSettingsSetupView.Mode = .modelSettings
+    ) -> some View {
         switch store.capability {
         case .llm:
             let resourceStore = capabilitySelectionStore.scope(
                 state: \.llm,
                 action: \.llm
             )
-            ProviderSettingsSetupView(store: resourceStore)
+            ProviderSettingsSetupView(store: resourceStore, mode: llmMode)
 
         case .stt:
             let resourceStore = capabilitySelectionStore.scope(
@@ -641,11 +758,4 @@ private struct TtsKitProviderSection: View {
                 .foregroundStyle(.secondary)
         }
     }
-}
-
-private struct LanguageOption: Identifiable, Equatable {
-    var code: String
-    var label: String
-
-    var id: String { code }
 }

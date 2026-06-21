@@ -25,15 +25,15 @@
 - **Access control.** Default to internal. Avoid `public`/`open`. Use `@testable import` in tests. Discuss exported APIs in review before widening visibility.
 - **Platforms.** Target **macOS 15** / **iOS 18** or newer. Do not use APIs deprecated before these.
 - **Tests.** Follow `docs/tests.md` for Swift 6 testing rules (concurrency, TCA clients, event streams, and checklists).
-- **Tests.** Run tests at your discretion when you think it is useful; prefer `xcodebuild`.
+- **Tests/builds.** Не запускать тесты, `xcodebuild`, `make test`, `make stest` или другие build/test команды по инициативе агента. Запускать только после явной просьбы пользователя.
 - **Acceptance (global).** Build is clean; follows rules below; conforms to sections by role.
 - **Changelog.** Обновляй `docs/CHANGELOG.md` только после завершения задачи (задача = md-файл в `docs/tasks`) или если я явно попрошу; формат прежний: дата/время, заголовок, короткое описание, новые записи сверху.
 - Когда делаешь таску с чекбоксами и я говорю "commit", это значит что таска прошла ревью и её можно пометить как выполненную 
 - При реализации каждого чекбокса сразу отмечай его выполненным в задаче.
-- **Tests.** Запускаем через `xcodebuild` (например, `make test`), а не через `swift test`.
+- **Tests.** Если пользователь явно попросил запустить тесты, запускаем через `xcodebuild` (например, `make test`), а не через `swift test`.
 - **Tests.** Быстрые команды: `make test` (xcodebuild, предпочитаем) и `make stest` (swift test, только если явно попросили).
 - **Tests.** При запуске тестов через агента задавать таймаут минимум 60 секунд.
-- **Tests.** `xcodebuild` через агента по умолчанию запускать вне песочницы: не тратить ход на sandbox-прогон, потому что для этого repo он стабильно упирается в Xcode/SwiftPM caches и permissions.
+- **Tests.** Если пользователь явно попросил `xcodebuild`, запускать вне песочницы: не тратить ход на sandbox-прогон, потому что для этого repo он стабильно упирается в Xcode/SwiftPM caches и permissions.
 
 ---
 

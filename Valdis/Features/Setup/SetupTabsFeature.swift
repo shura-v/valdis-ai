@@ -5,7 +5,7 @@ import Foundation
 struct SetupTabsFeature {
     @ObservableState
     struct State: Equatable {
-        var selectedStep: SetupStep = .server
+        var selectedStep: SetupStep = .general
         var channelStatuses: [Capability: SetupAggregator.ChannelStatus] = [:]
         var useTools = true
         var enabledLocalToolIDs: Set<String> = []
@@ -121,6 +121,8 @@ extension SetupTabsFeature {
 extension SetupStep {
     var capability: Capability? {
         switch self {
+        case .general:
+            return nil
         case .server:
             return nil
         case .llm:
