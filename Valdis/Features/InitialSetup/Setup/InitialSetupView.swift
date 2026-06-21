@@ -108,6 +108,11 @@ struct InitialSetupView: View {
     @ViewBuilder
     private func stepView(for step: SetupStep) -> some View {
         switch step {
+        case .general:
+            GeneralSettingsSetupView(
+                appSettingsStore: appSettingsStore,
+                llmStore: capabilitySetupStores.llm
+            )
         case .server:
             ServerSetupView(store: serverSetupStore)
         case .llm:

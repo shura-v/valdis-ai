@@ -36,6 +36,15 @@ struct SetupTabsView: View {
     var body: some View {
         VStack(spacing: 0) {
             TabView(selection: selectionBinding) {
+                if availableSteps.contains(.general) {
+                    tab(.general, title: "General", systemImage: "gearshape") {
+                        GeneralSettingsSetupView(
+                            appSettingsStore: appSettingsStore,
+                            llmStore: capabilitySetupStores.llm
+                        )
+                        .setupTitle()
+                    }
+                }
                 if availableSteps.contains(.server) {
                     tab(.server, title: "Server", systemImage: "macstudio.fill") {
                         ServerSetupView(store: serverSetupStore)
@@ -148,6 +157,9 @@ extension SetupTabsView {
         if step == .tools {
             return store.toolsHasIssue
         }
+        if step == .general {
+            return false
+        }
         guard let capability = step.capability else { return false }
         guard let status = store.channelStatuses[capability] else { return false }
         return status.hasIssue
@@ -162,6 +174,9 @@ extension SetupTabsView {
         if step == .tools {
             guard store.toolsHasIssue else { return title }
             return "\(title) – Location access denied. Allow it in Settings."
+        }
+        if step == .general {
+            return title
         }
         guard let capability = step.capability else { return title }
         guard let status = store.channelStatuses[capability] else {

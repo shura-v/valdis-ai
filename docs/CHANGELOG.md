@@ -1,3 +1,6 @@
+## 2026-06-21 18:37 – Reorganize setup settings
+- Added a General setup tab for shared language settings, split LLM setup into provider/model/prompts sections, and added a Tools setup footer.
+
 ## 2026-06-20 14:11 – Update WhisperKit compatibility
 - Updated WhisperKit/TTSKit integration for the latest package revision, including removed STT error cases, non-frozen Qwen3 language/voice catalogs, and Swift concurrency-safe live transcription component handoff.
 
