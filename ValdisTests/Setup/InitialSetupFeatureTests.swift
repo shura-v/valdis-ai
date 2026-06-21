@@ -3,6 +3,18 @@ import ComposableArchitecture
 import XCTest
 
 final class InitialSetupFeatureTests: XCTestCase {
+    func testOrderedStepsStartWithGeneral() {
+        XCTAssertEqual(SetupStep.ordered().first, .general)
+        XCTAssertEqual(SetupStep.settingsOrdered().first, .general)
+    }
+
+    func testInitialStateStartsAtGeneral() {
+        let state = InitialSetupFeature.State(isLocalRealtimeServerEnabled: true)
+
+        XCTAssertEqual(state.currentStep, .general)
+        XCTAssertTrue(state.currentIsValid)
+    }
+
     @MainActor
     func testNextAdvancesWhenCurrentStepValid() async {
         var state = InitialSetupFeature.State(isLocalRealtimeServerEnabled: true)

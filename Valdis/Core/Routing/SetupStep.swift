@@ -6,21 +6,21 @@
 //
 
 enum SetupStep: Int, CaseIterable, Hashable {
-    case server, llm, stt, tts, tools, about
+    case general, server, llm, stt, tts, tools, about
 
     static func ordered() -> [SetupStep] {
         #if os(macOS)
-            return [.server, .llm, .stt, .tts, .tools]
+            return [.general, .server, .llm, .stt, .tts, .tools]
         #else
-            return [.llm, .stt, .tts, .tools]
+            return [.general, .llm, .stt, .tts, .tools]
         #endif
     }
 
     static func settingsOrdered() -> [SetupStep] {
         #if os(macOS)
-            return [.server, .llm, .stt, .tts, .tools]
+            return [.general, .server, .llm, .stt, .tts, .tools]
         #else
-            return [.llm, .stt, .tts, .tools, .about]
+            return [.general, .llm, .stt, .tts, .tools, .about]
         #endif
     }
 }

@@ -35,8 +35,16 @@ struct ToolsSetupView: View {
                     #endif
 //                    serverToolsSection
                 }
+                #if os(iOS)
+                    Section(footer: footer) {
+                        EmptyView()
+                    }
+                #endif
             }
             .styledForm()
+            #if os(macOS)
+                footer
+            #endif
         }
         .task(id: appSettingsSnapshot) {
             await store.send(.appSettingsChanged(appSettingsSnapshot)).finish()
@@ -44,6 +52,24 @@ struct ToolsSetupView: View {
         .task {
             await store.send(.task).finish()
         }
+    }
+
+    private var footer: some View {
+        #if os(iOS)
+            SetupFormFooterView {
+                footerText
+            }
+        #else
+            SetupFooterView {
+                footerText
+            }
+        #endif
+    }
+
+    private var footerText: some View {
+        SetupFooterText(
+            "Tools are optional. Without them, \(AppEnvironment.shared.appName) can still think very hard; with them, it can also check the clock and peek outside."
+        )
     }
 
     private var useToolsSection: some View {

@@ -69,7 +69,7 @@ struct SetupHealthCheckFeature {
                     if let toolsItem, case .error = toolsItem.status {
                         return .tools
                     }
-                case .server, .about:
+                case .general, .server, .about:
                     continue
                 }
             }

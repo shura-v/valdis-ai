@@ -15,7 +15,13 @@ private struct SessionTaskKey: Equatable {
 }
 
 struct ProviderSettingsSetupView: View {
+    enum Mode: Equatable {
+        case modelSettings
+        case prompts
+    }
+
     private var store: StoreOf<LLMSelectionFeature>
+    private let mode: Mode
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
@@ -26,8 +32,9 @@ struct ProviderSettingsSetupView: View {
     @State private var globalPromptAlertMessage: String = ""
     @State private var isShowingGlobalPromptAlert = false
 
-    init(store: StoreOf<LLMSelectionFeature>) {
+    init(store: StoreOf<LLMSelectionFeature>, mode: Mode = .modelSettings) {
         self.store = store
+        self.mode = mode
     }
 
     var body: some View {
@@ -82,12 +89,7 @@ struct ProviderSettingsSetupView: View {
     }
 
     private var globalSystemPromptSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Global System Prompt")
-                .font(.headline)
-            Text("Applies to all providers.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        Section("Global system prompt") {
             SettingsMultilineTextEditor(
                 text: $globalSystemPromptDraft,
                 minHeight: 60,
@@ -95,15 +97,31 @@ struct ProviderSettingsSetupView: View {
                 textSize: .small,
                 maxLength: GlobalSystemPromptPolicy.maxChars
             )
-            Button("Save") {
-                Task { await saveGlobalSystemPrompt() }
+            HStack {
+                Button("Save") {
+                    Task { await saveGlobalSystemPrompt() }
+                }
+                .buttonStyle(.bordered)
+
+                Text("Applies to all providers.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.bordered)
         }
     }
 
     @ViewBuilder
     private var settingsContent: some View {
+        switch mode {
+        case .modelSettings:
+            modelSettingsContent
+        case .prompts:
+            globalSystemPromptSection
+        }
+    }
+
+    @ViewBuilder
+    private var modelSettingsContent: some View {
         if let errorMessage = store.errorMessage {
             errorState(message: errorMessage)
         } else if store.models.isEmpty {
@@ -115,7 +133,6 @@ struct ProviderSettingsSetupView: View {
         } else {
             Group {
                 modelPicker
-                globalSystemPromptSection
                 temperatureControl
                 if store.showsPromptControls {
                     promptTokensControl

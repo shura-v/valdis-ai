@@ -4,6 +4,10 @@ import XCTest
 
 @MainActor
 final class SetupTabsViewTests: XCTestCase {
+    func testDefaultSelectedStepIsGeneral() {
+        XCTAssertEqual(SetupTabsFeature.State().selectedStep, .general)
+    }
+
     func testStatusesMapsChannelResources() {
         let snapshot = self.snapshot(
             llm: .missing("selection"),
