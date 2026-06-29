@@ -379,6 +379,36 @@ extension OpenAICompatibleLlmCapability {
             temperature: temperature
         )
 
+        if logger.logLevel <= .debug {
+            do {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted]
+                let body = try encoder.encode(query)
+                let payload = String(data: body, encoding: .utf8) ?? "<non-utf8 payload>"
+                logger.debug(
+                    "OpenAI-compatible request payload",
+                    metadata: LogMetadataContext(
+                        snapshot: snapshot,
+                        conversationID: request.conversationID,
+                        responseID: request.responseID
+                    ).metadata([
+                        "payloadJSON": .string(payload)
+                    ])
+                )
+            } catch {
+                logger.warning(
+                    "OpenAI-compatible request payload logging failed",
+                    metadata: LogMetadataContext(
+                        snapshot: snapshot,
+                        conversationID: request.conversationID,
+                        responseID: request.responseID
+                    ).metadata([
+                        "error": .string(String(describing: error))
+                    ])
+                )
+            }
+        }
+
         let result: ChatResult
         do {
             result = try await client.chats(query: query)
@@ -424,7 +454,7 @@ extension OpenAICompatibleLlmCapability {
         }
 
         if result.choices.first?.finishReason.lowercased() == "error" {
-            let message = result.choices.first?.message.content?.nonEmpty
+            let message = responseContent(from: result).nonEmpty
                 ?? "Chat provider returned an error"
             logger.error(
                 "Chat completion returned error payload",
@@ -473,7 +503,11 @@ extension OpenAICompatibleLlmCapability {
         errorDetails: [String: String],
         logger: Logger
     ) async throws -> AsyncStream<LlmResponseEventStreamBuilder.ProviderStepResult> {
-        let answer = result.choices.first?.message.content?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let contentText = result.choices.first?.message.content?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let reasoningText = result.choices.first?.message.reasoning?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let answer = contentText
         let parsedToolCalls = try toolCalls(from: result)
 
         logger.info(
@@ -484,7 +518,12 @@ extension OpenAICompatibleLlmCapability {
                 responseID: request.responseID
             ).metadata([
                 "tokenCount": Logger.MetadataValue.stringConvertible(result.usage?.totalTokens ?? 0),
-                "toolCallCount": Logger.MetadataValue.stringConvertible(parsedToolCalls.count)
+                "toolCallCount": Logger.MetadataValue.stringConvertible(parsedToolCalls.count),
+                "hasContent": Logger.MetadataValue.stringConvertible(contentText.isEmpty == false),
+                "hasReasoning": Logger.MetadataValue.stringConvertible(reasoningText.isEmpty == false),
+                "reasoningOnly": Logger.MetadataValue.stringConvertible(
+                    contentText.isEmpty && reasoningText.isEmpty == false
+                )
             ])
         )
 
@@ -501,6 +540,16 @@ extension OpenAICompatibleLlmCapability {
             )
         }
 
+        if answer.isEmpty, reasoningText.isEmpty == false {
+            throw AppError(
+                code: .provider(.thinkingWithoutFinalAnswer),
+                details: AppErrorDetails([
+                    "provider_error": "thinking_without_final_answer",
+                    "provider_has_reasoning": "true"
+                ])
+            )
+        }
+
         guard answer.isEmpty == false else {
             throw AppError(
                 code: .provider(.emptyAssistantContent),
@@ -514,6 +563,11 @@ extension OpenAICompatibleLlmCapability {
             continuation.yield(.completed(.init(text: answer)))
             continuation.finish()
         }
+    }
+
+    nonisolated func responseContent(from result: ChatResult) -> String {
+        result.choices.first?.message.content?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
     private func imageDataURLsByAttachmentID(
@@ -674,6 +728,10 @@ extension OpenAICompatibleLlmCapability {
             port: port,
             scheme: scheme,
             basePath: basePath.hasPrefix("/") ? basePath : "/" + basePath,
+            timeoutInterval: ProviderDefaults.LLM.responseTimeout(
+                providerKind: .openAICompatible,
+                openAICompatibleKind: kindRaw
+            ),
             customHeaders: headers,
             parsingOptions: parsingOptions
         )
@@ -713,12 +771,16 @@ extension OpenAICompatibleLlmCapability {
         kind.lowercased() == "openai" ? [] : .relaxed
     }
 
+    nonisolated static func usesOptionalToken(for kind: String) -> Bool {
+        ProviderDefaults.LLM.OpenAICompatible.isLocalKind(kind)
+    }
+
     func resolvedToken(for kind: String) throws -> String? {
         let resolvedAuth = try snapshot.authCredentials.resolved(using: keychain)
         if case let .bearer(token) = resolvedAuth {
             return token
         }
-        if kind.lowercased() == "lmstudio" {
+        if Self.usesOptionalToken(for: kind) {
             return nil
         }
         throw AppError(

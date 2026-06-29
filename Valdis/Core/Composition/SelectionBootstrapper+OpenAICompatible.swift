@@ -13,6 +13,18 @@ extension SelectionBootstrapper {
         )
     }
 
+    func createOpenAICompatibleSeed(storage: Storage) async {
+        let openAICompatibleParams = ProviderInstanceParams(openAICompatibleKind: "openai-compatible")
+        _ = await storage.providerInstances.create(
+            capability: .llm,
+            providerKind: .openAICompatible,
+            label: "OpenAI Compatible",
+            baseURL: ProviderDefaults.LLM.OpenAICompatible.customBaseURL,
+            authKind: .none,
+            params: openAICompatibleParams
+        )
+    }
+
     func createOpenRouterSeed(storage: Storage) async {
         let openRouterParams = ProviderInstanceParams(openAICompatibleKind: "openrouter")
         _ = await storage.providerInstances.create(

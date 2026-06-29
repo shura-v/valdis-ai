@@ -448,7 +448,7 @@ private extension OllamaLlmCapability {
             path: "/api/chat",
             method: "POST",
             body: body,
-            timeout: 600,
+            timeout: ProviderDefaults.LLM.responseTimeout(providerKind: .ollama),
             authKind: snapshot.authKind,
             credentials: snapshot.authCredentials,
             keychain: keychain
@@ -658,7 +658,7 @@ private extension OllamaLlmCapability {
                     path: "/api/chat",
                     method: "POST",
                     body: body,
-                    timeout: 600,
+                    timeout: ProviderDefaults.LLM.responseTimeout(providerKind: .ollama),
                     authKind: self.snapshot.authKind,
                     credentials: self.snapshot.authCredentials,
                     keychain: self.keychain
@@ -968,7 +968,7 @@ extension OllamaLlmCapability: SummarizingLlmCapability {
             path: "/api/chat",
             method: "POST",
             body: try JSONEncoder().encode(chatPayload),
-            timeout: 600,
+            timeout: ProviderDefaults.LLM.responseTimeout(providerKind: .ollama),
             authKind: snapshot.authKind,
             credentials: snapshot.authCredentials,
             keychain: keychain
