@@ -162,6 +162,41 @@ extension CapabilitySessionRegistryTests {
         await assertRecorderCount(llmRecorder, equals: 1)
     }
 
+    func testOpenAICompatibleDoesNotSkipWhenCredentialsMissing() async throws {
+        let llmRecorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await llmRecorder.record(snapshot)
+                return (CapabilityRegistryTestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+
+        let llmSelection = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .openAICompatible,
+            label: "OpenAI Compatible",
+            baseURL: ProviderDefaults.LLM.OpenAICompatible.customBaseURL,
+            authKind: .none,
+            keychainRef: "",
+            credentials: nil,
+            updatedAt: Date(timeIntervalSince1970: 0),
+            params: ProviderInstanceParams(openAICompatibleKind: "openai-compatible")
+        )
+
+        try await registry.ensureLlmConnection(snapshot: llmSelection)
+        await assertRecorderCount(llmRecorder, equals: 1)
+    }
+
     func testAnthropicSkippedWhenMissingCredentials() async throws {
         let llmRecorder = InvocationRecorder<ProviderSnapshot>()
         let sessionRegistry = CapabilitySessionStateRegistry()

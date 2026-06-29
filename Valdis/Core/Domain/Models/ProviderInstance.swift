@@ -151,7 +151,9 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
     var failsPreflightOnCredentialReadError: Bool {
         switch kind {
         case .openAICompatible:
-            return params.openAICompatibleKind?.lowercased() != "lmstudio"
+            return ProviderDefaults.LLM.OpenAICompatible.isLocalKind(
+                params.openAICompatibleKind ?? ""
+            ) == false
         case .anthropic:
             return true
         case .ollama, .serverBacked, .apple, .whisper, .ttsKit:
