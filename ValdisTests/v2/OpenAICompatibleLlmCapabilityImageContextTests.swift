@@ -162,6 +162,91 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         XCTAssertEqual(payload.details["app_error_code"], AppErrorCode.inference(.toolLoopRequired).stableCode)
     }
 
+    func testProviderStepResultsThrowsWhenOnlyReasoningContentReturns() async throws {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+        let result = try JSONDecoder().decode(ChatResult.self, from: Data("""
+        {
+          "id": "chatcmpl-1",
+          "object": "chat.completion",
+          "created": 1730000000,
+          "model": "local-model",
+          "choices": [
+            {
+              "index": 0,
+              "finish_reason": "stop",
+              "message": {
+                "role": "assistant",
+                "content": "",
+                "reasoning_content": "Thinking Process:\\n\\nAnswer text"
+              }
+            }
+          ]
+        }
+        """.utf8))
+
+        do {
+            _ = try await capability.providerStepResults(
+                from: result,
+                request: LlmInferenceRequest(
+                    conversationID: UUID(),
+                    responseID: UUID(),
+                    requestID: UUID(),
+                    replyToMessageID: nil,
+                    modelID: "local-model"
+                ),
+                errorDetails: ["providerKind": "open_ai_compatible"],
+                logger: Logger(label: "Tests.OpenAICompatible")
+            )
+            XCTFail("Expected reasoning-only response to throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .provider(.thinkingWithoutFinalAnswer))
+            XCTAssertEqual(error.details?.entries["provider_error"], "thinking_without_final_answer")
+            XCTAssertEqual(error.details?.entries["provider_has_reasoning"], "true")
+        } catch {
+            XCTFail("Expected AppError, got \(error)")
+        }
+    }
+
+    func testProviderDefaultsResponseTimeoutUsesLongTimeoutForLocalProviders() {
+        XCTAssertEqual(ProviderDefaults.LLM.responseTimeout(providerKind: .ollama), 600)
+        XCTAssertEqual(
+            ProviderDefaults.LLM.responseTimeout(
+                providerKind: .openAICompatible,
+                openAICompatibleKind: "openai-compatible"
+            ),
+            600
+        )
+        XCTAssertEqual(
+            ProviderDefaults.LLM.responseTimeout(
+                providerKind: .openAICompatible,
+                openAICompatibleKind: "lmstudio"
+            ),
+            600
+        )
+        XCTAssertEqual(
+            ProviderDefaults.LLM.responseTimeout(
+                providerKind: .openAICompatible,
+                openAICompatibleKind: "openai"
+            ),
+            60
+        )
+        XCTAssertEqual(
+            ProviderDefaults.LLM.responseTimeout(
+                providerKind: .openAICompatible,
+                openAICompatibleKind: "openrouter"
+            ),
+            60
+        )
+    }
+
     func testMakeChatQueryIncludesEnabledToolsWhenModelSupportsThem() async {
         let capability = OpenAICompatibleLlmCapability(
             snapshot: ProviderSnapshot(
@@ -308,6 +393,107 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         )
 
         XCTAssertNil(query.tools)
+    }
+
+    func testMakeChatQueryMergesAdjacentSystemMessages() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "http://localhost"
+            )
+        )
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: nil,
+            modelID: "local-model"
+        )
+        let messages: [ChatQuery.ChatCompletionMessageParam] = [
+            .system(.init(content: .textContent("First"))),
+            .system(.init(content: .textContent("Second"))),
+            .system(.init(content: .textContent("Third"))),
+            .user(.init(content: .string("Hello")))
+        ]
+
+        let query = await capability.makeChatQuery(
+            kind: "openai",
+            request: request,
+            supportSnapshot: .unknown,
+            messages: messages,
+            maxOutputTokens: 128,
+            temperature: 0.2
+        )
+
+        XCTAssertEqual(query.messages.count, 2)
+        guard case let .system(systemMessage) = query.messages[0] else {
+            return XCTFail("Expected merged system message")
+        }
+        guard case let .textContent(content) = systemMessage.content else {
+            return XCTFail("Expected text system content")
+        }
+        XCTAssertEqual(content, "First\n\nSecond\n\nThird")
+        guard case .user = query.messages[1] else {
+            return XCTFail("Expected user message after merged system message")
+        }
+    }
+
+    func testMakeChatQueryMergesSystemMessagesAroundConversationBoundaries() async {
+        let capability = OpenAICompatibleLlmCapability(
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .openAICompatible,
+                label: "OpenAI-compatible",
+                baseURL: "https://api.openai.com/v1"
+            )
+        )
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: nil,
+            modelID: "gpt-4o-mini"
+        )
+        let messages: [ChatQuery.ChatCompletionMessageParam] = [
+            .system(.init(content: .textContent("First"))),
+            .system(.init(content: .textContent("Second"))),
+            .user(.init(content: .string("Hello"))),
+            .system(.init(content: .textContent("Late system"))),
+            .assistant(.init(content: .textContent("Hi")))
+        ]
+
+        let query = await capability.makeChatQuery(
+            kind: "openrouter",
+            request: request,
+            supportSnapshot: .unknown,
+            messages: messages,
+            maxOutputTokens: 128,
+            temperature: 0.2
+        )
+
+        XCTAssertEqual(query.messages.count, 4)
+        guard case let .system(firstSystem) = query.messages[0],
+              case let .textContent(firstContent) = firstSystem.content
+        else {
+            return XCTFail("Expected merged leading system message")
+        }
+        XCTAssertEqual(firstContent, "First\n\nSecond")
+        guard case .user = query.messages[1] else {
+            return XCTFail("Expected user message")
+        }
+        guard case let .system(lateSystem) = query.messages[2],
+              case let .textContent(lateContent) = lateSystem.content
+        else {
+            return XCTFail("Expected later system message")
+        }
+        XCTAssertEqual(lateContent, "Late system")
+        guard case .assistant = query.messages[3] else {
+            return XCTFail("Expected assistant message")
+        }
     }
 
     func testLMStudioModelsDecodeSupportsStringArchitecture() throws {
@@ -692,6 +878,46 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         XCTAssertEqual(failed.responseID, responseID)
 
         firstConsumer.cancel()
+    }
+
+    func testOpenAICompatibleMiddlewarePatchesMissingCreated() throws {
+        let middleware = OpenAICompatibleResponseMiddleware(
+            provider: "OpenAICompatible",
+            logger: Logger(label: "Tests.OpenAICompatible")
+        )
+        let request = URLRequest(url: URL(string: "http://localhost:8080/v1/chat/completions")!)
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )
+        let data = Data(
+            """
+            {
+              "id": "chatcmpl-local",
+              "object": "chat.completion",
+              "model": "local-model",
+              "choices": [
+                {
+                  "index": 0,
+                  "message": {
+                    "role": "assistant",
+                    "content": "pong"
+                  },
+                  "finish_reason": "stop"
+                }
+              ]
+            }
+            """.utf8
+        )
+
+        let intercepted = middleware.intercept(response: response, request: request, data: data)
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: try XCTUnwrap(intercepted.data)) as? [String: Any]
+        )
+
+        XCTAssertNotNil(json["created"])
     }
 }
 

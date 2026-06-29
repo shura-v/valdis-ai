@@ -49,6 +49,9 @@ actor SelectionBootstrapper {
         }
         let existingOpenAICompatible = existing.filter { $0.kind == .openAICompatible }
         let hasOpenAISeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openai" }
+        let hasOpenAICompatibleSeed = existingOpenAICompatible.contains {
+            $0.params.openAICompatibleKind?.lowercased() == "openai-compatible"
+        }
         let hasOpenRouterSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openrouter" }
         let hasDeepSeekSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "deepseek" }
         let hasGrokSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "grok" }
@@ -95,6 +98,9 @@ actor SelectionBootstrapper {
         #if os(macOS)
             if shouldSeedCloudProviders, hasOpenAISeed == false {
                 await createOpenAISeed(storage: storage)
+            }
+            if shouldSeedCloudProviders, hasOpenAICompatibleSeed == false {
+                await createOpenAICompatibleSeed(storage: storage)
             }
             if shouldSeedCloudProviders, hasOpenRouterSeed == false {
                 await createOpenRouterSeed(storage: storage)

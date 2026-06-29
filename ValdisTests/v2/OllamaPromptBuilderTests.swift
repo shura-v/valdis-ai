@@ -47,4 +47,28 @@ final class OllamaPromptBuilderTests: XCTestCase {
         XCTAssertEqual(messages[0].content, "")
         XCTAssertEqual(messages[0].images, ["ZmFrZQ=="])
     }
+
+    func testMergesAdjacentSystemMessages() {
+        let builder = OllamaPromptBuilder(historyLimit: 4)
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                PromptChunk(role: .system, content: "First"),
+                PromptChunk(role: .system, content: "Second")
+            ],
+            history: [
+                PromptChunk(role: .system, content: "Third"),
+                PromptChunk(role: .user, content: "Hi")
+            ]
+        )
+
+        let messages = builder.makeMessages(envelope: envelope)
+
+        XCTAssertEqual(messages.count, 2)
+        XCTAssertEqual(messages[0].role, .system)
+        XCTAssertEqual(messages[0].content, "First\n\nSecond\n\nThird")
+        XCTAssertEqual(messages[1].role, .user)
+        XCTAssertEqual(messages[1].content, "Hi")
+    }
 }

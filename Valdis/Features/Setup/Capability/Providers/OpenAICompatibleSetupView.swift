@@ -19,7 +19,7 @@ struct OpenAICompatibleSetupView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            if store.openAICompatibleKind.lowercased() == "lmstudio" {
+            if store.usesEditableBaseURL {
                 baseURLField
             }
             apiKeyField
@@ -28,21 +28,34 @@ struct OpenAICompatibleSetupView: View {
     }
 
     private var baseURLField: some View {
-        TextField(
-            "LM Studio base URL",
-            text: Binding(
-                get: { store.baseURL },
-                set: { store.send(.setBaseURL($0)) }
+        HStack {
+            TextField(
+                baseURLFieldTitle,
+                text: Binding(
+                    get: { store.baseURL },
+                    set: { store.send(.setBaseURL($0)) }
+                )
             )
-        )
-        .submitLabel(.go)
-        #if !os(macOS)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled(true)
-            .keyboardType(.URL)
-            .textContentType(.URL)
-        #endif
-        .onSubmit { store.send(.submit) }
+            .submitLabel(.go)
+            #if !os(macOS)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+            #endif
+            .onSubmit { store.send(.submit) }
+
+            #if os(macOS)
+                if store.baseURL != store.defaultBaseURL {
+                    Button("Set default") {
+                        store.send(.useDefaultURL)
+                    }
+                    .font(.caption)
+                    .controlSize(.small)
+                    .foregroundStyle(.secondary)
+                }
+            #endif
+        }
     }
 
     private var apiKeyField: some View {
@@ -56,8 +69,15 @@ struct OpenAICompatibleSetupView: View {
             .onSubmit { store.send(.submit) }
     }
 
-    private var apiFieldTitle: String {
+    private var baseURLFieldTitle: String {
         if store.openAICompatibleKind.lowercased() == "lmstudio" {
+            return "LM Studio base URL"
+        }
+        return "Base URL"
+    }
+
+    private var apiFieldTitle: String {
+        if store.usesOptionalBearer {
             return "API Token (optional)"
         }
         return "API key"

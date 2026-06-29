@@ -101,6 +101,34 @@ struct OllamaPromptBuilder: LlmPromptBuilder {
             messages.append(message)
         }
 
-        return messages
+        return mergeAdjacentSystemMessages(messages)
+    }
+
+    func mergeAdjacentSystemMessages(_ messages: [Message]) -> [Message] {
+        var normalized: [Message] = []
+        var pendingSystemMessages: [String] = []
+
+        func flushPendingSystemMessages() {
+            guard pendingSystemMessages.isEmpty == false else { return }
+            normalized.append(
+                Message(
+                    role: .system,
+                    content: pendingSystemMessages.joined(separator: "\n\n")
+                )
+            )
+            pendingSystemMessages.removeAll(keepingCapacity: true)
+        }
+
+        for message in messages {
+            if message.role == .system, message.images == nil, message.toolCalls == nil {
+                pendingSystemMessages.append(message.content)
+            } else {
+                flushPendingSystemMessages()
+                normalized.append(message)
+            }
+        }
+
+        flushPendingSystemMessages()
+        return normalized
     }
 }

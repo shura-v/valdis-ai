@@ -38,12 +38,23 @@ struct OpenAICompatibleSetupFeature {
         var configBaseURL: String {
             ProviderDefaults.LLM.OpenAICompatible.baseURL(for: openAICompatibleKind)
         }
+
+        var usesEditableBaseURL: Bool {
+            ProviderDefaults.LLM.OpenAICompatible.isLocalKind(openAICompatibleKind)
+        }
+
+        var usesOptionalBearer: Bool {
+            ProviderDefaults.LLM.OpenAICompatible.isLocalKind(openAICompatibleKind)
+        }
+
+        var defaultBaseURL: String { configBaseURL }
     }
 
     enum Action: Equatable {
         case reset
         case loadInitial(InitialPayload)
         case setBaseURL(String)
+        case useDefaultURL
         case setBearer(String)
         case updateMaxPromptTokens(Int)
         case submit
@@ -87,6 +98,9 @@ struct OpenAICompatibleSetupFeature {
                 state.baseURL = Self.normalizeLMStudioBaseURL(
                     payload.baseURL.nonEmpty ?? state.configBaseURL
                 )
+            } else if kind == "openai-compatible" {
+                state.baseURL = (payload.baseURL.nonEmpty ?? state.configBaseURL)
+                    .normalizedURL(defaultScheme: "https")
             } else {
                 state.baseURL = payload.baseURL.nonEmpty ?? state.configBaseURL
             }
@@ -98,6 +112,12 @@ struct OpenAICompatibleSetupFeature {
         case let .setBaseURL(raw):
             if state.baseURL != raw {
                 state.baseURL = raw
+            }
+            return .none
+
+        case .useDefaultURL:
+            if state.baseURL != state.defaultBaseURL {
+                state.baseURL = state.defaultBaseURL
             }
             return .none
 
@@ -119,7 +139,7 @@ struct OpenAICompatibleSetupFeature {
             state.isSubmitting = true
 
             let kind = state.openAICompatibleKind.nonEmpty ?? "openai"
-            let usesOptionalBearer = kind == "lmstudio"
+            let usesOptionalBearer = state.usesOptionalBearer
             let resolvedAuthKind: AuthKind
             if usesOptionalBearer, state.bearer.isEmpty, state.hasStoredSecret == false {
                 resolvedAuthKind = .none
@@ -129,6 +149,9 @@ struct OpenAICompatibleSetupFeature {
             let normalizedBaseURL: String
             if kind == "lmstudio" {
                 normalizedBaseURL = Self.normalizeLMStudioBaseURL(state.baseURL)
+            } else if kind == "openai-compatible" {
+                normalizedBaseURL = (state.baseURL.nonEmpty ?? state.configBaseURL)
+                    .normalizedURL(defaultScheme: "https")
             } else {
                 normalizedBaseURL = state.configBaseURL.normalizedURL(defaultScheme: "https")
             }
