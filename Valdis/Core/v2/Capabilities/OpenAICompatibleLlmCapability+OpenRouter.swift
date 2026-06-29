@@ -4,14 +4,13 @@ import OpenAI
 
 extension OpenAICompatibleLlmCapability {
     func middlewares(for kind: String) -> [OpenAIMiddleware] {
-        switch kind {
-        case "openrouter":
-            return [OpenAICompatibleOpenRouterMiddleware(logger: logger)]
-        case "lmstudio":
-            return [OpenAICompatibleLMStudioMiddleware(logger: logger)]
-        default:
-            return []
+        var result: [OpenAIMiddleware] = [
+            OpenAICompatibleResponseMiddleware(provider: kind, logger: logger)
+        ]
+        if kind == "lmstudio" {
+            result.append(OpenAICompatibleLMStudioMiddleware(logger: logger))
         }
+        return result
     }
 
     func supportByModelForProvider(
@@ -69,8 +68,14 @@ extension OpenAICompatibleLlmCapability {
     }
 }
 
-struct OpenAICompatibleOpenRouterMiddleware: OpenAIMiddleware {
+struct OpenAICompatibleResponseMiddleware: OpenAIMiddleware {
+    let provider: String
     let logger: Logger
+
+    init(provider: String = "OpenRouter", logger: Logger) {
+        self.provider = provider
+        self.logger = logger
+    }
 
     func intercept(response: URLResponse?, request: URLRequest, data: Data?) -> (response: URLResponse?, data: Data?) {
         guard
@@ -197,7 +202,7 @@ struct OpenAICompatibleOpenRouterMiddleware: OpenAIMiddleware {
         extra: Logger.Metadata = [:]
     ) -> Logger.Metadata {
         var metadata: Logger.Metadata = [
-            "provider": .string("OpenRouter"),
+            "provider": .string(provider),
             "endpoint": .string(url.path)
         ]
         metadata.merge(extra) { _, new in new }

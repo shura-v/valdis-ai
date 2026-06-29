@@ -18,10 +18,17 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
         )
 
         XCTAssertTrue(kinds.contains("openai"))
+        XCTAssertTrue(kinds.contains("openai-compatible"))
         XCTAssertTrue(kinds.contains("openrouter"))
         XCTAssertTrue(kinds.contains("deepseek"))
         XCTAssertTrue(kinds.contains("grok"))
         XCTAssertTrue(kinds.contains("lmstudio"))
+
+        let openAICompatibleProvider = openAICompatible.first {
+            $0.params.openAICompatibleKind?.lowercased() == "openai-compatible"
+        }
+        XCTAssertEqual(openAICompatibleProvider?.baseURL, ProviderDefaults.LLM.OpenAICompatible.customBaseURL)
+        XCTAssertEqual(openAICompatibleProvider?.authKind, .none)
 
         let deepSeek = openAICompatible.first { $0.params.openAICompatibleKind?.lowercased() == "deepseek" }
         XCTAssertEqual(deepSeek?.baseURL, ProviderDefaults.LLM.OpenAICompatible.deepSeekBaseURL)
@@ -64,6 +71,7 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
 
     func testParsingOptionsForOpenAICompatibleProviders() {
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "openai"), [])
+        XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "openai-compatible"), .relaxed)
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "openrouter"), .relaxed)
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "deepseek"), .relaxed)
         XCTAssertEqual(OpenAICompatibleLlmCapability.parsingOptions(for: "grok"), .relaxed)

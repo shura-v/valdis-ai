@@ -28,8 +28,9 @@ extension OpenAICompatibleLlmCapability {
         } else {
             tools = openAITools(from: request.tools)
         }
+        let normalizedMessages = mergeAdjacentSystemMessages(messages)
         var query = ChatQuery(
-            messages: messages,
+            messages: normalizedMessages,
             model: request.modelID,
             maxCompletionTokens: maxOutputTokens,
             temperature: temperature,
