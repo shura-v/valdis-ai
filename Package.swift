@@ -13,7 +13,7 @@ let package = Package(
         .library(name: "Valdis", targets: ["Valdis"])
     ],
     dependencies: [
-        .package(url: "https://github.com/pointfreeco/swift-composable-architecture.git", from: "1.25.5"),
+        .package(url: "https://github.com/pointfreeco/swift-composable-architecture.git", from: "1.26.0"),
         .package(url: "https://github.com/vapor/vapor.git", from: "4.121.0"),
         .package(url: "https://github.com/shura-v/WhisperKit.git", branch: "ttskit-fixes"),
         .package(url: "https://github.com/lawallet/TikTokenSwift", branch: "main"),
