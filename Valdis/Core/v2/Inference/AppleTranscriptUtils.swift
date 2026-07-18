@@ -28,7 +28,7 @@ struct AppleTranscriptUtils {
                 history.append(PromptChunk(role: .assistant, content: text))
             case .toolCalls, .toolOutput:
                 continue
-            @unknown default:
+            default:
                 continue
             }
         }
@@ -118,7 +118,7 @@ struct AppleTranscriptUtils {
                 }
                 return []
 
-            @unknown default:
+            default:
                 return []
             }
         }

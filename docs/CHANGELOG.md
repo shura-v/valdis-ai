@@ -1,3 +1,6 @@
+## 2026-07-18 17:53 – Keep provider event streams Swift 6 clean
+- Replaced direct async sequence function values in LLM provider event stream builders and adjusted Apple transcript switches for the newer FoundationModels enum behavior.
+
 ## 2026-06-21 18:52 – Split setup view components
 - Split the capability setup screen into focused SwiftUI components so provider setup, resources, labels, and footers are easier to maintain.
 
