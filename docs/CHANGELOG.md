@@ -1,3 +1,6 @@
+## 2026-07-18 20:05 – Refresh package dependencies
+- Updated Swift package resolutions, including Point-Free test support dependencies, so Xcode 27 beta no longer crashes while creating TCA `TestStore` instances.
+
 ## 2026-07-18 19:25 – Qualify OpenAI-compatible auth kind
 - Qualified the OpenAI-compatible bootstrap auth kind to avoid Swift ambiguity warnings.
 
