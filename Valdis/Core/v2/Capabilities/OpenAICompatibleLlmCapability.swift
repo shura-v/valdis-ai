@@ -150,7 +150,9 @@ extension OpenAICompatibleLlmCapability {
         let builder = LlmResponseEventStreamBuilder(
             dateProvider: dateProvider,
             uuidProvider: uuidProvider,
-            nextSequence: nextSequence,
+            nextSequence: { [self] conversationID in
+                await self.nextSequence(for: conversationID)
+            },
             providerStepProvider: { _, _ in providerEvents },
             errorPayloadProvider: { error in
                 self.streamAppError(from: error).realtimePayload(extraDetails: errorDetails)
@@ -207,9 +209,6 @@ extension OpenAICompatibleLlmCapability {
             "providerKind": snapshot.kind.rawValue,
             "connectionType": snapshot.connectionType.rawValue
         ]
-        let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
-            await self.nextSequence(for: conversationID)
-        }
         let providerStepProvider: LlmResponseEventStreamBuilder.ProviderStepProvider = { request, promptEnvelope in
             let result = try await self.fetchChatResult(
                 request: request,
@@ -239,7 +238,9 @@ extension OpenAICompatibleLlmCapability {
                 let builder = LlmResponseEventStreamBuilder(
                     dateProvider: self.dateProvider,
                     uuidProvider: self.uuidProvider,
-                    nextSequence: nextSequence,
+                    nextSequence: { [self] conversationID in
+                        await self.nextSequence(for: conversationID)
+                    },
                     providerStepProvider: providerStepProvider,
                     errorPayloadProvider: streamErrorPayloadProvider
                 )

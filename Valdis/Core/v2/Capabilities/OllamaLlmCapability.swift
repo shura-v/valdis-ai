@@ -255,7 +255,9 @@ final actor OllamaLlmCapability: ToolLoopContinuingLlmCapability {
         let builder = LlmResponseEventStreamBuilder(
             dateProvider: dateProvider,
             uuidProvider: uuidProvider,
-            nextSequence: nextSequence,
+            nextSequence: { [self] conversationID in
+                await self.nextSequence(for: conversationID)
+            },
             providerStepProvider: { _, _ in providerEvents },
             errorPayloadProvider: { error in
                 self.streamAppError(from: error).realtimePayload(extraDetails: errorDetails)
@@ -607,9 +609,6 @@ private extension OllamaLlmCapability {
         let runtimeTools: [ChatRequest.Tool]? = supportSnapshot.tools == .unsupported
             ? nil
             : Self.ollamaTools(from: request.tools)
-        let nextSequence: @Sendable (UUID) async -> Int = { [self] conversationID in
-            await self.nextSequence(for: conversationID)
-        }
         let errorDetails = [
             "providerKind": snapshot.kind.rawValue,
             "connectionType": snapshot.connectionType.rawValue
@@ -743,7 +742,9 @@ private extension OllamaLlmCapability {
                 let builder = LlmResponseEventStreamBuilder(
                     dateProvider: self.dateProvider,
                     uuidProvider: self.uuidProvider,
-                    nextSequence: nextSequence,
+                    nextSequence: { [self] conversationID in
+                        await self.nextSequence(for: conversationID)
+                    },
                     providerStepProvider: providerStepProvider,
                     errorPayloadProvider: streamErrorPayloadProvider
                 )
