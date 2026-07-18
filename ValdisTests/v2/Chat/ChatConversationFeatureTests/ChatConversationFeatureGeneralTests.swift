@@ -238,6 +238,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: {
             $0.chatSettings = .testValue
+            $0.history = .noop
             $0.toolExecutionStatus = ToolExecutionStatusClient(
                 observe: { id in
                     XCTAssertEqual(id, conversationID)
@@ -282,6 +283,11 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
         ))) {
             $0.activeToolDisplayNames = []
         }
+
+        await store.receive(.requestHistorySync)
+
+        stream.continuation.finish()
+        await store.finish()
     }
 
     func testResponseCreatedClearsPreviousToolDisplayNames() async {

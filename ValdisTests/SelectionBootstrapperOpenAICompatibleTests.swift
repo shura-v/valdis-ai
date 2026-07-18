@@ -28,7 +28,7 @@ final class SelectionBootstrapperOpenAICompatibleTests: XCTestCase {
             $0.params.openAICompatibleKind?.lowercased() == "openai-compatible"
         }
         XCTAssertEqual(openAICompatibleProvider?.baseURL, ProviderDefaults.LLM.OpenAICompatible.customBaseURL)
-        XCTAssertEqual(openAICompatibleProvider?.authKind, .none)
+        XCTAssertEqual(openAICompatibleProvider?.authKind, AuthKind.none)
 
         let deepSeek = openAICompatible.first { $0.params.openAICompatibleKind?.lowercased() == "deepseek" }
         XCTAssertEqual(deepSeek?.baseURL, ProviderDefaults.LLM.OpenAICompatible.deepSeekBaseURL)
