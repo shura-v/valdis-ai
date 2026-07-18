@@ -20,7 +20,7 @@ extension SelectionBootstrapper {
             providerKind: .openAICompatible,
             label: "OpenAI Compatible",
             baseURL: ProviderDefaults.LLM.OpenAICompatible.customBaseURL,
-            authKind: .none,
+            authKind: AuthKind.none,
             params: openAICompatibleParams
         )
     }

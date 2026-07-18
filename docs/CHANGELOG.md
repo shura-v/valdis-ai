@@ -1,3 +1,6 @@
+## 2026-07-18 19:25 – Qualify OpenAI-compatible auth kind
+- Qualified the OpenAI-compatible bootstrap auth kind to avoid Swift ambiguity warnings.
+
 ## 2026-07-18 19:24 – Update TCA package resolution
 - Updated `swift-composable-architecture` to 1.26.0 and recorded the current Xcode macro approval diagnostic before continuing the migration.
 
