@@ -1,3 +1,6 @@
+## 2026-07-18 19:24 – Update TCA package resolution
+- Updated `swift-composable-architecture` to 1.26.0 and recorded the current Xcode macro approval diagnostic before continuing the migration.
+
 ## 2026-07-18 18:53 – Update swift-sharing compatibility
 - Updated `swift-sharing` to 2.9.1 so the package resolves cleanly with the newer Swift compiler while keeping TCA pinned to 1.25.5.
 
