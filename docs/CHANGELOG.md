@@ -1,3 +1,6 @@
+## 2026-07-18 18:53 – Update swift-sharing compatibility
+- Updated `swift-sharing` to 2.9.1 so the package resolves cleanly with the newer Swift compiler while keeping TCA pinned to 1.25.5.
+
 ## 2026-07-18 17:53 – Keep provider event streams Swift 6 clean
 - Replaced direct async sequence function values in LLM provider event stream builders and adjusted Apple transcript switches for the newer FoundationModels enum behavior.
 
