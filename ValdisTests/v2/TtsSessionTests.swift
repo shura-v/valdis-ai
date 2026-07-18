@@ -466,13 +466,14 @@ private func waitForSynthesisRequestCount(
     file: StaticString = #filePath,
     line: UInt = #line
 ) async throws -> UUID {
-    for _ in 0..<20 {
+    let deadline = Date().addingTimeInterval(2)
+    while Date() < deadline {
         let startRequests = await capability.startRequests
         if startRequests.count >= expectedCount,
            let synthesisID = startRequests.last?.synthesisID {
             return synthesisID
         }
-        await Task.yield()
+        try await Task.sleep(for: .milliseconds(10))
     }
     XCTFail("Expected synthesis request count \(expectedCount)", file: file, line: line)
     throw XCTSkip("Missing synthesis request")

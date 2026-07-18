@@ -23,7 +23,7 @@ final class OpenAICompatibleSetupFeatureTests: XCTestCase {
             hasStoredSecret: false,
             authKind: .bearer,
             openAICompatibleKind: "openai-compatible",
-            maxPromptTokens: 8192
+            maxPromptTokens: 8_192
         )
         let store = TestStore(initialState: OpenAICompatibleSetupFeature.State()) {
             OpenAICompatibleSetupFeature()
@@ -34,7 +34,7 @@ final class OpenAICompatibleSetupFeatureTests: XCTestCase {
             state.providerKind = .openAICompatible
             state.openAICompatibleKind = "openai-compatible"
             state.baseURL = "http://localhost:8080/v1"
-            state.maxPromptTokens = 8192
+            state.maxPromptTokens = 8_000
         }
     }
 

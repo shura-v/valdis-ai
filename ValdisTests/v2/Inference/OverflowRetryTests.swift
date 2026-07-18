@@ -415,6 +415,7 @@ final class OverflowRetryTests: XCTestCase {
             [
                 "GLOBAL_PROMPT",
                 "APPLE_TEXT_PROMPT",
+                enabledToolPromptInstructions(for: request.tools).first!,
                 "SUMMARY_LIVE",
                 "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
             ]

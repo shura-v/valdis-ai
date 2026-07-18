@@ -55,6 +55,18 @@ Cannot form key path to main actor-isolated subscript 'subscript(fileID:filePath
 - Build через `xcodebuild` или `make test` запускаем только по явной просьбе пользователя.
 - Для первого инкремента достаточно compile/build проверки; полный test bundle может быть нестабилен на Xcode beta и должен идти отдельным решением.
 
+## Промежуточное решение
+
+2026-07-18 20:15 MSK:
+
+- TCA `1.26.0`, `swift-sharing`, `swift-dependencies` и `xctest-dynamic-overlay` обновлены до актуального набора зависимостей.
+- Фокусный крэш `EXC_BREAKPOINT` в `ChatRootFeatureAttachmentIntakeTests.testBinaryDataRequestCreatesJobAndDispatchesDelegate` ушел после обновления Point-Free пакетов.
+- По стеку исходный breakpoint выглядел как compatibility issue между Xcode 27 beta / macOS 27 beta, Swift Testing и test overlays: падение происходило в `SwiftTesting` / `swift_getTypeName` / `libobjc` при создании `TestStore`, до предметной логики теста.
+- Полный suite на beta toolchain используем как early-warning сигнал, а не как финальный критерий миграции.
+- До релизного Xcode не подгоняем тесты под beta-only поведение. Исправляем только маленькие и подтвержденные regressions в ожиданиях тестов.
+- `TtsSessionTests.testPlaybackEndedEarlyMapsToScopedPlaybackError` временно игнорируем как beta/toolchain-known issue до проверки на релизном Xcode.
+- Финальное решение по совместимости принимаем после прогона suite на релизном Xcode. Если breakpoint воспроизводится на релизе, заводим отдельную задачу на совместимость тестового runtime.
+
 ## Diagnostics
 
 2026-07-18 19:11 MSK:
