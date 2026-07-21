@@ -420,7 +420,7 @@ private extension TtsSession {
         for await event in stream {
             await broadcast(event)
         }
-        eventTask = nil
+        finishEventStream()
     }
 
     func broadcast(_ event: TtsSessionEvent) async {
@@ -442,6 +442,18 @@ private extension TtsSession {
 
     func removeSubscriber(id: UUID) async {
         subscribers.removeValue(forKey: id)
+    }
+
+    func finishEventStream() {
+        eventTask = nil
+        activePlaybackMetrics = nil
+        updatePlaybackPhase(.idle)
+
+        let localSubscribers = subscribers
+        subscribers.removeAll()
+        for subscriber in localSubscribers.values {
+            subscriber.continuation.finish()
+        }
     }
 
     func handleMetrics(_ event: TtsSessionEvent) {
