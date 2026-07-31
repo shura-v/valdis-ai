@@ -10,13 +10,14 @@ import ComposableArchitecture
 import WhisperKit
 
 extension WhisperSelectionFeature {
-    func requestModelSupportRefresh(instanceId: UUID, sessionPhase: SessionPhase?) -> Effect<Action> {
+    func requestModelSupportRefresh(instanceId: UUID) -> Effect<Action> {
         .run { [instanceId, capabilitySessions] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
             await capabilitySessions.refreshInventory(.stt)
-            if sessionPhase == .connecting || sessionPhase == .disconnecting {
-                await send(.response(.progress(instanceId, .init(isActive: false))))
+            if let sessionState = await capabilitySessions.current(.stt) {
+                await send(.sessionStateUpdated(sessionState))
             }
+            await send(.response(.progress(instanceId, .init(isActive: false))))
         }
         .cancellable(id: CancelID.sttProbe(instanceId), cancelInFlight: true)
     }

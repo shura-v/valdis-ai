@@ -48,6 +48,9 @@ extension CapabilitySessionRegistry {
             nextRecord: record,
             previousRecord: previousRecord
         )
+        let shouldRefreshSttHealthPostSelection = capability == .stt
+            && previousRecord?.instanceId == record?.instanceId
+            && previousRecord?.resourceID != record?.resourceID
         let previousLlmEntry: ConnectionEntry<LlmSession>?
         if capability == .llm {
             previousLlmEntry = llmConnection
@@ -75,6 +78,21 @@ extension CapabilitySessionRegistry {
         setSelectedProvider(provider, capability: capability)
 
         try await ensureSession(for: capability)
+
+        if shouldRefreshSttHealthPostSelection,
+           let entry = sttConnection,
+           let session = await resolveSession(from: entry) {
+            await sessionStateRegistry.updateState(for: .stt) { state in
+                state.phase = .connecting
+                state.failure = nil
+                state.selectedResourceHealth = nil
+            }
+            await performSttHandshake(
+                session: session,
+                snapshot: entry.snapshot,
+                connectionEntry: entry
+            )
+        }
 
         let snapshots = providerInventories[capability] ?? []
         await refreshSelectionFromInventory(

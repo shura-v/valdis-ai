@@ -40,7 +40,13 @@ extension CapabilitySessionRegistryTests {
         let ttsSelection = makeSnapshot(capability: .tts, kind: .apple)
 
         try await applySelection(llmSelection, capability: .llm, registry: registry, store: providerStore)
-        try await applySelection(sttSelection, capability: .stt, registry: registry, store: providerStore)
+        try await applySelection(
+            sttSelection,
+            capability: .stt,
+            registry: registry,
+            store: providerStore,
+            resourceID: "base"
+        )
         try await applySelection(ttsSelection, capability: .tts, registry: registry, store: providerStore)
 
         await assertRecorderCount(llmRecorder, equals: 1)
@@ -48,7 +54,13 @@ extension CapabilitySessionRegistryTests {
         await assertRecorderCount(ttsRecorder, equals: 1)
 
         try await applySelection(llmSelection, capability: .llm, registry: registry, store: providerStore)
-        try await applySelection(sttSelection, capability: .stt, registry: registry, store: providerStore)
+        try await applySelection(
+            sttSelection,
+            capability: .stt,
+            registry: registry,
+            store: providerStore,
+            resourceID: "base"
+        )
         try await applySelection(ttsSelection, capability: .tts, registry: registry, store: providerStore)
 
         await assertRecorderCount(llmRecorder, equals: 1)

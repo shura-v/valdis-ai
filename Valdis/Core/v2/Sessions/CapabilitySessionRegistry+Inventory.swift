@@ -10,6 +10,10 @@ extension CapabilitySessionRegistry {
 
         switch state.phase {
         case .connecting:
+            if capability == .stt, sttConnection != nil {
+                await performConnectedInventoryRefresh(capability: .stt)
+                return
+            }
             logger.debug(
                 "refresh_inventory_skip_connecting",
                 metadata: [
@@ -32,7 +36,14 @@ extension CapabilitySessionRegistry {
         case .connected:
             await performConnectedInventoryRefresh(capability: capability)
 
-        case .failed, .idle, .noop:
+        case .failed:
+            if capability == .stt, sttConnection != nil {
+                await performConnectedInventoryRefresh(capability: .stt)
+            } else {
+                await restartSessionForInventory(capability: capability, phase: state.phase)
+            }
+
+        case .idle, .noop:
             await restartSessionForInventory(capability: capability, phase: state.phase)
         }
     }
@@ -74,10 +85,18 @@ extension CapabilitySessionRegistry {
                 )
                 return
             }
-            await performSttHandshake(
+            guard var currentEntry = sttConnection, currentEntry.id == entry.id else {
+                return
+            }
+            if currentEntry.session == nil {
+                currentEntry.session = session
+                currentEntry.sessionTask = Task { session }
+                sttConnection = currentEntry
+            }
+            await performSttCatalogRefresh(
                 session: session,
-                snapshot: entry.snapshot,
-                connectionEntry: entry
+                snapshot: currentEntry.snapshot,
+                connectionEntry: currentEntry
             )
 
         case .tts:

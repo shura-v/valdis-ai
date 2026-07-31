@@ -2,7 +2,7 @@ import XCTest
 @testable import Valdis
 
 extension CapabilitySessionRegistryTests {
-    func testSttHandshakePopulatesInventory() async throws {
+    func testSttHandshakeAndPeriodicProbeUseReadySelectedResourceWithoutListModels() async throws {
         let support = STTModelSupport(defaultModel: "base", supportedModels: ["base", "large"])
         let capability = InventoryReportingSttCapability(support: support)
         let sessionRegistry = CapabilitySessionStateRegistry()
@@ -12,7 +12,7 @@ extension CapabilitySessionRegistryTests {
             llmFactory: .unsupported,
             sttFactory: SttCapabilityFactory { _ in capability },
             ttsFactory: .unsupported,
-            policy: SessionPolicy(),
+            policy: SessionPolicy(periodicProbeInterval: nil),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop,
         )
@@ -23,18 +23,165 @@ extension CapabilitySessionRegistryTests {
             baseURL: "https://example.com"
         )
 
-        try await applySelection(snapshot, capability: .stt, registry: registry, store: providerStore)
+        try await applySelection(
+            snapshot,
+            capability: .stt,
+            registry: registry,
+            store: providerStore,
+            resourceID: "large"
+        )
 
-        let expectedInventory = support.supportedModels.map {
-            CapabilityInventoryItem.sttModel(id: $0, isDefault: $0 == support.defaultModel)
-        }
+        let expectedInventory = [CapabilityInventoryItem.sttModel(id: "large", isDefault: false)]
         let populated = await awaitState(sessionRegistry, capability: .stt) { state in
             state.phase == .connected && state.inventory == expectedInventory
         }
-        XCTAssertTrue(populated, "Expected STT handshake to populate inventory before connected phase completes")
+        XCTAssertTrue(populated, "Expected ready selected STT resource to connect")
 
         let current = await sessionRegistry.currentState(for: .stt)
         XCTAssertEqual(current.inventory, expectedInventory)
+        XCTAssertEqual(current.selectedResourceHealth, .ready)
+        let healthResourceIDs = await capability.recordedHealthResourceIDs()
+        XCTAssertEqual(healthResourceIDs, ["large"])
+        let listModelsCount = await capability.recordedListModelsCount()
+        XCTAssertEqual(listModelsCount, 0)
+
+        await registry.performPeriodicProbe(for: .stt)
+
+        let probeHealthResourceIDs = await capability.recordedHealthResourceIDs()
+        XCTAssertEqual(probeHealthResourceIDs, ["large", "large"])
+        let probeListModelsCount = await capability.recordedListModelsCount()
+        XCTAssertEqual(probeListModelsCount, 0)
+        let stateAfterProbe = await sessionRegistry.currentState(for: .stt)
+        XCTAssertEqual(stateAfterProbe.phase, .connected)
+    }
+
+    func testSttHandshakeRequiresProvisioningRemainsDistinct() async throws {
+        let result = try await sttHandshakeFailure(
+            healthResponse: .health(.requiresProvisioning),
+            resourceID: "remote-model"
+        )
+
+        XCTAssertEqual(result.state.failure?.appError?.code, .stt(.modelNotInstalled))
+        XCTAssertEqual(result.state.selectedResourceHealth, .requiresProvisioning)
+        XCTAssertEqual(result.healthResourceIDs, ["remote-model"])
+    }
+
+    func testExplicitSttHealthRefreshRestoresConnectionAfterProvisioning() async throws {
+        let support = STTModelSupport(defaultModel: "base", supportedModels: ["base"])
+        let capability = InventoryReportingSttCapability(
+            support: support,
+            healthResponse: .health(.requiresProvisioning)
+        )
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: SttCapabilityFactory { _ in capability },
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(periodicProbeInterval: nil),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+        let snapshot = makeSnapshot(capability: .stt, kind: .whisper)
+
+        try await applySelection(
+            snapshot,
+            capability: .stt,
+            registry: registry,
+            store: providerStore,
+            resourceID: "base"
+        )
+        let failed = await awaitState(sessionRegistry, capability: .stt) { state in
+            state.phase == .failed && state.selectedResourceHealth == .requiresProvisioning
+        }
+        XCTAssertTrue(failed)
+
+        await capability.setHealthResponse(.health(.ready))
+        await registry.refreshSttHealth()
+
+        let restored = await sessionRegistry.currentState(for: .stt)
+        XCTAssertEqual(restored.phase, .connected)
+        XCTAssertNil(restored.failure)
+        XCTAssertEqual(restored.selectedResourceHealth, .ready)
+    }
+
+    func testSttHandshakeUnavailableRemainsDistinct() async throws {
+        let result = try await sttHandshakeFailure(
+            healthResponse: .health(.unavailable),
+            resourceID: "removed-model"
+        )
+
+        XCTAssertEqual(result.state.failure?.appError?.code, .stt(.modelUnavailable))
+        XCTAssertEqual(result.state.selectedResourceHealth, .unavailable)
+        XCTAssertEqual(
+            result.state.failure?.appError?.details?.entries["resource_id"],
+            "removed-model"
+        )
+        XCTAssertEqual(
+            result.state.failure?.appError?.details?.entries["provider_kind"],
+            ProviderKind.whisper.rawValue
+        )
+        XCTAssertEqual(result.healthResourceIDs, ["removed-model"])
+    }
+
+    func testSttHandshakePreservesProviderHealthError() async throws {
+        let providerError = AppError(
+            code: .provider(.operationFailed),
+            details: AppErrorDetails(["provider_reason": "catalog failed"])
+        )
+        let result = try await sttHandshakeFailure(
+            healthResponse: .failure(providerError),
+            resourceID: "remote-model"
+        )
+
+        XCTAssertEqual(result.state.failure?.appError, providerError)
+        XCTAssertNil(result.state.selectedResourceHealth)
+        XCTAssertEqual(result.healthResourceIDs, ["remote-model"])
+    }
+
+    func testSttCatalogFailurePreservesReadyLocalSession() async throws {
+        let catalogError = AppError(code: .network(.unreachable))
+        let capability = InventoryReportingSttCapability(
+            support: .empty,
+            listModelsError: catalogError
+        )
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: SttCapabilityFactory { _ in capability },
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(periodicProbeInterval: nil),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+        let snapshot = makeSnapshot(capability: .stt, kind: .whisper)
+
+        try await applySelection(
+            snapshot,
+            capability: .stt,
+            registry: registry,
+            store: providerStore,
+            resourceID: "local-model"
+        )
+        let connected = await awaitState(sessionRegistry, capability: .stt) {
+            $0.phase == .connected
+        }
+        XCTAssertTrue(connected)
+
+        await registry.refreshInventory(capability: .stt)
+
+        let refreshed = await sessionRegistry.currentState(for: .stt)
+        XCTAssertEqual(refreshed.phase, .connected)
+        XCTAssertNil(refreshed.failure)
+        XCTAssertEqual(refreshed.selectedResourceHealth, .ready)
+        XCTAssertEqual(refreshed.catalogFailure, catalogError)
+        XCTAssertEqual(
+            refreshed.inventory,
+            [.sttModel(id: "local-model", isDefault: false)]
+        )
     }
 
     func testWithSttSessionPauseResumeKeepsConnectionAlive() async throws {
@@ -52,7 +199,7 @@ extension CapabilitySessionRegistryTests {
                 return capability
             },
             ttsFactory: .unsupported,
-            policy: SessionPolicy(),
+            policy: SessionPolicy(periodicProbeInterval: nil),
             providerInstances: .test(store: providerStore),
             storageSelections: .noop
         )
@@ -63,7 +210,13 @@ extension CapabilitySessionRegistryTests {
             baseURL: "https://example.com"
         )
 
-        try await applySelection(snapshot, capability: .stt, registry: registry, store: providerStore)
+        try await applySelection(
+            snapshot,
+            capability: .stt,
+            registry: registry,
+            store: providerStore,
+            resourceID: "preferred"
+        )
 
         let connected = await awaitState(sessionRegistry, capability: .stt) { state in
             state.phase == .connected
@@ -263,5 +416,44 @@ extension CapabilitySessionRegistryTests {
         } catch {
             XCTFail("Expected AppError, got \(error)")
         }
+    }
+
+    private func sttHandshakeFailure(
+        healthResponse: TestSttHealthResponse,
+        resourceID: String
+    ) async throws -> (state: SessionState, healthResourceIDs: [String]) {
+        let support = STTModelSupport(defaultModel: "base", supportedModels: ["base"])
+        let capability = InventoryReportingSttCapability(
+            support: support,
+            healthResponse: healthResponse
+        )
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: SttCapabilityFactory { _ in capability },
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(periodicProbeInterval: nil),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop
+        )
+        let snapshot = makeSnapshot(capability: .stt, kind: .whisper)
+
+        try await applySelection(
+            snapshot,
+            capability: .stt,
+            registry: registry,
+            store: providerStore,
+            resourceID: resourceID
+        )
+
+        let failed = await awaitState(sessionRegistry, capability: .stt) { state in
+            state.phase == .failed
+        }
+        XCTAssertTrue(failed, "Expected non-ready STT resource health to fail the handshake")
+        let state = await sessionRegistry.currentState(for: .stt)
+        let healthResourceIDs = await capability.recordedHealthResourceIDs()
+        return (state, healthResourceIDs)
     }
 }

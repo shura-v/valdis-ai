@@ -2,6 +2,10 @@ import Foundation
 import Logging
 
 extension CapabilitySessionRegistry {
+    internal func refreshSttHealth() async {
+        await performPeriodicProbe(for: .stt)
+    }
+
     internal func markConnectionReady(capability: Capability) async {
         await updateState(for: capability) { state in
             state.phase = .connected
@@ -85,7 +89,19 @@ extension CapabilitySessionRegistry {
                 let session = await resolveSession(from: entry)
             {
                 do {
-                    try await session.listModels(SttModelListRequest(requestID: UUID()))
+                    let resourceID = try selectedSttResourceID()
+                    let health = try await session.health(resourceID: resourceID)
+                    guard isCurrentEntry(
+                        entry,
+                        matching: session,
+                        snapshot: entry.snapshot
+                    ), isSelectedSttResource(resourceID) else { return }
+                    await applySttHealth(
+                        health,
+                        resourceID: resourceID,
+                        session: session,
+                        snapshot: entry.snapshot
+                    )
                 } catch {
                     await handleSttPeriodicProbeFailure(
                         session: session,

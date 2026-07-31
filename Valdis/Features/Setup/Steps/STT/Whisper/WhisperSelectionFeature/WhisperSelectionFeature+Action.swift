@@ -56,9 +56,11 @@ extension WhisperSelectionFeature.Action {
     }
 
     struct SelectionEvaluated: Equatable {
+        var modelID: String?
         var installedSize: Int64
-        var isValid: Bool
         var isComplete: Bool
+        var health: SttResourceHealth? = nil
+        var healthErrorMessage: String? = nil
     }
 
     struct DownloadStarted: Equatable {}
