@@ -77,6 +77,7 @@ struct WhisperSelectionFeature {
 
     enum Action: Equatable {
         case task
+        case installablesChanged
         case sessionStateUpdated(SessionState)
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case sharedLanguageUpdated(String?)
@@ -99,13 +100,30 @@ struct WhisperSelectionFeature {
     enum CancelID: Hashable {
         case sttProbe(UUID)
         case sttDownload(UUID, String)
+        case sttInstallables
+        case sttInstallableHealth
     }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .task:
-                return .none
+                return observeInstallables()
+
+            case .installablesChanged:
+                guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
+                guard let modelId = state.selectedModel, modelId.isEmpty == false else { return .none }
+                return .concatenate(
+                    .run { [capabilitySessions] _ in
+                        await capabilitySessions.refreshSttHealth()
+                    },
+                    runValidateSelection(
+                        instanceId: instanceId,
+                        providerKind: provider.kind,
+                        modelId: modelId
+                    )
+                )
+                .cancellable(id: CancelID.sttInstallableHealth, cancelInFlight: true)
 
             case let .sessionStateUpdated(sessionState):
                 state.sessionState = sessionState

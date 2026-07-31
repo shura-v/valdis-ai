@@ -10,6 +10,17 @@ import ComposableArchitecture
 import WhisperKit
 
 extension WhisperSelectionFeature {
+    func observeInstallables() -> Effect<Action> {
+        .run { [storageClient] send in
+            let stream = await storageClient.installables.observe(.stt, true)
+            for await _ in stream {
+                guard Task.isCancelled == false else { return }
+                await send(.installablesChanged)
+            }
+        }
+        .cancellable(id: CancelID.sttInstallables, cancelInFlight: true)
+    }
+
     func requestModelSupportRefresh(instanceId: UUID) -> Effect<Action> {
         .run { [instanceId, capabilitySessions] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))

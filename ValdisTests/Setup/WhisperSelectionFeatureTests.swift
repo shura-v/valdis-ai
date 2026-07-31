@@ -63,6 +63,95 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testCatalogFailurePreservesSelectedLocalReadiness() async {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+        let catalogFailure = AppError(code: .network(.unreachable))
+        let sessionState = SessionState(
+            capability: .stt,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            selectedResourceHealth: .ready,
+            catalogFailure: catalogFailure
+        )
+        let initialState = WhisperSelectionFeature.State(
+            instanceId: provider.id,
+            provider: provider,
+            selectedModel: "local-model",
+            selectedResourceHealth: .ready,
+            isSelectionValid: true
+        )
+        let store = TestStore(initialState: initialState) {
+            WhisperSelectionFeature()
+        }
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+            state.catalogErrorMessage = catalogFailure.userFacingMessage
+        }
+        await store.finish()
+    }
+
+    func testInstallableChangeRefreshesSelectedModelHealth() async {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+        let updates = AsyncStream<[InstallableResourceSnapshot]>.makeStream()
+        let refreshCalls = LockIsolated(0)
+        var capabilitySessions = CapabilitySessionsClient.noop
+        capabilitySessions.refreshSttHealth = {
+            refreshCalls.withValue { $0 += 1 }
+        }
+        var storageClient = StorageClient.testNoop
+        storageClient.installables.observe = { _, _ in updates.stream }
+
+        let initialState = WhisperSelectionFeature.State(
+            instanceId: provider.id,
+            provider: provider,
+            selectedModel: "local-model",
+            selectedResourceHealth: .ready,
+            isSelectionValid: true
+        )
+        let store = TestStore(initialState: initialState) {
+            WhisperSelectionFeature()
+        }
+        store.dependencies.capabilitySessions = capabilitySessions
+        store.dependencies.storageClient = storageClient
+
+        await store.send(.task)
+        updates.continuation.yield([])
+
+        await store.receive(.installablesChanged)
+        await store.receive(
+            .response(
+                .selectionEvaluated(
+                    provider.id,
+                    .init(modelID: "local-model", installedSize: 0, isComplete: false)
+                )
+            )
+        ) { state in
+            state.selectedResourceHealth = nil
+            state.isSelectionValid = false
+            state.statusText = "Idle"
+        }
+        XCTAssertEqual(refreshCalls.value, 1)
+
+        updates.continuation.finish()
+        await store.finish()
+    }
+
     func testLanguageOptionsKeepWhisperChineseLabelGeneric() {
         let chinese = WhisperSelectionFeature.makeLanguageOptions().first(where: { $0.code == "zh" })
         XCTAssertEqual(chinese?.label, "Chinese")
@@ -568,7 +657,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(refreshCalls.value, [.stt])
     }
 
-    func testRefreshModelSupportWhileConnectedWaitsForInventory() async {
+    func testReloadAppliesCatalogWithUnchangedProviderAndPhase() async {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
             id: instanceId,
