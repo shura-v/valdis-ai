@@ -531,7 +531,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         await store.receive(.validateSelection)
     }
 
-    func testSessionFailureSurfacesErrorFromRefresh() async {
+    func testSessionFailureSurfacesHealthError() async {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
             id: instanceId,
@@ -568,18 +568,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         await store.send(.sessionStateUpdated(sessionState)) { state in
             state.sessionState = sessionState
-        }
-
-        await store.receive(
-            .response(
-                .failed(
-                    instanceId,
-                    .init(message: failure.displayMessage)
-                )
-            )
-        ) { state in
-            state.errorMessage = "An error occurred while downloading."
             state.isLoadingSupport = false
+            state.healthErrorMessage = failure.displayMessage
         }
     }
 

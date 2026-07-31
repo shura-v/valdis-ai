@@ -189,6 +189,7 @@
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2640;
 				LastUpgradeCheck = 2600;
+				ORGANIZATIONNAME = "Aleksandr Vlasov";
 				TargetAttributes = {
 					BF2078EB2E2BC46200801105 = {
 						CreatedOnToolsVersion = 16.4;
@@ -402,7 +403,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20260731.1;
+				CURRENT_PROJECT_VERSION = 20260731.2;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
 				ENABLE_APP_SANDBOX = NO;
@@ -476,7 +477,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20260731.1;
+				CURRENT_PROJECT_VERSION = 20260731.2;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
 				ENABLE_APP_SANDBOX = NO;
@@ -746,4 +747,5 @@
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = BF2078E42E2BC46200801105 /* Project object */;
+	validationLevel = 1;
 }

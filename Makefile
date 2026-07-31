@@ -16,16 +16,19 @@ MOUNT_DIR ?= build/dmg-macos-mount
 NOTARY_PROFILE ?= valdis-notary
 EXPORT_OPTIONS_MACOS ?= ExportOptions-macOS-DeveloperID.plist
 
+ARCHIVE_IOS ?= build/Valdis-ios.xcarchive
+EXPORT_IOS ?= build/Valdis-ios-export
+IPA_IOS ?= $(EXPORT_IOS)/$(APP_NAME).ipa
+EXPORT_OPTIONS_IOS ?= ExportOptions-iOS-AppStoreConnect.plist
+ASC_API_KEY_ID ?=
+ASC_API_ISSUER_ID ?=
+
 ARCHS ?= arm64
 ONLY_ACTIVE_ARCH ?= YES
 EXCLUDED_ARCHS ?= x86_64
 ENABLE_CLOUD_BOOTSTRAP ?= 1
 
-ifeq ($(filter 1 YES yes true TRUE,$(ENABLE_CLOUD_BOOTSTRAP)),)
-XCODE_CLOUD_BOOTSTRAP_FLAG :=
-else
-XCODE_CLOUD_BOOTSTRAP_FLAG := ENABLE_CLOUD_BOOTSTRAP_FLAG=ENABLE_CLOUD_BOOTSTRAP
-endif
+XCODE_CLOUD_BOOTSTRAP_FLAG = $(if $(filter 1 YES yes true TRUE,$(ENABLE_CLOUD_BOOTSTRAP)),ENABLE_CLOUD_BOOTSTRAP_FLAG=ENABLE_CLOUD_BOOTSTRAP)
 
 empty :=
 space := $(empty) $(empty)
@@ -151,6 +154,47 @@ release:
 	$(MAKE) dmg-macos
 	$(MAKE) notarize-dmg-macos
 	$(MAKE) verify-signature
+
+### Публикация iOS в App Store Connect
+
+.PHONY: archive-ios
+archive-ios: ENABLE_CLOUD_BOOTSTRAP = 0
+archive-ios:
+	rm -rf $(ARCHIVE_IOS)
+	xcodebuild archive \
+		-project $(PROJECT) \
+		-scheme $(SCHEME) \
+		-configuration Release \
+		-destination 'generic/platform=iOS' \
+		$(XCODE_CLOUD_BOOTSTRAP_FLAG) \
+		-archivePath $(ARCHIVE_IOS)
+
+.PHONY: export-ios
+export-ios:
+	test -d $(ARCHIVE_IOS)
+	rm -rf $(EXPORT_IOS)
+	# Xcode's openrsync needs the system rsync on both sides of its copy process.
+	PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/xcrun xcodebuild -exportArchive \
+		-archivePath $(ARCHIVE_IOS) \
+		-exportPath $(EXPORT_IOS) \
+		-exportOptionsPlist $(EXPORT_OPTIONS_IOS)
+	test -f $(IPA_IOS)
+
+.PHONY: upload-ios
+upload-ios:
+	test -f $(IPA_IOS)
+	test -n "$(ASC_API_KEY_ID)" || { echo "ASC_API_KEY_ID is required"; exit 1; }
+	test -n "$(ASC_API_ISSUER_ID)" || { echo "ASC_API_ISSUER_ID is required"; exit 1; }
+	xcrun altool --upload-package $(IPA_IOS) \
+		--api-key $(ASC_API_KEY_ID) \
+		--api-issuer $(ASC_API_ISSUER_ID) \
+		--show-progress
+
+.PHONY: release-ios
+release-ios:
+	$(MAKE) archive-ios
+	$(MAKE) export-ios
+	$(MAKE) upload-ios
 
 retry-notarize-verify:
 	$(MAKE) notarize-dmg-macos
