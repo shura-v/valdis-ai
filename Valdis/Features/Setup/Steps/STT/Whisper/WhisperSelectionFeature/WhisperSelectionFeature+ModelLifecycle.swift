@@ -121,21 +121,40 @@ extension WhisperSelectionFeature {
 
     internal func runValidateSelection(instanceId: UUID, providerKind: ProviderKind, modelId: String?) -> Effect<Action>
     {
-        .run { send in
+        .run { [capabilitySessions, storageClient] send in
             guard let modelId, modelId.isEmpty == false else {
                 await send(
                     .response(
                         .selectionEvaluated(
                             instanceId,
                             .init(
+                                modelID: nil,
                                 installedSize: 0,
-                                isValid: false,
                                 isComplete: false
                             )
                         )
                     )
                 )
                 return
+            }
+
+            let health: SttResourceHealth?
+            let healthErrorMessage: String?
+            do {
+                health = try await capabilitySessions.withSttSessionValue { session, sessionState in
+                    guard sessionState.provider?.id == instanceId else {
+                        throw AppError(code: .provider(.sessionProviderMismatch))
+                    }
+                    return try await session.health(resourceID: modelId)
+                }
+                healthErrorMessage = nil
+            } catch let appError as AppError
+                where appError.details?.entries["session_error"] == "stt_session_value_missing" {
+                health = nil
+                healthErrorMessage = nil
+            } catch {
+                health = nil
+                healthErrorMessage = AppError.from(error).userFacingMessage
             }
 
             let snapshot = await storageClient.installables.snapshot(.stt, providerKind, modelId)
@@ -147,9 +166,11 @@ extension WhisperSelectionFeature {
                         .selectionEvaluated(
                             instanceId,
                             .init(
+                                modelID: modelId,
                                 installedSize: size,
-                                isValid: snapshot?.isComplete == true && size > 0,
-                                isComplete: snapshot?.isComplete == true
+                                isComplete: snapshot?.isComplete == true,
+                                health: health,
+                                healthErrorMessage: healthErrorMessage
                             )
                         )
                     )
@@ -160,9 +181,11 @@ extension WhisperSelectionFeature {
                         .selectionEvaluated(
                             instanceId,
                             .init(
+                                modelID: modelId,
                                 installedSize: snapshotSize,
-                                isValid: false,
-                                isComplete: false
+                                isComplete: false,
+                                health: health,
+                                healthErrorMessage: healthErrorMessage
                             )
                         )
                     )
@@ -271,19 +294,9 @@ extension WhisperSelectionFeature {
 
                         logger.debug("STT download completed", metadata: logMetadata)
 
+                        await capabilitySessions.refreshSttHealth()
                         await send(.response(.downloadFinished(instanceId, .init(installedSize: size))))
-                        await send(
-                            .response(
-                                .selectionEvaluated(
-                                    instanceId,
-                                    .init(
-                                        installedSize: size,
-                                        isValid: size > 0,
-                                        isComplete: true
-                                    )
-                                )
-                            )
-                        )
+                        await send(.validateSelection)
                     } catch {
                         if Self.isCancellationError(error) {
                             throw CancellationError()
@@ -318,18 +331,7 @@ extension WhisperSelectionFeature {
                 await send(.response(.modelDeleted(instanceId, .init())))
             }
 
-            await send(
-                .response(
-                    .selectionEvaluated(
-                        instanceId,
-                        .init(
-                            installedSize: 0,
-                            isValid: false,
-                            isComplete: false
-                        )
-                    )
-                )
-            )
+            await send(.validateSelection)
         }
     }
 

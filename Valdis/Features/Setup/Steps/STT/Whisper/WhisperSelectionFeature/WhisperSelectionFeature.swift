@@ -33,6 +33,7 @@ struct WhisperSelectionFeature {
         var selectedModel: String?
         var installedSize: Int64 = 0
         var isSelectionComplete: Bool = false
+        var selectedResourceHealth: SttResourceHealth?
         var isSelectionValid: Bool = false
         var isLoadingSupport: Bool = false
         var isDownloading: Bool = false
@@ -40,19 +41,28 @@ struct WhisperSelectionFeature {
         var activeDownload: DownloadContext?
         var statusText: String = "Idle"
         var errorMessage: String?
+        var healthErrorMessage: String?
+        var catalogErrorMessage: String?
         var showDeleteConfirmation: Bool = false
         var pendingAutoApplyDefault: Bool = false
         var languageOptions: [LanguageOption] = WhisperSelectionFeature.languageOptions
         var selectedLanguageCode: String = ""
         var sharedLanguageCode: String?
 
-        var supportedModels: [String] { modelSupport.supportedModels }
+        var supportedModels: [String] {
+            var models = modelSupport.supportedModels
+            if selectedResourceHealth == .ready,
+               let selectedModel,
+               models.contains(selectedModel) == false {
+                models.insert(selectedModel, at: 0)
+            }
+            return models
+        }
         var recommendedModel: String {
             modelSupport.defaultModel
         }
         var invalidSelection: Bool {
-            guard let model = selectedModel, !model.isEmpty else { return false }
-            return supportedModels.contains(model) == false
+            selectedModel?.isEmpty == false && selectedResourceHealth == .unavailable
         }
 
         var hasIncompleteDownload: Bool {
@@ -67,10 +77,12 @@ struct WhisperSelectionFeature {
 
     enum Action: Equatable {
         case task
+        case installablesChanged
         case sessionStateUpdated(SessionState)
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case sharedLanguageUpdated(String?)
         case refreshModelSupport
+        case retryModelAccess
         case selectModel(String?)
         case applySelection
         case validateSelection
@@ -88,13 +100,30 @@ struct WhisperSelectionFeature {
     enum CancelID: Hashable {
         case sttProbe(UUID)
         case sttDownload(UUID, String)
+        case sttInstallables
+        case sttInstallableHealth
     }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .task:
-                return .none
+                return observeInstallables()
+
+            case .installablesChanged:
+                guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
+                guard let modelId = state.selectedModel, modelId.isEmpty == false else { return .none }
+                return .concatenate(
+                    .run { [capabilitySessions] _ in
+                        await capabilitySessions.refreshSttHealth()
+                    },
+                    runValidateSelection(
+                        instanceId: instanceId,
+                        providerKind: provider.kind,
+                        modelId: modelId
+                    )
+                )
+                .cancellable(id: CancelID.sttInstallableHealth, cancelInFlight: true)
 
             case let .sessionStateUpdated(sessionState):
                 state.sessionState = sessionState
@@ -102,30 +131,19 @@ struct WhisperSelectionFeature {
                 let supportFromInventory = Self.support(from: sessionState.inventory)
                 let providerMatches = state.provider?.id == sessionState.provider?.id
 
-                if
-                    providerMatches,
-                    sessionState.phase == .failed,
-                    let instanceId = state.instanceId
-                {
-                    let message = sessionState.failure?.displayMessage ?? "Failed to load Whisper models"
-                    effects.append(
-                        .send(
-                            .response(
-                                .failed(
-                                    instanceId,
-                                    .init(message: message)
-                                )
-                            )
-                        )
-                    )
-                } else if providerMatches, sessionState.phase == .connected {
-                    state.errorMessage = nil
+                guard providerMatches else { return .none }
+                state.selectedResourceHealth = sessionState.selectedResourceHealth
+                state.isSelectionValid = sessionState.selectedResourceHealth == .ready
+                if sessionState.selectedResourceHealth == nil,
+                   sessionState.phase == .failed {
+                    state.healthErrorMessage = sessionState.failure?.displayMessage
+                } else if sessionState.selectedResourceHealth != nil {
+                    state.healthErrorMessage = nil
                 }
+                state.catalogErrorMessage = sessionState.catalogFailure?.userFacingMessage
 
                 if
-                    sessionState.phase == .connected,
                     let supportFromInventory,
-                    providerMatches,
                     let instanceId = state.instanceId,
                     supportFromInventory != state.modelSupport
                 {
@@ -139,6 +157,9 @@ struct WhisperSelectionFeature {
                             )
                         )
                     )
+                } else if supportFromInventory == nil {
+                    state.modelSupport = .empty
+                    state.isLoadingSupport = false
                 }
 
                 return effects.isEmpty ? .none : .merge(effects)
@@ -154,8 +175,11 @@ struct WhisperSelectionFeature {
             state.selectedModel = selection?.resourceID.nonEmpty
             state.installedSize = 0
             state.isSelectionComplete = false
+            state.selectedResourceHealth = nil
             state.isSelectionValid = false
             state.errorMessage = nil
+            state.healthErrorMessage = nil
+            state.catalogErrorMessage = nil
             state.statusText = "Idle"
             state.downloadFraction = nil
             state.isDownloading = false
@@ -241,24 +265,32 @@ struct WhisperSelectionFeature {
 
         case .refreshModelSupport:
             guard let instanceId = state.instanceId else { return .none }
-            state.errorMessage = nil
+            state.catalogErrorMessage = nil
             state.isLoadingSupport = true
-            let phase = state.sessionState?.phase
-            return requestModelSupportRefresh(instanceId: instanceId, sessionPhase: phase)
+            return requestModelSupportRefresh(instanceId: instanceId)
+
+        case .retryModelAccess:
+            state.healthErrorMessage = nil
+            state.catalogErrorMessage = nil
+            return .merge(
+                .send(.validateSelection),
+                .send(.refreshModelSupport)
+            )
 
         case .selectModel(let modelId):
             state.selectedModel = modelId?.nonEmpty
+            state.selectedResourceHealth = nil
+            state.isSelectionValid = false
             state.errorMessage = nil
+            state.healthErrorMessage = nil
             state.pendingAutoApplyDefault = false
 
             guard let instanceId = state.instanceId, let provider = state.provider else {
-                state.isSelectionValid = false
                 state.installedSize = 0
                 return .none
             }
 
             guard let model = state.selectedModel else {
-                state.isSelectionValid = false
                 state.installedSize = 0
                 return .none
             }
@@ -292,6 +324,7 @@ struct WhisperSelectionFeature {
         case .downloadModel:
             guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
             guard let model = state.selectedModel, !model.isEmpty else { return .none }
+            guard state.invalidSelection == false else { return .none }
             state.errorMessage = nil
             state.activeDownload = .init(instanceId: instanceId, modelId: model)
             return runDownload(
@@ -327,7 +360,7 @@ struct WhisperSelectionFeature {
             switch response {
             case let .progress(_, progress):
                 state.isLoadingSupport = progress.isActive
-                if progress.isActive { state.errorMessage = nil }
+                if progress.isActive { state.catalogErrorMessage = nil }
                 return .none
 
             case .failed:
@@ -344,7 +377,6 @@ struct WhisperSelectionFeature {
             case let .supportLoaded(_, support):
                 state.modelSupport = support.value
                 state.isLoadingSupport = false
-                state.errorMessage = nil
                 if state.selectedModel?.nonEmpty == nil {
                     let recommended = state.recommendedModel
                     if recommended.isEmpty == false {
@@ -367,10 +399,13 @@ struct WhisperSelectionFeature {
                 return .none
 
             case let .selectionEvaluated(_, validation):
+                guard validation.modelID == state.selectedModel else { return .none }
                 state.installedSize = validation.installedSize
                 state.isSelectionComplete = validation.isComplete
-                state.isSelectionValid = validation.isValid
-                if !validation.isValid {
+                state.selectedResourceHealth = validation.health
+                state.isSelectionValid = validation.health == .ready
+                state.healthErrorMessage = validation.healthErrorMessage
+                if state.selectedResourceHealth != .ready {
                     state.statusText = "Idle"
                 }
                 return .none
@@ -406,7 +441,9 @@ struct WhisperSelectionFeature {
             case .modelDeleted(_, _):
                 state.installedSize = 0
                 state.isSelectionComplete = false
+                state.selectedResourceHealth = nil
                 state.isSelectionValid = false
+                state.healthErrorMessage = nil
                 state.statusText = "Idle"
                 return .none
             }

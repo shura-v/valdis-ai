@@ -24,6 +24,10 @@ extension CapabilitySessionRegistry {
             state.provider = snapshot
             state.phase = .connecting
             state.failure = nil
+            state.inventory = []
+            state.selectedResourceHealth = nil
+            state.catalogFailure = nil
+            state.supportedLanguages = nil
         }
 
         let sttFactory = self.sttFactory
@@ -65,6 +69,44 @@ extension CapabilitySessionRegistry {
         connectionEntry: ConnectionEntry<SttSession>? = nil
     ) async {
         let expectedEntry = connectionEntry ?? sttConnection
+
+        do {
+            let resourceID = try selectedSttResourceID()
+            let health = try await session.health(resourceID: resourceID)
+            guard isCurrentEntry(
+                expectedEntry,
+                matching: session,
+                snapshot: snapshot
+            ), isSelectedSttResource(resourceID) else {
+                logger.debug(
+                    "STT handshake result ignored for stale session",
+                    metadata: ["providerID": .string(snapshot.id.uuidString)]
+                )
+                return
+            }
+
+            await applySttHealth(
+                health,
+                resourceID: resourceID,
+                session: session,
+                snapshot: snapshot
+            )
+        } catch {
+            await handleSttHandshakeFailure(
+                session: session,
+                snapshot: snapshot,
+                error: error,
+                connectionEntry: expectedEntry
+            )
+        }
+    }
+
+    func performSttCatalogRefresh(
+        session: SttSession,
+        snapshot: ProviderSnapshot,
+        connectionEntry: ConnectionEntry<SttSession>? = nil
+    ) async {
+        let expectedEntry = connectionEntry ?? sttConnection
         let requestID = UUID()
         let stream = await session.events()
         let supportTask = Task<STTModelSupport, Error> {
@@ -81,30 +123,75 @@ extension CapabilitySessionRegistry {
                 snapshot: snapshot
             ) else {
                 logger.debug(
-                    "STT handshake result ignored for stale session",
+                    "STT catalog result ignored for stale session",
                     metadata: ["providerID": .string(snapshot.id.uuidString)]
                 )
                 return
             }
-            let inventory = support.supportedModels.map {
+
+            let catalogInventory = support.supportedModels.map {
                 CapabilityInventoryItem.sttModel(
                     id: $0,
                     isDefault: $0 == support.defaultModel
                 )
             }
+            let selectedResourceID = (selectionRecords[.stt] ?? nil)?.resourceID.nonEmpty
             await sessionStateRegistry.updateState(for: .stt) { state in
+                var inventory = catalogInventory
+                if state.selectedResourceHealth == .ready,
+                   let selectedResourceID,
+                   inventory.contains(where: {
+                       $0.capability == .stt && $0.id == selectedResourceID
+                   }) == false {
+                    inventory.insert(
+                        .sttModel(id: selectedResourceID, isDefault: false),
+                        at: 0
+                    )
+                }
                 state.inventory = inventory
+                state.catalogFailure = nil
                 state.supportedLanguages = session.supportedLanguages()
             }
-            await markConnectionReady(capability: .stt)
         } catch {
-            await handleSttHandshakeFailure(
-                session: session,
-                snapshot: snapshot,
-                error: error,
-                connectionEntry: expectedEntry
+            guard isCurrentEntry(
+                expectedEntry,
+                matching: session,
+                snapshot: snapshot
+            ) else { return }
+
+            let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
+            let selectedResourceID = (selectionRecords[.stt] ?? nil)?.resourceID.nonEmpty
+            await sessionStateRegistry.updateState(for: .stt) { state in
+                if state.selectedResourceHealth == .ready, let selectedResourceID {
+                    state.inventory = [
+                        .sttModel(id: selectedResourceID, isDefault: false)
+                    ]
+                } else {
+                    state.inventory = []
+                }
+                state.catalogFailure = appError
+            }
+            logger.warning(
+                "STT catalog refresh failed",
+                metadata: [
+                    "providerID": .string(snapshot.id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
             )
         }
+    }
+
+    func selectedSttResourceID() throws -> String {
+        guard let record = selectionRecords[.stt] ?? nil,
+              let resourceID = record.resourceID.nonEmpty
+        else {
+            throw AppError(code: .stt(.modelNotPrepared))
+        }
+        return resourceID
+    }
+
+    func isSelectedSttResource(_ resourceID: String) -> Bool {
+        (selectionRecords[.stt] ?? nil)?.resourceID.nonEmpty == resourceID
     }
 
     func handleSttPeriodicProbeFailure(
@@ -129,7 +216,7 @@ extension CapabilitySessionRegistry {
             await session.teardown()
             return
         }
-        logger.warning("STT periodic probe failed", metadata: [
+        logger.warning("STT periodic health failed", metadata: [
             "providerID": .string(snapshot.id.uuidString),
             "error": .string(String(describing: error))
         ])
@@ -140,8 +227,6 @@ extension CapabilitySessionRegistry {
             error: error,
             connectionEntry: expectedEntry
         )
-
-        try? await ensureSession(for: .stt)
     }
 
     func finishSttConnectionSuccess(session: SttSession) async {
@@ -208,14 +293,13 @@ extension CapabilitySessionRegistry {
             await session.teardown()
             return
         }
-        sttConnection = nil
-        await session.teardown()
         let appError = transportBoundaryAppError(for: error, snapshot: snapshot)
         let rawMessage = rawErrorMessage(from: error)
         await sessionStateRegistry.updateState(for: .stt) { state in
             state.phase = .failed
+            state.selectedResourceHealth = nil
             state.failure = SessionFailure(
-                reason: .networkLost,
+                reason: nil,
                 message: rawMessage,
                 occurredAt: .now,
                 appError: appError
@@ -264,13 +348,72 @@ extension CapabilitySessionRegistry {
                 state.phase = .idle
                 state.provider = nil
                 state.failure = nil
+                state.inventory = []
+                state.selectedResourceHealth = nil
+                state.catalogFailure = nil
+                state.supportedLanguages = nil
             }
             emitEvent(.activeProviderChanged(capability: .stt, provider: nil))
         }
     }
 }
 
-private extension CapabilitySessionRegistry {
+extension CapabilitySessionRegistry {
+    func applySttHealth(
+        _ health: SttResourceHealth,
+        resourceID: String,
+        session: SttSession,
+        snapshot: ProviderSnapshot
+    ) async {
+        await sessionStateRegistry.updateState(for: .stt) { state in
+            state.selectedResourceHealth = health
+            state.supportedLanguages = session.supportedLanguages()
+            if health == .ready,
+               state.inventory.contains(where: {
+                   $0.capability == .stt && $0.id == resourceID
+               }) == false {
+                state.inventory.insert(
+                    .sttModel(id: resourceID, isDefault: false),
+                    at: 0
+                )
+            }
+        }
+
+        switch health {
+        case .ready:
+            await markConnectionReady(capability: .stt)
+
+        case .requiresProvisioning:
+            await markSttResourceNotReady(
+                AppError(code: .stt(.modelNotInstalled))
+            )
+
+        case .unavailable:
+            await markSttResourceNotReady(
+                AppError(
+                    code: .stt(.modelUnavailable),
+                    details: AppErrorDetails([
+                        "resource_id": resourceID,
+                        "provider_kind": snapshot.kind.rawValue
+                    ])
+                )
+            )
+        }
+    }
+
+    func markSttResourceNotReady(_ appError: AppError) async {
+        await sessionStateRegistry.updateState(for: .stt) { state in
+            state.phase = .failed
+            state.failure = SessionFailure(
+                reason: nil,
+                message: nil,
+                occurredAt: .now,
+                appError: appError
+            )
+        }
+        await schedulePeriodicProbe(for: .stt, immediate: false)
+    }
+
     func waitForSttModelSupport(
         stream: AsyncStream<SttSessionEvent>,
         requestID: UUID

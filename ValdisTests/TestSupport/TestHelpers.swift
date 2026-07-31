@@ -143,12 +143,13 @@ extension StorageProviderInstancesClient {
 
 func makeSelectionRecord(
     for snapshot: ProviderSnapshot,
-    capability override: Capability? = nil
+    capability override: Capability? = nil,
+    resourceID: String = ""
 ) -> RoleSelectionRecord {
     RoleSelectionRecord(
         capability: override ?? snapshot.capability,
         instanceId: snapshot.id,
-        resourceID: "",
+        resourceID: resourceID,
         paramsJSON: Data(),
         updatedAt: Date()
     )
@@ -158,7 +159,8 @@ func applySelection(
     _ snapshot: ProviderSnapshot?,
     capability: Capability,
     registry: CapabilitySessionRegistry,
-    store: ProviderSnapshotStore
+    store: ProviderSnapshotStore,
+    resourceID: String = ""
 ) async throws {
     let existing = await store.list(capability: capability)
     for provider in existing {
@@ -167,7 +169,13 @@ func applySelection(
     if let snapshot {
         await store.upsert(snapshot)
     }
-    let record = snapshot.map { makeSelectionRecord(for: $0, capability: capability) }
+    let record = snapshot.map {
+        makeSelectionRecord(
+            for: $0,
+            capability: capability,
+            resourceID: resourceID
+        )
+    }
     try await registry.applySelectionRecord(record, capability: capability)
 }
 

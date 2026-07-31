@@ -214,16 +214,25 @@ private extension SetupAggregator {
 
     func didReceive(event: CapabilityEvent) async {
         switch event {
-        case let .roleSelectionUpdated(capability),
-             let .installableUpdated(capability):
+        case let .roleSelectionUpdated(capability):
             let kind = SetupHealthCheckKind(capability: capability)
             await refresh(kind: kind)
+
+        case let .installableUpdated(capability):
+            let kind = SetupHealthCheckKind(capability: capability)
+            await refresh(
+                kind: kind,
+                refreshSelectedResourceHealth: capability == .stt
+            )
         }
     }
 
-    func refresh(kind: SetupHealthCheckKind) async {
+    func refresh(
+        kind: SetupHealthCheckKind,
+        refreshSelectedResourceHealth: Bool = false
+    ) async {
         let capability = kind.capability
-        let session: SessionState?
+        var session: SessionState?
         if let cached = sessionStates[kind] {
             session = cached
         } else {
@@ -231,6 +240,32 @@ private extension SetupAggregator {
         }
         sessionStates[kind] = session
         let entry = await entry(for: capability)
+        if refreshSelectedResourceHealth,
+           kind == .stt,
+           session?.provider?.id == entry.selection?.instanceId,
+           let resourceID = entry.selection?.resourceID.nonEmpty {
+            do {
+                let health = try await capabilitySessions.withSttSessionValue { session, _ in
+                    try await session.health(resourceID: resourceID)
+                }
+                var updatedSession = session
+                updatedSession?.selectedResourceHealth = health
+                session = updatedSession
+            } catch {
+                var updatedSession = session
+                let appError = AppError.from(error)
+                updatedSession?.selectedResourceHealth = nil
+                updatedSession?.phase = .failed
+                updatedSession?.failure = SessionFailure(
+                    reason: nil,
+                    message: nil,
+                    occurredAt: .now,
+                    appError: appError
+                )
+                session = updatedSession
+            }
+        }
+        sessionStates[kind] = session
         let updatedChannels = await Self.makeChannels(
             for: kind,
             session: session,
@@ -275,11 +310,10 @@ private extension SetupAggregator {
                 useServerInferenceSettingsForServerBacked: useServerInferenceSettingsForServerBacked
             )
         case .stt:
-            computation = await deriveSTTStatus(
+            computation = deriveSTTStatus(
                 entry: entry,
                 session: session,
-                languageCode: normalizedLanguage,
-                installables: installables
+                languageCode: normalizedLanguage
             )
         case .tts:
             computation = await deriveTTSStatus(
@@ -366,21 +400,16 @@ private extension SetupAggregator {
     private static func deriveSTTStatus(
         entry: CapabilityStore.State.Entry,
         session: SessionState?,
-        languageCode: String?,
-        installables: StorageInstallablesClient
-    ) async -> ChannelComputation {
+        languageCode: String?
+    ) -> ChannelComputation {
         guard let selection = entry.selection else {
             return (.missing("Transcription model not selected"), nil)
         }
         guard let resourceID = selection.resourceID.nonEmpty else {
             return (.missing("Transcription model not selected"), nil)
         }
-        guard let provider = entry.provider else {
+        guard entry.provider != nil else {
             return (.missing("Provider unavailable"), resourceID)
-        }
-        if let session, session.phase == .failed {
-            let message = session.failure?.displayMessage ?? "Session failed"
-            return (.unavailable(message), resourceID)
         }
         guard let session else {
             return (.ok, resourceID)
@@ -389,36 +418,33 @@ private extension SetupAggregator {
            sessionProvider.id != selection.instanceId {
             return (.unavailable("Session mismatch"), resourceID)
         }
-        guard session.phase == .connected else {
+        switch session.selectedResourceHealth {
+        case .ready:
+            if let mismatch = languageMismatchStatus(
+                languageCode: languageCode,
+                supportedLanguages: session.supportedLanguages,
+                normalizedCode: {
+                    AppLanguage.normalizedSettingsLanguageIdentifier($0) ?? $0.lowercased()
+                },
+                format: { "\($0.uppercased()) is not supported for speech recognition" }
+            ) {
+                return (mismatch, resourceID)
+            }
+            return (.ok, resourceID)
+
+        case .requiresProvisioning:
+            return (.missing("STT model not installed."), resourceID)
+
+        case .unavailable:
+            return (.missing("Transcription model unavailable."), resourceID)
+
+        case nil:
+            if session.phase == .failed {
+                let message = session.failure?.displayMessage ?? "Session failed"
+                return (.unavailable(message), resourceID)
+            }
             return (.ok, resourceID)
         }
-        guard session.provider?.id == selection.instanceId else {
-            return (.unavailable("Session mismatch"), resourceID)
-        }
-        guard inventoryContains(
-            capability: .stt,
-            resourceID: resourceID,
-            in: session.inventory
-        ) else {
-            return (.missing("Transcription model unavailable."), resourceID)
-        }
-        if let mismatch = languageMismatchStatus(
-            languageCode: languageCode,
-            supportedLanguages: session.supportedLanguages,
-            normalizedCode: { AppLanguage.normalizedSettingsLanguageIdentifier($0) ?? $0.lowercased() },
-            format: { "\($0.uppercased()) is not supported for speech recognition" }
-        ) {
-            return (mismatch, resourceID)
-        }
-        let installed = await hasInstalledSTTModel(
-            installables: installables,
-            providerKind: provider.kind,
-            resourceID: resourceID
-        )
-        if installed == false {
-            return (.missing("STT model not installed."), resourceID)
-        }
-        return (.ok, resourceID)
     }
 
     private static func deriveTTSStatus(
@@ -527,25 +553,6 @@ private extension SetupAggregator {
         }
         guard isSupported == false else { return nil }
         return .languageMismatch(format(languageCode))
-    }
-
-    private static func hasInstalledSTTModel(
-        installables: StorageInstallablesClient,
-        providerKind: ProviderKind,
-        resourceID: String
-    ) async -> Bool {
-        let snapshot = await installables.snapshot(.stt, providerKind, resourceID)
-        guard snapshot?.isComplete == true else {
-            return false
-        }
-        let url = await installables.localURL(.stt, providerKind, resourceID)
-        guard
-            let url,
-            url.size() > 0
-        else {
-            return false
-        }
-        return true
     }
 
     private static func hasInstalledTTSModel(
