@@ -138,7 +138,7 @@ struct CapabilitySetupFooter: View {
                 )
             case "openai-compatible":
                 SetupFooterText(
-                    "Use local OpenAI-compatible servers like [mlx-lm](https://machinelearning.apple.com/research/exploring-llms-mlx-m5) or [llama.cpp server](https://llama-cpp.com/getting-started/#how-to-install-llama-cpp-on-your-mac), or remote endpoints protected with a bearer token."
+                    "We recommend [oMLX](https://omlx.ai/) for model management. You can also use local OpenAI-compatible servers like [mlx-lm](https://machinelearning.apple.com/research/exploring-llms-mlx-m5) or [llama.cpp server](https://llama-cpp.com/getting-started/#how-to-install-llama-cpp-on-your-mac), or remote endpoints protected with a bearer token."
                 )
             case "grok":
                 SetupFooterText("Grok is ready. Just add your API key to start chatting.")
