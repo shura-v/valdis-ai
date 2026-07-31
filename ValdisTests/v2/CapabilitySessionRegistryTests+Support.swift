@@ -462,21 +462,45 @@ final actor FlakyLlmCapability: LlmCapability, @unchecked Sendable {
     }
 }
 
+enum TestSttHealthResponse: Sendable {
+    case health(SttResourceHealth)
+    case failure(AppError)
+}
+
 final actor InventoryReportingSttCapability: SttCapability, @unchecked Sendable {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
 
     private let support: STTModelSupport
+    private var healthResponse: TestSttHealthResponse
+    private let listModelsError: AppError?
     private let bufferLimit: Int
     private var continuation: AsyncStream<SttSessionEvent>.Continuation?
     private var pending: [SttSessionEvent] = []
+    private var healthResourceIDs: [String] = []
+    private var listModelsCount = 0
 
-    init(support: STTModelSupport, bufferLimit: Int = 8) {
+    init(
+        support: STTModelSupport,
+        healthResponse: TestSttHealthResponse = .health(.ready),
+        listModelsError: AppError? = nil,
+        bufferLimit: Int = 8
+    ) {
         self.support = support
+        self.healthResponse = healthResponse
+        self.listModelsError = listModelsError
         self.bufferLimit = bufferLimit
     }
 
+    nonisolated func health(resourceID: String) async throws -> SttResourceHealth {
+        try await resolveHealth(resourceID: resourceID)
+    }
+
     nonisolated func listModels(_ request: SttModelListRequest) async throws {
+        await recordListModels()
         try Task.checkCancellation()
+        if let listModelsError {
+            throw listModelsError
+        }
         let response = SttModelSupportResponseEvent(requestID: request.requestID, support: support)
         await emit(.modelSupportResponse(response))
     }
@@ -501,6 +525,32 @@ final actor InventoryReportingSttCapability: SttCapability, @unchecked Sendable 
         AsyncStream(bufferingPolicy: .bufferingOldest(bufferLimit)) { continuation in
             Task { await self.install(continuation: continuation) }
         }
+    }
+
+    private func resolveHealth(resourceID: String) throws -> SttResourceHealth {
+        healthResourceIDs.append(resourceID)
+        switch healthResponse {
+        case .health(let health):
+            return health
+        case .failure(let error):
+            throw error
+        }
+    }
+
+    private func recordListModels() {
+        listModelsCount += 1
+    }
+
+    func recordedHealthResourceIDs() -> [String] {
+        healthResourceIDs
+    }
+
+    func setHealthResponse(_ response: TestSttHealthResponse) {
+        healthResponse = response
+    }
+
+    func recordedListModelsCount() -> Int {
+        listModelsCount
     }
 
     private func install(continuation: AsyncStream<SttSessionEvent>.Continuation) {
@@ -556,6 +606,11 @@ final actor PauseResumeTrackingSttCapability: SttCapability, @unchecked Sendable
     init(support: STTModelSupport, bufferLimit: Int = 8) {
         self.support = support
         self.bufferLimit = bufferLimit
+    }
+
+    nonisolated func health(resourceID: String) async throws -> SttResourceHealth {
+        _ = resourceID
+        return .ready
     }
 
     nonisolated func listModels(_ request: SttModelListRequest) async throws {
@@ -786,6 +841,10 @@ struct CapabilityRegistryTestLlmCapability: LlmCapability {
 struct CapabilityRegistryTestSttCapability: SttCapability {
     var modelProvisioning: ModelProvisioning? { nil }
 
+    func health(resourceID: String) async throws -> SttResourceHealth {
+        _ = resourceID
+        return .ready
+    }
     func listModels(_ request: SttModelListRequest) async throws {}
     func startTranscribe(_ command: SttStartCommand) async throws {
         _ = command

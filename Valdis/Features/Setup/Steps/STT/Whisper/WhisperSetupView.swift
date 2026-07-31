@@ -63,6 +63,7 @@ struct WhisperSetupView: View {
             }
             .task(id: capabilityEntry) {
                 await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
+                await store.send(.refreshModelSupport).finish()
             }
             .task(id: sharedLanguage) {
                 await store.send(.sharedLanguageUpdated(sharedLanguage)).finish()
@@ -119,14 +120,35 @@ struct WhisperSetupView: View {
 
     private var modelPreloader: some View {
         VStack(spacing: 12) {
-            ProgressView()
-                .progressViewStyle(.circular)
-                .controlSize(.small)
-            Text("Loading available models…")
-                .foregroundStyle(.secondary)
-            Button("Reload") {
-                store.send(.refreshModelSupport)
+            if store.isLoadingSupport {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                Text("Loading available models…")
+                    .foregroundStyle(.secondary)
             }
+            if let healthErrorMessage = store.healthErrorMessage {
+                Text(healthErrorMessage)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+            if let catalogErrorMessage = store.catalogErrorMessage {
+                Text(catalogErrorMessage)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+            Button(
+                store.healthErrorMessage == nil && store.catalogErrorMessage == nil
+                    ? "Reload"
+                    : "Retry"
+            ) {
+                store.send(
+                    store.healthErrorMessage == nil && store.catalogErrorMessage == nil
+                        ? .refreshModelSupport
+                        : .retryModelAccess
+                )
+            }
+            .disabled(store.isLoadingSupport || store.provider == nil)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
@@ -154,6 +176,19 @@ struct WhisperSetupView: View {
                 }
                 .pickerStyle(.menu)
                 .disabled(store.isDownloading || store.provider == nil)
+
+                Button {
+                    store.send(.refreshModelSupport)
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .controlSize(.small)
+                .help("Refresh available models")
+                .disabled(
+                    store.isLoadingSupport ||
+                        store.isDownloading ||
+                        store.provider == nil
+                )
 
                 Spacer(minLength: 8)
 
@@ -188,6 +223,25 @@ struct WhisperSetupView: View {
                         .foregroundStyle(.yellow)
                 }
             }
+            if store.healthErrorMessage != nil || store.catalogErrorMessage != nil {
+                Group {
+                    if let healthErrorMessage = store.healthErrorMessage {
+                        Text(healthErrorMessage)
+                            .foregroundStyle(.red)
+                            .textSelection(.enabled)
+                    }
+                    if let catalogErrorMessage = store.catalogErrorMessage {
+                        Text(catalogErrorMessage)
+                            .foregroundStyle(.red)
+                            .textSelection(.enabled)
+                    }
+                    Button("Retry") {
+                        store.send(.retryModelAccess)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(store.isLoadingSupport || store.provider == nil)
+                }
+            }
             if store.installedSize == 0 || store.hasIncompleteDownload {
                 modelDownloader
             }
@@ -214,14 +268,22 @@ struct WhisperSetupView: View {
                         store.send(.downloadModel)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled((store.selectedModel?.isEmpty ?? true) || store.provider == nil)
+                    .disabled(
+                        (store.selectedModel?.isEmpty ?? true) ||
+                            store.invalidSelection ||
+                            store.provider == nil
+                    )
                 } else {
                     let downloadLabel = store.hasIncompleteDownload ? "Resume" : "Download"
                     Button(downloadLabel) {
                         store.send(.downloadModel)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled((store.selectedModel?.isEmpty ?? true) || store.provider == nil)
+                    .disabled(
+                        (store.selectedModel?.isEmpty ?? true) ||
+                            store.invalidSelection ||
+                            store.provider == nil
+                    )
                 }
             }
 

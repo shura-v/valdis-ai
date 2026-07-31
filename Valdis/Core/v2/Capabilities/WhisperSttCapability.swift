@@ -209,6 +209,10 @@ final actor WhisperSttCapability: SttCapability {
     nonisolated var modelProvisioning: ModelProvisioning? { provisioning }
     nonisolated var supportedLanguages: [String]? { Self.supportedLanguageCodes }
 
+    nonisolated func health(resourceID: String) async throws -> SttResourceHealth {
+        try await performHealth(resourceID: resourceID)
+    }
+
     nonisolated func listModels(_ request: SttModelListRequest) async throws {
         try await performListModels(request)
     }
@@ -270,6 +274,40 @@ extension WhisperSttCapability {
                 ])
             )
             throw error
+        }
+    }
+
+    fileprivate func performHealth(resourceID: String) async throws -> SttResourceHealth {
+        try Task.checkCancellation()
+        guard snapshot.storageKind == .appSupport else {
+            throw AppError(
+                code: .stt(.capabilityUnavailable),
+                details: AppErrorDetails([
+                    "provider_kind": snapshot.kind.rawValue,
+                    "storage_kind": snapshot.storageKind.rawValue,
+                    "expected_storage_kind": StorageKind.appSupport.rawValue,
+                ])
+            )
+        }
+
+        let installable = await installables.snapshot(.stt, snapshot.kind, resourceID)
+        if installable?.isComplete == true,
+           let localURL = await installables.localURL(.stt, snapshot.kind, resourceID),
+           localURL.size() > 0 {
+            return .ready
+        }
+
+        do {
+            try Task.checkCancellation()
+            let remoteModels = try await service.loadSupport().supportedModels
+            try Task.checkCancellation()
+            return remoteModels.contains(resourceID) ? .requiresProvisioning : .unavailable
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let appError as AppError {
+            throw appError
+        } catch {
+            throw AppError.from(error)
         }
     }
 
@@ -580,6 +618,48 @@ extension WhisperSttCapability {
 }
 
 extension WhisperSttCapability.ModelService {
+    private struct ConfirmedRemoteModelSupportConfig: Decodable, Sendable {
+        let deviceSupports: [DeviceSupport]
+
+        private enum CodingKeys: String, CodingKey {
+            case deviceSupports = "device_support"
+        }
+
+        func support(for deviceIdentifier: String) -> STTModelSupport {
+            var bestMatch: (support: DeviceSupport, prefixLength: Int)?
+            for support in deviceSupports {
+                for identifier in support.identifiers where deviceIdentifier.hasPrefix(identifier) {
+                    if bestMatch == nil || identifier.count > bestMatch!.prefixLength {
+                        bestMatch = (support, identifier.count)
+                    }
+                }
+            }
+
+            if let bestMatch {
+                let models = bestMatch.support.models
+                let defaultModel = models.supported.contains(models.default)
+                    ? models.default
+                    : models.supported.first ?? ""
+                return STTModelSupport(
+                    defaultModel: defaultModel,
+                    supportedModels: models.supported
+                )
+            }
+
+            var seen = Set<String>()
+            let supported = deviceSupports
+                .flatMap(\.models.supported)
+                .filter { seen.insert($0).inserted }
+            let defaultModel = supported.contains("openai_whisper-base")
+                ? "openai_whisper-base"
+                : supported.first ?? ""
+            return STTModelSupport(
+                defaultModel: defaultModel,
+                supportedModels: supported
+            )
+        }
+    }
+
     static var live: Self {
         Self(
             loadSupport: {
@@ -587,15 +667,36 @@ extension WhisperSttCapability.ModelService {
                     capability: .stt,
                     providerKind: .whisper
                 )
-                let modelSupport = await WhisperKit.recommendedRemoteModels(downloadBase: base)
-                let supported = modelSupport.supported
-                let defaultModel: String
-                if supported.contains(modelSupport.default) {
-                    defaultModel = modelSupport.default
-                } else {
-                    defaultModel = supported.last ?? ""
+                let hubAPI = HubApiWrapper(downloadBase: base)
+                let repository = HubApiWrapper.Repo(id: "argmaxinc/whisperkit-coreml")
+                let configName = Constants.defaultRemoteConfigName
+
+                do {
+                    let files = try await hubAPI.getFilenames(
+                        from: repository,
+                        matching: [configName]
+                    )
+                    guard let configFile = files.first else {
+                        throw AppError(
+                            code: .stt(.capabilityUnavailable),
+                            details: AppErrorDetails(["remote_catalog": configName])
+                        )
+                    }
+                    let location = try await hubAPI.snapshot(
+                        from: repository,
+                        matching: [configFile]
+                    )
+                    let data = try Data(contentsOf: location.appendingPathComponent(configFile))
+                    let config = try JSONDecoder().decode(
+                        ConfirmedRemoteModelSupportConfig.self,
+                        from: data
+                    )
+                    return config.support(for: WhisperKit.deviceName())
+                } catch let appError as AppError {
+                    throw appError
+                } catch {
+                    throw AppError.from(error)
                 }
-                return STTModelSupport(defaultModel: defaultModel, supportedModels: supported)
             },
             download: { variant, useBackgroundSession, progress in
                 let logger = Logger(label: "Capabilities.WhisperSttCapability.Download")
