@@ -1,6 +1,6 @@
 # STT provider selected-resource health and Whisper setup catalog
 
-Статус: активная задача.
+Статус: завершена.
 
 ## Контекст
 
@@ -102,13 +102,18 @@
 - [x] Registry: `requiresProvisioning`, `unavailable` и ошибка provider service остаются различимыми.
 - [x] Registry: periodic STT probe для готовой локальной модели не вызывает `listModels`.
 - [x] Registry: ошибка catalog refresh не переводит готовую локальную STT-сессию в failed.
-- [ ] Setup: вход на экран инициирует catalog refresh.
+- [x] Setup: вход на экран инициирует catalog refresh.
 - [x] Setup: готовая локальная выбранная модель остаётся валидной и видимой, когда remote catalog её не содержит.
-- [ ] Setup: ошибка remote catalog показывается отдельно и не меняет local readiness.
+- [x] Setup: ошибка remote catalog показывается отдельно и не меняет local readiness.
 - [x] Setup: remote-only модель доступна для выбора и скачивания, но не готова к транскрипции.
-- [ ] Setup: результат Reload применяется при неизменных provider ID и session phase.
-- [ ] Health: удаление или повреждение файлов обновляет статус после installable event.
-- [ ] Swift 6 concurrency diagnostics отсутствуют.
+- [x] Setup: результат Reload применяется при неизменных provider ID и session phase.
+- [x] Health: удаление или повреждение файлов обновляет статус после installable event.
+- [x] Swift 6 concurrency diagnostics отсутствуют.
+
+## Результат проверки
+
+- Focused `xcodebuild` для `WhisperSelectionFeatureTests`, `WhisperSttCapabilityHealthTests` и `CapabilitySessionRegistryTests` выполнен успешно.
+- В общем test target остаются два не относящихся к задаче предупреждения о deprecated `LogHandler.log(event:)` в history и LLM queue tests.
 
 ## Acceptance
 

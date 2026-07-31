@@ -1,3 +1,7 @@
+## 2026-07-31 20:06 – Add selected Whisper model health
+- Added provider-owned selected-model health checks that preserve ready local Whisper models without requiring a remote catalog.
+- Separated Whisper catalog refresh from transcription readiness, restored STT immediately after provisioning, and surface unavailable models without allowing downloads.
+
 ## 2026-07-18 20:05 – Refresh package dependencies
 - Updated Swift package resolutions, including Point-Free test support dependencies, so Xcode 27 beta no longer crashes while creating TCA `TestStore` instances.
 
