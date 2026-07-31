@@ -25,8 +25,17 @@ extension OpenAICompatibleLlmCapability {
 
         do {
             let result = try await client.models()
-            let filteredModels = filteredModels(kind: kind, models: result.data)
-            let prioritized = prioritizeModels(filteredModels.map(\.id).sorted())
+            let listableModels: [ModelResult]
+            let isOMLX = result.data.contains {
+                $0.ownedBy.caseInsensitiveCompare("omlx") == .orderedSame
+            }
+            if kind == "openai-compatible", isOMLX {
+                let chatModelIDs = try await oMLXChatModelIDs()
+                listableModels = result.data.filter { chatModelIDs.contains($0.id) }
+            } else {
+                listableModels = filteredModels(kind: kind, models: result.data)
+            }
+            let prioritized = prioritizeModels(listableModels.map(\.id).sorted())
 
             let models = prioritized.map { id in
                 LlmModel(
