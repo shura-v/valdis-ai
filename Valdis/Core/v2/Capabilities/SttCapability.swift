@@ -1,5 +1,11 @@
 import Foundation
 
+enum SttResourceHealth: Equatable, Sendable {
+    case ready
+    case requiresProvisioning
+    case unavailable
+}
+
 struct SttModelListRequest: Equatable, Sendable {
     var requestID: UUID
 
@@ -41,6 +47,7 @@ protocol SttCapability: Sendable {
     var modelProvisioning: ModelProvisioning? { get }
     var supportedLanguages: [String]? { get }
 
+    func health(resourceID: String) async throws -> SttResourceHealth
     func listModels(_ request: SttModelListRequest) async throws
     func startTranscribe(_ command: SttStartCommand) async throws
     func endTranscribe() async
@@ -52,6 +59,12 @@ protocol SttCapability: Sendable {
 
 extension SttCapability {
     var supportedLanguages: [String]? { nil }
+    func health(resourceID: String) async throws -> SttResourceHealth {
+        throw AppError(
+            code: .stt(.capabilityUnavailable),
+            details: AppErrorDetails(["resource_id": resourceID])
+        )
+    }
     func pauseTranscribe() async throws {}
     func resumeTranscribe() async throws {}
     func setInputSuppressed(_ isSuppressed: Bool) async {}

@@ -85,6 +85,11 @@ actor SttSession {
         try await capability.listModels(request)
     }
 
+    func health(resourceID: String) async throws -> SttResourceHealth {
+        try Task.checkCancellation()
+        return try await capability.health(resourceID: resourceID)
+    }
+
     func startTranscribe(_ request: SttTranscriptionRequest) async throws {
         try Task.checkCancellation()
         startEventsIfNeeded()

@@ -18,6 +18,7 @@ struct CapabilitySessionsClient: Sendable {
     var historySessionSnapshot: @Sendable () async -> HistorySession?
     var updateInventory: @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void
     var refreshInventory: @Sendable (_ capability: Capability) async -> Void
+    var refreshSttHealth: @Sendable () async -> Void
     var ensurePersistentConnections: @Sendable () async -> Void
 
     init(
@@ -33,6 +34,7 @@ struct CapabilitySessionsClient: Sendable {
         historySessionSnapshot: @escaping @Sendable () async -> HistorySession?,
         updateInventory: @escaping @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void,
         refreshInventory: @escaping @Sendable (_ capability: Capability) async -> Void,
+        refreshSttHealth: @escaping @Sendable () async -> Void = {},
         ensurePersistentConnections: @escaping @Sendable () async -> Void
     ) {
         self.current = current
@@ -47,11 +49,23 @@ struct CapabilitySessionsClient: Sendable {
         self.historySessionSnapshot = historySessionSnapshot
         self.updateInventory = updateInventory
         self.refreshInventory = refreshInventory
+        self.refreshSttHealth = refreshSttHealth
         self.ensurePersistentConnections = ensurePersistentConnections
     }
 }
 
 extension CapabilitySessionsClient {
+    func withSttSessionValue<T: Sendable>(
+        _ body: @escaping @Sendable (SttSession, SessionState) async throws -> T
+    ) async throws -> T {
+        let valueBox = ValueBox<T>()
+        try await withSttSession { session, state in
+            let value = try await body(session, state)
+            await valueBox.set(value)
+        }
+        return try await valueBox.requireValue(sessionError: "stt_session_value_missing")
+    }
+
     func observe(_ capability: Capability, replayCurrent: Bool = true) -> AsyncStream<SessionState> {
         observeStream(capability, replayCurrent)
     }
@@ -64,7 +78,7 @@ extension CapabilitySessionsClient {
             let value = try await body(session, state)
             await valueBox.set(value)
         }
-        return try await valueBox.requireValue()
+        return try await valueBox.requireValue(sessionError: "tts_session_value_missing")
     }
 }
 
@@ -82,6 +96,7 @@ extension CapabilitySessionsClient {
         historySessionSnapshot: { nil },
         updateInventory: { _, _ in },
         refreshInventory: { _ in },
+        refreshSttHealth: {},
         ensurePersistentConnections: { }
     )
 
@@ -146,6 +161,9 @@ extension CapabilitySessionsClient {
         refreshInventory: { capability in
             XCTFail("CapabilitySessionsClient.refreshInventory(\(capability)) is unimplemented")
         },
+        refreshSttHealth: {
+            XCTFail("CapabilitySessionsClient.refreshSttHealth is unimplemented")
+        },
         ensurePersistentConnections: {
             XCTFail("CapabilitySessionsClient.ensurePersistentConnections is unimplemented")
         }
@@ -197,6 +215,9 @@ extension CapabilitySessionsClient {
             refreshInventory: { capability in
                 await registry.refreshInventory(capability: capability)
             },
+            refreshSttHealth: {
+                await registry.refreshSttHealth()
+            },
             ensurePersistentConnections: {
                 await registry.ensurePersistentConnections()
             }
@@ -225,12 +246,12 @@ private extension CapabilitySessionsClient {
             self.value = value
         }
 
-        func requireValue() throws -> T {
+        func requireValue(sessionError: String) throws -> T {
             guard let value else {
                 throw AppError(
                     code: .provider(.operationFailed),
                     details: AppErrorDetails([
-                        "session_error": "tts_session_value_missing"
+                        "session_error": sessionError
                     ])
                 )
             }

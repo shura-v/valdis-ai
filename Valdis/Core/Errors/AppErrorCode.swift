@@ -74,6 +74,7 @@ enum AppErrorCode: Equatable, Sendable {
         case tokenizerUnavailable = "tokenizer_unavailable"
         case modelNotPrepared = "model_not_prepared"
         case modelNotInstalled = "model_not_installed"
+        case modelUnavailable = "model_unavailable"
         case microphonePermissionDenied = "microphone_permission_denied"
         case microphoneUnavailable = "microphone_unavailable"
         case microphoneNotSupported = "microphone_not_supported"
@@ -402,6 +403,8 @@ extension AppErrorCode {
             return "Speech recognition model isn't ready."
         case .stt(.modelNotInstalled):
             return "Speech recognition model isn't installed."
+        case .stt(.modelUnavailable):
+            return "The selected speech recognition model is unavailable."
         case .stt(.microphonePermissionDenied):
             return "Microphone access is required for speech recognition."
         case .stt(.microphoneUnavailable):
@@ -678,6 +681,8 @@ extension AppErrorCode {
                 return "Reinstall the selected speech recognition model and try again."
             case .stt(.modelNotInstalled):
                 return "Install the selected speech recognition model and try again."
+            case .stt(.modelUnavailable):
+                return "Choose another speech recognition model and try again."
             case .stt(.microphonePermissionDenied):
                 return "Allow microphone access in System Settings and try again."
             case .stt(.microphoneUnavailable), .stt(.microphoneNotSupported):
