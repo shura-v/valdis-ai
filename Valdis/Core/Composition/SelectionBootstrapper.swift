@@ -6,28 +6,20 @@
 
 import Foundation
 import Logging
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 
 actor SelectionBootstrapper {
     private let storage: Storage
     private let isCloudProviderBootstrapEnabled: @Sendable () async -> Bool
-    private let canPreferAppleFoundationDefaultOnMac: @Sendable () async -> Bool
     private let log = Logger(label: "SelectionBootstrapper")
 
     init(
         storage: Storage,
         isCloudProviderBootstrapEnabled: @escaping @Sendable () async -> Bool = {
             SelectionBootstrapper.cloudProviderBootstrapEnabledByBuildFlag()
-        },
-        canPreferAppleFoundationDefaultOnMac: @escaping @Sendable () async -> Bool = {
-            await SelectionBootstrapper.appleFoundationDefaultAvailability()
         }
     ) {
         self.storage = storage
         self.isCloudProviderBootstrapEnabled = isCloudProviderBootstrapEnabled
-        self.canPreferAppleFoundationDefaultOnMac = canPreferAppleFoundationDefaultOnMac
     }
 
     func bootstrapSelectionsIfNeeded() async {
@@ -99,7 +91,7 @@ actor SelectionBootstrapper {
             if shouldSeedCloudProviders, hasOpenAISeed == false {
                 await createOpenAISeed(storage: storage)
             }
-            if shouldSeedCloudProviders, hasOpenAICompatibleSeed == false {
+            if hasOpenAICompatibleSeed == false {
                 await createOpenAICompatibleSeed(storage: storage)
             }
             if shouldSeedCloudProviders, hasOpenRouterSeed == false {
@@ -168,29 +160,17 @@ actor SelectionBootstrapper {
         guard hasProvider == false else { return }
 
         #if os(macOS)
-            let preferredKind: ProviderKind
-            if await isCloudProviderBootstrapEnabled() == false,
-               await canPreferAppleFoundationDefaultOnMac() {
-                preferredKind = .apple
-            } else {
-                preferredKind = .ollama
-            }
-            guard let instanceId = await providerInstanceId(capability: .llm, kind: preferredKind) else { return }
-            let maxPromptTokens: Int
-            switch preferredKind {
-            case .apple:
-                maxPromptTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
-            case .ollama:
-                maxPromptTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
-            case .serverBacked, .openAICompatible, .anthropic, .whisper, .ttsKit:
-                maxPromptTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
-            }
+            guard let instanceId = await providerInstanceId(
+                capability: .llm,
+                kind: .openAICompatible,
+                openAICompatibleKind: "openai-compatible"
+            ) else { return }
             await storage.applySelection(
                 capability: .llm,
-                providerKind: preferredKind,
+                providerKind: .openAICompatible,
                 instanceId: instanceId,
                 params: LLMParams(
-                    maxPromptTokens: maxPromptTokens,
+                    maxPromptTokens: ProviderDefaults.LLM.OpenAICompatible.maxPromptTokens,
                     maxOutputTokens: LLMParams.defaultMaxOutputTokens
                 )
             )
@@ -214,15 +194,6 @@ actor SelectionBootstrapper {
         #else
             return false
         #endif
-    }
-
-    private static func appleFoundationDefaultAvailability() async -> Bool {
-        #if os(macOS) && canImport(FoundationModels)
-            if #available(macOS 26, *) {
-                return SystemLanguageModel.default.availability == .available
-            }
-        #endif
-        return false
     }
 
     private func ensureSTTSelection() async {
@@ -275,10 +246,15 @@ actor SelectionBootstrapper {
 
     private func providerInstanceId(
         capability: Capability,
-        kind: ProviderKind
+        kind: ProviderKind,
+        openAICompatibleKind: String? = nil
     ) async -> UUID? {
         let instances = await storage.providerInstances.list(capability: capability)
-        return instances.first(where: { $0.kind == kind })?.id
+        return instances.first { snapshot in
+            guard snapshot.kind == kind else { return false }
+            guard let openAICompatibleKind else { return true }
+            return snapshot.params.openAICompatibleKind?.lowercased() == openAICompatibleKind
+        }?.id
     }
 
     private func ensureLlmDefaults(for instanceId: UUID) async {

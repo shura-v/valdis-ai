@@ -43,7 +43,7 @@ Also finally added a temperature setting for LLMs (weird I didn't ship this earl
 Next on my list:
 
 * MCP / LM Studio compatibility: first location-aware suggestions during Walk & Talk (e.g. "what's interesting nearby?"), then connecting to MCP servers.
-* llama.cpp support (and Hugging Face downloads): a built-in HF browser/download flow + running models via llama.cpp, similar to the model catalog + runtimes experience in LM Studio.
+* [oMLX](https://omlx.ai/) is our recommended tool for model management; llama.cpp support (and Hugging Face downloads) will add a built-in HF browser/download flow + running models via llama.cpp, similar to the model catalog + runtimes experience in LM Studio.
 * Better TTS
 
 Download: [https://valdis.app](https://valdis.app)
@@ -84,6 +84,7 @@ Under the hood, this is built on a Swift 6 app architecture with an async/await-
 Current LLM backends include Apple Foundation Models, Ollama, LM Studio and other OpenAI-compatible providers, plus Anthropic.
 
 Next on the roadmap:
+    •    [oMLX](https://omlx.ai/) is our recommended tool for model management
     •    Native MLX-based local inference, plus Hugging Face model downloads and model management
     •    Support for tools from MCP servers via a configurable mcp.json, similar to LM Studio
     •    llama.cpp backend for broader GGUF compatibility
@@ -140,6 +141,7 @@ Current backends include Apple Foundation Models, Ollama, LM Studio, OpenAI-comp
 
 Roadmap:
 
+- [oMLX](https://omlx.ai/) is our recommended tool for model management
 - MCP server tools via `mcp.json`
 - Hugging Face model downloads and management for MLX runtimes
 - `llama.cpp` backend

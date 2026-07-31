@@ -36,7 +36,11 @@ enum ProviderDefaults {
 
         enum OpenAICompatible {
             static let openAIBaseURL: String = "https://api.openai.com/v1"
-            static let customBaseURL: String = "http://localhost:8080/v1"
+            #if os(macOS)
+                static let customBaseURL: String = "http://localhost:8000/v1"
+            #else
+                static let customBaseURL: String = ""
+            #endif
 
             static let openRouterBaseURL: String = "https://openrouter.ai/api/v1"
             static let deepSeekBaseURL: String = "https://api.deepseek.com"
