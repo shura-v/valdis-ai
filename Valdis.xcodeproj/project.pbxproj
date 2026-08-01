@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 90;
+	objectVersion = 100;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -15,7 +15,7 @@
 		BF4E78872F9E633C007720C5 /* MCP in Frameworks */ = {isa = PBXBuildFile; productRef = BF4E78862F9E633C007720C5 /* MCP */; };
 		BF54344E2F6F46990072F16C /* TTSKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF54344D2F6F46990072F16C /* TTSKit */; };
 		BF5434502F6F46990072F16C /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF54344F2F6F46990072F16C /* WhisperKit */; };
-		BF89E6772F09F2E3005B0A7D /* Textual in Frameworks */ = {isa = PBXBuildFile; productRef = BF89E6762F09F2E3005B0A7D /* Textual */; };
+		BF87CEC2301E577D00CFF5CC /* SwiftStreamingMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = BF87CEC1301E577D00CFF5CC /* SwiftStreamingMarkdown */; };
 		BFD4D5452F0EC578009341E9 /* SwiftAnthropic in Frameworks */ = {isa = PBXBuildFile; productRef = BFD4D5442F0EC578009341E9 /* SwiftAnthropic */; };
 		BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */ = {isa = PBXBuildFile; productRef = BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */; };
 /* End PBXBuildFile section */
@@ -78,12 +78,12 @@
 				BF3EF8432EDB946F0022B306 /* TikTokenSwift in Frameworks */,
 				BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */,
 				BF4E78872F9E633C007720C5 /* MCP in Frameworks */,
+				BF87CEC2301E577D00CFF5CC /* SwiftStreamingMarkdown in Frameworks */,
 				BF0B08C82F0DA1340024FAE0 /* OpenAI in Frameworks */,
 				BF30B0D82EFD2C4F007C4ABC /* ValdisRealityContent in Frameworks */,
 				BF54344E2F6F46990072F16C /* TTSKit in Frameworks */,
 				BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */,
 				BFD4D5452F0EC578009341E9 /* SwiftAnthropic in Frameworks */,
-				BF89E6772F09F2E3005B0A7D /* Textual in Frameworks */,
 				BF5434502F6F46990072F16C /* WhisperKit in Frameworks */,
 			);
 		};
@@ -148,12 +148,12 @@
 				BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */,
 				BF3EF8422EDB946F0022B306 /* TikTokenSwift */,
 				BF30B0D72EFD2C4F007C4ABC /* ValdisRealityContent */,
-				BF89E6762F09F2E3005B0A7D /* Textual */,
 				BF0B08C72F0DA1340024FAE0 /* OpenAI */,
 				BFD4D5442F0EC578009341E9 /* SwiftAnthropic */,
 				BF54344D2F6F46990072F16C /* TTSKit */,
 				BF54344F2F6F46990072F16C /* WhisperKit */,
 				BF4E78862F9E633C007720C5 /* MCP */,
+				BF87CEC1301E577D00CFF5CC /* SwiftStreamingMarkdown */,
 			);
 			productName = Valdis;
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
@@ -214,13 +214,13 @@
 				BFDF16D22EA3B18100E5B2EB /* XCRemoteSwiftPackageReference "swift-composable-architecture" */,
 				BF3EF8412EDB946F0022B306 /* XCRemoteSwiftPackageReference "TikTokenSwift" */,
 				BF30B0D62EFD2C4F007C4ABC /* XCLocalSwiftPackageReference "Packages/ValdisRealityContent" */,
-				BF89E6752F09F2E3005B0A7D /* XCRemoteSwiftPackageReference "textual" */,
 				BF0B08C62F0DA1340024FAE0 /* XCRemoteSwiftPackageReference "OpenAI" */,
 				BFD4D5432F0EC578009341E9 /* XCRemoteSwiftPackageReference "SwiftAnthropic" */,
 				BF54344C2F6F46990072F16C /* XCRemoteSwiftPackageReference "WhisperKit" */,
 				BF4E78852F9E633C007720C5 /* XCRemoteSwiftPackageReference "swift-sdk" */,
+				BF87CEC0301E577D00CFF5CC /* XCRemoteSwiftPackageReference "SwiftStreamingMarkdown" */,
 			);
-			preferredProjectObjectVersion = 90;
+			preferredProjectObjectVersion = 100;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -403,7 +403,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20260731.2;
+				CURRENT_PROJECT_VERSION = 20260731.3;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
 				ENABLE_APP_SANDBOX = NO;
@@ -477,7 +477,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20260731.2;
+				CURRENT_PROJECT_VERSION = 20260731.3;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
 				ENABLE_APP_SANDBOX = NO;
@@ -666,12 +666,12 @@
 				kind = branch;
 			};
 		};
-		BF89E6752F09F2E3005B0A7D /* XCRemoteSwiftPackageReference "textual" */ = {
+		BF87CEC0301E577D00CFF5CC /* XCRemoteSwiftPackageReference "SwiftStreamingMarkdown" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/gonzalezreal/textual";
+			repositoryURL = "https://github.com/microsoft/SwiftStreamingMarkdown";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.5.0;
+				branch = main;
+				kind = branch;
 			};
 		};
 		BFD4D5432F0EC578009341E9 /* XCRemoteSwiftPackageReference "SwiftAnthropic" */ = {
@@ -729,10 +729,10 @@
 			package = BF54344C2F6F46990072F16C /* XCRemoteSwiftPackageReference "WhisperKit" */;
 			productName = WhisperKit;
 		};
-		BF89E6762F09F2E3005B0A7D /* Textual */ = {
+		BF87CEC1301E577D00CFF5CC /* SwiftStreamingMarkdown */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = BF89E6752F09F2E3005B0A7D /* XCRemoteSwiftPackageReference "textual" */;
-			productName = Textual;
+			package = BF87CEC0301E577D00CFF5CC /* XCRemoteSwiftPackageReference "SwiftStreamingMarkdown" */;
+			productName = SwiftStreamingMarkdown;
 		};
 		BFD4D5442F0EC578009341E9 /* SwiftAnthropic */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -747,5 +747,4 @@
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = BF2078E42E2BC46200801105 /* Project object */;
-	validationLevel = 1;
 }

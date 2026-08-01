@@ -34,8 +34,8 @@ empty :=
 space := $(empty) $(empty)
 comma := ,
 
-ifneq ($(filter test stest,$(MAKECMDGOALS)),)
-ARGS := $(filter-out test stest,$(MAKECMDGOALS))
+ifneq ($(filter test,$(MAKECMDGOALS)),)
+ARGS := $(filter-out test,$(MAKECMDGOALS))
 ifneq ($(strip $(ARGS)),)
 TESTS ?= $(subst $(space),$(comma),$(ARGS))
 endif
@@ -61,10 +61,6 @@ test:
 		-destination '$(DESTINATION)' \
 		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS) \
 		$(TEST_FLAGS)
-
-.PHONY: stest
-stest:
-	swift test --disable-swift-testing $(if $(TESTS),--filter $(subst $(comma),|,$(TESTS)),)
 
 ### Сборка macOS (без archive/export)
 
@@ -199,21 +195,3 @@ release-ios:
 retry-notarize-verify:
 	$(MAKE) notarize-dmg-macos
 	$(MAKE) verify-signature
-
-.PHONY: link-skills
-link-skills:
-	@test -d "$(SKILLS_SOURCE_DIR)" || { echo "Skills source directory not found: $(SKILLS_SOURCE_DIR)"; exit 1; }
-	mkdir -p "$(CODEX_SKILLS_DIR)"
-	@set -e; \
-	found=0; \
-	for skill_dir in "$(SKILLS_SOURCE_DIR)"/*; do \
-		[ -d "$$skill_dir" ] || continue; \
-		[ -f "$$skill_dir/SKILL.md" ] || continue; \
-		found=1; \
-		skill_name=$$(basename "$$skill_dir"); \
-		ln -sfn "$$skill_dir" "$(CODEX_SKILLS_DIR)/$$skill_name"; \
-		echo "Linked $$skill_name -> $(CODEX_SKILLS_DIR)/$$skill_name"; \
-	done; \
-	if [ $$found -eq 0 ]; then \
-		echo "No skills with SKILL.md found in $(SKILLS_SOURCE_DIR)"; \
-	fi
