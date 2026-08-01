@@ -33,7 +33,7 @@
 /* Begin PBXFileReference section */
 		BF0274532F209D8F00D2F229 /* FoundationModels.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = FoundationModels.framework; path = System/Library/Frameworks/FoundationModels.framework; sourceTree = SDKROOT; };
 		BF2078EC2E2BC46200801105 /* Valdis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Valdis.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		BF5A3EB32F1B0E99005CEAB0 /* Valdis.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = Valdis.xctestplan; sourceTree = "<group>"; };
+		BF87F1F3301E5BDD00CFF5CC /* TestPlan.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = TestPlan.xctestplan; sourceTree = "<group>"; };
 		BFD43F792EAABB2A009EDA89 /* ValdisTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BFE39EC12F1CF9090004F6A8 /* AGENTS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = AGENTS.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -97,8 +97,8 @@
 		BF2078E32E2BC46200801105 = {
 			isa = PBXGroup;
 			children = (
+				BF87F1F3301E5BDD00CFF5CC /* TestPlan.xctestplan */,
 				BFE39EC12F1CF9090004F6A8 /* AGENTS.md */,
-				BF5A3EB32F1B0E99005CEAB0 /* Valdis.xctestplan */,
 				BF276D032E92112A004DEA37 /* docs */,
 				BF2078EE2E2BC46200801105 /* Valdis */,
 				BFD43F7A2EAABB2A009EDA89 /* ValdisTests */,
