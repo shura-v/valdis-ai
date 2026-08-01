@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 90;
+	objectVersion = 100;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -34,7 +34,6 @@
 		BF0274532F209D8F00D2F229 /* FoundationModels.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = FoundationModels.framework; path = System/Library/Frameworks/FoundationModels.framework; sourceTree = SDKROOT; };
 		BF2078EC2E2BC46200801105 /* Valdis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Valdis.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BF5A3EB32F1B0E99005CEAB0 /* Valdis.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = Valdis.xctestplan; sourceTree = "<group>"; };
-		BFCDDB912EAE9C030027105A /* Package.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Package.swift; sourceTree = "<group>"; };
 		BFD43F792EAABB2A009EDA89 /* ValdisTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BFE39EC12F1CF9090004F6A8 /* AGENTS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = AGENTS.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -100,7 +99,6 @@
 			children = (
 				BFE39EC12F1CF9090004F6A8 /* AGENTS.md */,
 				BF5A3EB32F1B0E99005CEAB0 /* Valdis.xctestplan */,
-				BFCDDB912EAE9C030027105A /* Package.swift */,
 				BF276D032E92112A004DEA37 /* docs */,
 				BF2078EE2E2BC46200801105 /* Valdis */,
 				BFD43F7A2EAABB2A009EDA89 /* ValdisTests */,
@@ -219,7 +217,7 @@
 				BF54344C2F6F46990072F16C /* XCRemoteSwiftPackageReference "WhisperKit" */,
 				BF4E78852F9E633C007720C5 /* XCRemoteSwiftPackageReference "swift-sdk" */,
 			);
-			preferredProjectObjectVersion = 90;
+			preferredProjectObjectVersion = 100;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -443,7 +441,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.9.1;
+				MARKETING_VERSION = 1.9.2;
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = app.valdis;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -517,7 +515,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.9.1;
+				MARKETING_VERSION = 1.9.2;
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = app.valdis;
 				PRODUCT_NAME = "$(TARGET_NAME)";
