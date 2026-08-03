@@ -156,6 +156,8 @@ enum AppErrorCode: Equatable, Sendable {
         case executableLookupLaunchFailed = "executable_lookup_launch_failed"
         case executableLookupTimedOut = "executable_lookup_timed_out"
         case executableLookupFailed = "executable_lookup_failed"
+        case executableNotFound = "executable_not_found"
+        case processLaunchFailed = "process_launch_failed"
         case openFailed = "open_failed"
         case readFailed = "read_failed"
         case writeFailed = "write_failed"
@@ -534,6 +536,10 @@ extension AppErrorCode {
             return "Looking up the MCP executable timed out."
         case .mcp(.executableLookupFailed):
             return "The MCP executable lookup failed."
+        case .mcp(.executableNotFound):
+            return "The MCP executable couldn't be found."
+        case .mcp(.processLaunchFailed):
+            return "The MCP server couldn't be started."
         case .mcp(.openFailed):
             return "Couldn't open mcp.json."
         case .mcp(.readFailed):
@@ -684,6 +690,10 @@ extension AppErrorCode {
                 return "Check your shell startup files and try again."
             case .mcp(.executableLookupTimedOut):
                 return "Remove blocking work from your shell startup files and try again."
+            case .mcp(.executableNotFound):
+                return "Install the command or provide an absolute executable path in mcp.json."
+            case .mcp(.processLaunchFailed):
+                return "Check the local server command, arguments, and environment, then try again."
             case .mcp(.openFailed):
                 return "Open the file manually from Application Support and try again."
             case .mcp(.readFailed), .mcp(.writeFailed):
