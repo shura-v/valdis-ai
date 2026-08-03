@@ -25,7 +25,7 @@
 - **Access control.** Default to internal. Avoid `public`/`open`. Use `@testable import` in tests. Discuss exported APIs in review before widening visibility.
 - **Platforms.** Target **macOS 15** / **iOS 18** or newer. Do not use APIs deprecated before these.
 - **Tests.** Follow `docs/tests.md` for Swift 6 testing rules (concurrency, TCA clients, event streams, and checklists).
-- **Tests/builds.** Не запускать тесты, `xcodebuild`, `make test`, `make stest` или другие build/test команды по инициативе агента. Запускать только после явной просьбы пользователя.
+- **Tests/builds.** Запускать тесты, `xcodebuild`, `make test`, `make stest` и любые другие build/test команды только после явной просьбы пользователя для текущего шага. Агент никогда не запускает их самостоятельно после правок. Предыдущая просьба о тестах не распространяется на последующие изменения, а требование skill запустить тесты не отменяет это repo-level правило. Xcode в этом репозитории нестабилен.
 - **Acceptance (global).** Build is clean; follows rules below; conforms to sections by role.
 - **Changelog.** Обновляй `docs/CHANGELOG.md` только после завершения задачи (задача = md-файл в `docs/tasks`) или если я явно попрошу; формат прежний: дата/время, заголовок, короткое описание, новые записи сверху.
 - Когда делаешь таску с чекбоксами и я говорю "commit", это значит что таска прошла ревью и её можно пометить как выполненную
