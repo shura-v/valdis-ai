@@ -1,3 +1,7 @@
+## 2026-08-03 21:20 – Keep TTS playback lifecycle ordered
+- Prevented late playback-start events from reopening TTS after stopping has begun.
+- Made TTS owner-transition coverage deterministic with bounded event-stream acknowledgments.
+
 ## 2026-08-03 20:44 – Add remote MCP literal headers
 - Added SDK `HTTPClientTransport` construction for remote MCP servers with literal `mcp.json` headers.
 - Preserved SDK-owned HTTP and MCP headers while supporting static `Authorization`, `X-API-Key`, and other custom values.

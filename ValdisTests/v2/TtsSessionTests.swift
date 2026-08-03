@@ -91,8 +91,10 @@ final class TtsSessionTests: XCTestCase {
             policy: SessionPolicy(eventBufferLimit: 4)
         )
         let events = await session.events()
-        var iterator = events.makeAsyncIterator()
-        _ = await iterator.next()
+        let iterator = AsyncStreamIteratorBox(events)
+
+        let initialEvent = await nextValue(from: iterator)
+        XCTAssertEqual(initialEvent, .playbackStateChanged(.idle))
 
         let initialState = await session.playbackState()
         XCTAssertEqual(initialState, .idle)
@@ -105,20 +107,92 @@ final class TtsSessionTests: XCTestCase {
                 modelID: "voice"
             )
         )
+        let preparingEvent = await nextValue(from: iterator)
+        XCTAssertEqual(preparingEvent, .playbackStateChanged(.preparing))
         let preparingState = await session.playbackState()
         XCTAssertEqual(preparingState, .preparing)
 
-        capability.send(.playback(.init(synthesisID: synthesisID, event: .started)))
-        await Task.yield()
+        let startedEvent = TtsSessionEvent.playback(
+            .init(synthesisID: synthesisID, event: .started)
+        )
+        capability.send(startedEvent)
+        let speakingEvent = await nextValue(from: iterator)
+        XCTAssertEqual(speakingEvent, .playbackStateChanged(.speaking))
+        let startedAcknowledgment = await nextValue(from: iterator)
+        XCTAssertEqual(startedAcknowledgment, startedEvent)
         let speakingState = await session.playbackState()
         XCTAssertEqual(speakingState, .speaking)
 
         try await session.cancelSynthesis(TtsSynthesisCancellation(synthesisID: synthesisID))
+        let stoppingEvent = await nextValue(from: iterator)
+        XCTAssertEqual(stoppingEvent, .playbackStateChanged(.stopping))
         let stoppingState = await session.playbackState()
         XCTAssertEqual(stoppingState, .stopping)
 
-        capability.send(.playback(.init(synthesisID: synthesisID, event: .cancelled)))
-        await Task.yield()
+        let cancelledEvent = TtsSessionEvent.playback(
+            .init(synthesisID: synthesisID, event: .cancelled)
+        )
+        capability.send(cancelledEvent)
+        let idleEvent = await nextValue(from: iterator)
+        XCTAssertEqual(idleEvent, .playbackStateChanged(.idle))
+        let cancelledAcknowledgment = await nextValue(from: iterator)
+        XCTAssertEqual(cancelledAcknowledgment, cancelledEvent)
+        let finalState = await session.playbackState()
+        XCTAssertEqual(finalState, .idle)
+    }
+
+    func testLateStartedEventDoesNotReopenStoppingPlayback() async throws {
+        let capability = TestTtsCapability()
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: ""
+        )
+        let session = TtsSession(
+            snapshot: snapshot,
+            capability: capability,
+            policy: SessionPolicy(eventBufferLimit: 4)
+        )
+        let events = await session.events()
+        let iterator = AsyncStreamIteratorBox(events)
+
+        let initialEvent = await nextValue(from: iterator)
+        XCTAssertEqual(initialEvent, .playbackStateChanged(.idle))
+
+        let synthesisID = UUID()
+        try await session.startSynthesis(
+            TtsSynthesisRequest(
+                synthesisID: synthesisID,
+                text: "Hello",
+                modelID: "voice"
+            )
+        )
+        let preparingEvent = await nextValue(from: iterator)
+        XCTAssertEqual(preparingEvent, .playbackStateChanged(.preparing))
+
+        try await session.cancelSynthesis(TtsSynthesisCancellation(synthesisID: synthesisID))
+        let stoppingEvent = await nextValue(from: iterator)
+        XCTAssertEqual(stoppingEvent, .playbackStateChanged(.stopping))
+
+        let lateStartedEvent = TtsSessionEvent.playback(
+            .init(synthesisID: synthesisID, event: .started)
+        )
+        capability.send(lateStartedEvent)
+        let lateStartedAcknowledgment = await nextValue(from: iterator)
+        XCTAssertEqual(lateStartedAcknowledgment, lateStartedEvent)
+        let stateAfterLateStarted = await session.playbackState()
+        XCTAssertEqual(stateAfterLateStarted, .stopping)
+
+        let cancelledEvent = TtsSessionEvent.playback(
+            .init(synthesisID: synthesisID, event: .cancelled)
+        )
+        capability.send(cancelledEvent)
+        let idleEvent = await nextValue(from: iterator)
+        XCTAssertEqual(idleEvent, .playbackStateChanged(.idle))
+        let cancelledAcknowledgment = await nextValue(from: iterator)
+        XCTAssertEqual(cancelledAcknowledgment, cancelledEvent)
         let finalState = await session.playbackState()
         XCTAssertEqual(finalState, .idle)
     }
@@ -138,8 +212,9 @@ final class TtsSessionTests: XCTestCase {
             policy: SessionPolicy(eventBufferLimit: 4)
         )
         let events = await session.events()
-        var iterator = events.makeAsyncIterator()
-        _ = await iterator.next()
+        let iterator = AsyncStreamIteratorBox(events)
+        let initialEvent = await nextValue(from: iterator)
+        XCTAssertEqual(initialEvent, .playbackStateChanged(.idle))
 
         let firstID = UUID()
         try await session.startSynthesis(
@@ -149,8 +224,16 @@ final class TtsSessionTests: XCTestCase {
                 modelID: "voice"
             )
         )
-        capability.send(.playback(.init(synthesisID: firstID, event: .started)))
-        await Task.yield()
+        let preparingEvent = await nextValue(from: iterator)
+        XCTAssertEqual(preparingEvent, .playbackStateChanged(.preparing))
+        let startedEvent = TtsSessionEvent.playback(
+            .init(synthesisID: firstID, event: .started)
+        )
+        capability.send(startedEvent)
+        let speakingEvent = await nextValue(from: iterator)
+        XCTAssertEqual(speakingEvent, .playbackStateChanged(.speaking))
+        let startedAcknowledgment = await nextValue(from: iterator)
+        XCTAssertEqual(startedAcknowledgment, startedEvent)
         let firstSpeakingState = await session.playbackState()
         XCTAssertEqual(firstSpeakingState, .speaking)
 
@@ -341,11 +424,11 @@ final class TtsSessionTests: XCTestCase {
         )
 
         let firstPlayback = try await session.startPlayback(text: "First", languageCode: nil)
-        var firstIterator = firstPlayback.makeAsyncIterator()
+        let firstIterator = AsyncStreamIteratorBox(firstPlayback)
         let firstSynthesisID = try await waitForSynthesisRequestCount(1, in: capability)
 
         capability.send(.playback(.init(synthesisID: firstSynthesisID, event: .started)))
-        guard case let .started(startedFirstID)? = await firstIterator.next() else {
+        guard case let .started(startedFirstID)? = await nextValue(from: firstIterator) else {
             XCTFail("Expected first playback start")
             return
         }
@@ -356,19 +439,20 @@ final class TtsSessionTests: XCTestCase {
         XCTAssertEqual(stoppingState, .stopping)
 
         let secondPlayback = try await session.startPlayback(text: "Second", languageCode: nil)
-        var secondIterator = secondPlayback.makeAsyncIterator()
+        let secondIterator = AsyncStreamIteratorBox(secondPlayback)
         let secondSynthesisID = try await waitForSynthesisRequestCount(2, in: capability)
 
         let preparingStateAfterRestart = await session.playbackState()
         XCTAssertEqual(preparingStateAfterRestart, .preparing)
 
         capability.send(.playback(.init(synthesisID: firstSynthesisID, event: .cancelled)))
-        await Task.yield()
+        let firstTerminalEvent = await nextValue(from: firstIterator)
+        XCTAssertNil(firstTerminalEvent)
         let preparingStateAfterStaleCancel = await session.playbackState()
         XCTAssertEqual(preparingStateAfterStaleCancel, .preparing)
 
         capability.send(.playback(.init(synthesisID: secondSynthesisID, event: .started)))
-        guard case let .started(startedSecondID)? = await secondIterator.next() else {
+        guard case let .started(startedSecondID)? = await nextValue(from: secondIterator) else {
             XCTFail("Expected second playback start")
             return
         }
@@ -457,6 +541,55 @@ final class TtsSessionTests: XCTestCase {
         XCTAssertEqual(appError.code, .tts(.playbackEndedEarly))
         let terminalEvent = await iterator.next()
         XCTAssertNil(terminalEvent)
+    }
+}
+
+private actor AsyncStreamIteratorBox<Element: Sendable> {
+    private var iterator: AsyncStream<Element>.Iterator
+
+    init(_ stream: AsyncStream<Element>) {
+        iterator = stream.makeAsyncIterator()
+    }
+
+    func next() async -> Element? {
+        var currentIterator = iterator
+        let value = await currentIterator.next()
+        iterator = currentIterator
+        return value
+    }
+}
+
+private enum AsyncStreamWaitResult<Element: Sendable>: Sendable {
+    case value(Element?)
+    case timedOut
+}
+
+private func nextValue<Element: Sendable>(
+    from iterator: AsyncStreamIteratorBox<Element>,
+    timeout: Duration = .seconds(1),
+    file: StaticString = #filePath,
+    line: UInt = #line
+) async -> Element? {
+    let result = await withTaskGroup(of: AsyncStreamWaitResult<Element>.self) { group in
+        group.addTask {
+            .value(await iterator.next())
+        }
+        group.addTask {
+            try? await Task.sleep(for: timeout)
+            return .timedOut
+        }
+
+        let result = await group.next() ?? .timedOut
+        group.cancelAll()
+        return result
+    }
+
+    switch result {
+    case let .value(value):
+        return value
+    case .timedOut:
+        XCTFail("Timed out waiting for the next stream value", file: file, line: line)
+        return nil
     }
 }
 
