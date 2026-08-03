@@ -2,6 +2,14 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
+private enum ToolsSetupTab: Hashable {
+    case localTools
+    case webSearch
+    #if os(macOS)
+    case mcp
+    #endif
+}
+
 struct ToolsSetupView: View {
     private struct LocalTool: Identifiable {
         let id: String
@@ -14,6 +22,7 @@ struct ToolsSetupView: View {
     private let appSettingsStore: StoreOf<AppSettingsFeature>
     private let store: StoreOf<ToolsSettingsFeature>
     @Dependency(\.systemSettingsClient) private var systemSettingsClient
+    @State private var selectedTab: ToolsSetupTab = .localTools
 
     init(
         appSettingsStore: StoreOf<AppSettingsFeature>,
@@ -25,23 +34,35 @@ struct ToolsSetupView: View {
 
     var body: some View {
         SetupContainerView(title: "Tools") {
-            Form {
-                useToolsSection
-                if store.useTools {
-                    localToolsSection
-                    webSearchSection
-                    #if os(macOS)
-//                    mcpServersSection
+            VStack(spacing: 0) {
+                tabPicker
+                    .padding(.horizontal, 16)
+                    #if os(iOS)
+                        .padding(.bottom, 16)
+                    #else
+                        .padding(.top, 16)
                     #endif
-//                    serverToolsSection
-                }
-                #if os(iOS)
-                    Section(footer: footer) {
-                        EmptyView()
+
+                Form {
+                    switch selectedTab {
+                    case .localTools:
+                        localToolsSection
+                    case .webSearch:
+                        webSearchSection
+                    #if os(macOS)
+                    case .mcp:
+                        mcpServersSection
+                    #endif
                     }
-                #endif
+
+                    #if os(iOS)
+                        Section(footer: footer) {
+                            EmptyView()
+                        }
+                    #endif
+                }
+                .styledForm()
             }
-            .styledForm()
             #if os(macOS)
                 footer
             #endif
@@ -52,6 +73,20 @@ struct ToolsSetupView: View {
         .task {
             await store.send(.task).finish()
         }
+    }
+
+    private var tabPicker: some View {
+        Picker("", selection: $selectedTab) {
+            Text("Local tools")
+                .tag(ToolsSetupTab.localTools)
+            Text("Web Search")
+                .tag(ToolsSetupTab.webSearch)
+            #if os(macOS)
+                Text("MCP")
+                    .tag(ToolsSetupTab.mcp)
+            #endif
+        }
+        .pickerStyle(.segmented)
     }
 
     private var footer: some View {
@@ -70,17 +105,6 @@ struct ToolsSetupView: View {
         SetupFooterText(
             "Tools are optional. Without them, \(AppEnvironment.shared.appName) can still think very hard; with them, it can also check the clock and peek outside."
         )
-    }
-
-    private var useToolsSection: some View {
-        Section {
-            Toggle("Use tools", isOn: useToolsBinding)
-
-            Text("Gives \(AppEnvironment.shared.appName) a few extra hands 🪄")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 
     private var localToolsSection: some View {
@@ -391,7 +415,6 @@ struct ToolsSetupView: View {
 
     private var appSettingsSnapshot: ToolsSettingsFeature.AppSettingsSnapshot {
         ToolsSettingsFeature.AppSettingsSnapshot(
-            useTools: appSettingsStore.useTools,
             enabledLocalTools: appSettingsStore.enabledLocalTools,
             useServerTools: appSettingsStore.useServerTools,
             webSearchEnabled: appSettingsStore.webSearchEnabled
@@ -420,13 +443,6 @@ struct ToolsSetupView: View {
         Binding(
             get: { store.useServerTools },
             set: { store.send(.setUseServerTools($0)) }
-        )
-    }
-
-    private var useToolsBinding: Binding<Bool> {
-        Binding(
-            get: { store.useTools },
-            set: { store.send(.setUseTools($0)) }
         )
     }
 

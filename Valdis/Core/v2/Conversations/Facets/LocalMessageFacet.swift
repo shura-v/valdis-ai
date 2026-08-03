@@ -579,21 +579,18 @@ private extension LocalMessageFacet {
     }
 
     func runtimeToolCatalog(for request: LocalMessageRequest) async -> [ToolDefinitionDTO] {
-        let hostUseTools = defaults.get(Bool.self, forKey: .useTools) ?? true
         let enabledLocalTools = defaults.get([String].self, forKey: .enabledLocalTools) ?? []
         let webSearchEnabled = defaults.get(Bool.self, forKey: .webSearchEnabled) ?? false
         let localTools = await toolCatalog.snapshot(enabledLocalTools, webSearchEnabled)
 
         switch request.source {
         case .ui:
-            guard hostUseTools else { return [] }
             return localTools.filter(\.enabled)
         case .realtime:
             let realtimeServerLocalTools = localTools.filter { !$0.is_device_only }
             return ClientHub.mergeToolCatalog(
-                clientToolsEnabled: request.toolsEnabled,
                 clientTools: request.tools,
-                includeServerLocalTools: hostUseTools && request.useServerTools,
+                includeServerLocalTools: request.useServerTools,
                 serverLocalTools: realtimeServerLocalTools,
                 mcpTools: []
             )

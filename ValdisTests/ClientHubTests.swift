@@ -4,7 +4,6 @@ import XCTest
 final class ClientHubTests: XCTestCase {
     func testMergeToolCatalogPrefersEnabledClientToolByName() {
         let catalog = ClientHub.mergeToolCatalog(
-            clientToolsEnabled: true,
             clientTools: [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true)],
             includeServerLocalTools: true,
             serverLocalTools: [makeTool(id: "server.nearby_places", name: NearbyPlacesTool.name, enabled: true)]
@@ -15,7 +14,6 @@ final class ClientHubTests: XCTestCase {
 
     func testMergeToolCatalogSuppressesServerToolWhenClientDisablesSameName() {
         let catalog = ClientHub.mergeToolCatalog(
-            clientToolsEnabled: true,
             clientTools: [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: false)],
             includeServerLocalTools: true,
             serverLocalTools: [
@@ -29,7 +27,6 @@ final class ClientHubTests: XCTestCase {
 
     func testMergeToolCatalogIgnoresServerLocalToolsWhenUseServerToolsDisabled() {
         let catalog = ClientHub.mergeToolCatalog(
-            clientToolsEnabled: true,
             clientTools: [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true)],
             includeServerLocalTools: false,
             serverLocalTools: [makeTool(id: "server.weather", name: "weather", enabled: true)]
@@ -40,7 +37,6 @@ final class ClientHubTests: XCTestCase {
 
     func testMergeToolCatalogAppendsMcpToolsAfterClientAndServerTools() {
         let catalog = ClientHub.mergeToolCatalog(
-            clientToolsEnabled: true,
             clientTools: [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true)],
             includeServerLocalTools: true,
             serverLocalTools: [
@@ -62,15 +58,16 @@ final class ClientHubTests: XCTestCase {
         )
     }
 
-    func testMergeToolCatalogReturnsEmptyWhenToolsDisabled() {
+    func testMergeToolCatalogIncludesEnabledServerToolWithoutClientTools() {
+        let serverTool = makeTool(id: "server.weather", name: "weather", enabled: true)
+
         let catalog = ClientHub.mergeToolCatalog(
-            clientToolsEnabled: false,
-            clientTools: [makeTool(id: "client.nearby_places", name: NearbyPlacesTool.name, enabled: true)],
+            clientTools: [],
             includeServerLocalTools: true,
-            serverLocalTools: [makeTool(id: "server.weather", name: "weather", enabled: true)]
+            serverLocalTools: [serverTool]
         )
 
-        XCTAssertTrue(catalog.isEmpty)
+        XCTAssertEqual(catalog, [serverTool])
     }
 }
 

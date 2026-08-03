@@ -237,25 +237,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         }
     }
 
-    func testHealthCheckHidesToolsItemWhenToolsDisabled() async {
-        let store = makeStore()
-
-        await store.send(.enabledLocalToolsChanged(["nearby_places"])) {
-            $0.enabledLocalToolIDs = ["nearby_places"]
-            $0.toolsItem = .init(
-                id: .tools,
-                title: "Tools",
-                symbolSystemName: "hammer.fill",
-                status: .error("Location access denied. Allow it in Settings."),
-                detail: "Location access denied. Allow it in Settings."
-            )
-        }
-        await store.send(.useToolsChanged(false)) {
-            $0.useTools = false
-            $0.toolsItem = nil
-        }
-    }
-
     func testHealthCheckShowsToolsReadyWhenNoLocationPermissionIsNeeded() async {
         let store = makeStore()
 

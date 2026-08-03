@@ -1,6 +1,6 @@
 import Foundation
 
-struct DefaultExecutableLocator: ExecutableLocating {
+struct DefaultExecutableLocator: Sendable {
     struct ResolvedExecutable: Sendable, Equatable {
         let executableURL: URL
         let effectivePathEntries: [String]
@@ -20,49 +20,44 @@ struct DefaultExecutableLocator: ExecutableLocating {
         "/sbin"
     ]
 
-    func canResolve(command _: String) -> Bool {
-        true
-    }
-
     func locate(
         command: String,
-        fileManager: FileManager = .default,
-        processPath: String? = ProcessInfo.processInfo.environment["PATH"]
-    ) -> ResolvedExecutable? {
+        shellURL: URL? = nil,
+        baseEnvironment: [String: String] = ProcessInfo.processInfo.environment,
+        timeout: TimeInterval = 5,
+        fileManager: FileManager = .default
+    ) async throws -> ResolvedExecutable? {
         if let absoluteExecutableURL = Self.absoluteExecutableURL(
             command: command,
             fileManager: fileManager
         ) {
-            let effectivePathEntries = Self.effectivePathEntries(
-                preferredEntries: [absoluteExecutableURL.deletingLastPathComponent().path],
-                processPath: processPath
-            )
-            return ResolvedExecutable(
-                executableURL: absoluteExecutableURL,
-                effectivePathEntries: effectivePathEntries
-            )
+            return Self.resolution(for: absoluteExecutableURL)
         }
 
-        let searchEntries = Self.effectivePathEntries(
-            preferredEntries: [],
-            processPath: processPath
-        )
-
-        guard let executableURL = Self.executableURL(
-            named: command,
-            searchEntries: searchEntries,
-            fileManager: fileManager
+        #if os(macOS)
+        guard let executableURL = try await ShellExecutableLocator().locate(
+            command: command,
+            shellURL: shellURL,
+            baseEnvironment: baseEnvironment,
+            timeout: timeout
         ) else {
             return nil
         }
+        return Self.resolution(for: executableURL)
+        #else
+        _ = shellURL
+        _ = baseEnvironment
+        _ = timeout
+        return nil
+        #endif
+    }
 
-        let effectivePathEntries = Self.effectivePathEntries(
-            preferredEntries: [executableURL.deletingLastPathComponent().path],
-            processPath: processPath
-        )
-        return ResolvedExecutable(
+    private static func resolution(for executableURL: URL) -> ResolvedExecutable {
+        ResolvedExecutable(
             executableURL: executableURL,
-            effectivePathEntries: effectivePathEntries
+            effectivePathEntries: effectivePathEntries(
+                executableDirectory: executableURL.deletingLastPathComponent().path
+            )
         )
     }
 
@@ -82,32 +77,10 @@ struct DefaultExecutableLocator: ExecutableLocating {
         return executableURL
     }
 
-    static func executableURL(
-        named command: String,
-        searchEntries: [String],
-        fileManager: FileManager
-    ) -> URL? {
-        for entry in searchEntries where entry.isEmpty == false {
-            let candidateURL = URL(fileURLWithPath: entry, isDirectory: true)
-                .appendingPathComponent(command, isDirectory: false)
-            if fileManager.isExecutableFile(atPath: candidateURL.path) {
-                return candidateURL
-            }
-        }
-
-        return nil
-    }
-
     static func effectivePathEntries(
-        preferredEntries: [String],
-        processPath: String?
+        executableDirectory: String
     ) -> [String] {
-        let processPathEntries = (processPath ?? "")
-            .split(separator: ":")
-            .map(String.init)
-            .filter { $0.isEmpty == false }
-
-        return (preferredEntries + processPathEntries + standardPathEntries)
+        ([executableDirectory] + standardPathEntries)
             .filter { $0.isEmpty == false }
             .reduce(into: [String]()) { result, entry in
                 if result.contains(entry) == false {

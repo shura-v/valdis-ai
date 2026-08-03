@@ -71,7 +71,6 @@ extension RealtimeRoutes {
             languageCode: event.language_code,
             voiceGenderHint: event.voice_gender_hint,
             globalSystemPrompt: resolvedGlobalSystemPrompt(event.global_system_prompt),
-            toolsEnabled: clientToolsSnapshot.toolsEnabled,
             tools: clientToolsSnapshot.tools,
             useServerTools: clientToolsSnapshot.useServerTools,
             realtimeClientID: clientId,
@@ -249,7 +248,6 @@ extension RealtimeRoutes {
             languageCode: envelope.language_code,
             voiceGenderHint: envelope.voice_gender_hint,
             globalSystemPrompt: resolvedGlobalSystemPrompt(envelope.global_system_prompt),
-            toolsEnabled: clientToolsSnapshot.toolsEnabled,
             tools: clientToolsSnapshot.tools,
             useServerTools: clientToolsSnapshot.useServerTools,
             realtimeClientID: clientId,
@@ -312,8 +310,8 @@ extension RealtimeRoutes {
         return UserDefaultsService().get(String.self, forKey: .globalSystemPrompt) ?? ""
     }
 
-    private func clientToolsSnapshot(for clientId: UUID) async -> (toolsEnabled: Bool, tools: [ToolDefinitionDTO], useServerTools: Bool) {
-        await clientHub.clientToolsSnapshot(for: clientId) ?? (toolsEnabled: false, tools: [], useServerTools: false)
+    private func clientToolsSnapshot(for clientId: UUID) async -> (tools: [ToolDefinitionDTO], useServerTools: Bool) {
+        await clientHub.clientToolsSnapshot(for: clientId) ?? (tools: [], useServerTools: false)
     }
 
     private func realtimeRouteAppError(from error: Error) -> AppError {

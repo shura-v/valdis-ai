@@ -5,6 +5,24 @@ import XCTest
 
 @MainActor
 final class ToolsSettingsFeatureTests: XCTestCase {
+    func testAppSettingsSnapshotLoadsIndividualToolSettings() async {
+        let store = TestStore(initialState: ToolsSettingsFeature.State()) {
+            ToolsSettingsFeature()
+        }
+        let snapshot = ToolsSettingsFeature.AppSettingsSnapshot(
+            enabledLocalTools: [ClientToolRegistry.currentDateTime.id],
+            useServerTools: true,
+            webSearchEnabled: true
+        )
+
+        await store.send(.appSettingsChanged(snapshot)) {
+            $0.enabledLocalToolIDs = [ClientToolRegistry.currentDateTime.id]
+            $0.useServerTools = true
+            $0.webSearchEnabled = true
+            $0.hasLoadedSettings = true
+        }
+    }
+
     func testEnablingLocationRequestsAuthorization() async {
         let didRequestAuthorization = LockIsolated(false)
         let store = TestStore(initialState: ToolsSettingsFeature.State()) {

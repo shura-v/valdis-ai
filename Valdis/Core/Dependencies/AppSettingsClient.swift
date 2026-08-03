@@ -11,7 +11,6 @@ struct AppSettingsClient: Sendable {
     var setActiveConversationId: @Sendable (UUID?) async -> Void
     var setLanguageCode: @Sendable (String) async -> Void
     var setGlobalSystemPrompt: @Sendable (String) async -> Void
-    var setUseTools: @Sendable (Bool) async -> Void
     var setEnabledLocalTools: @Sendable ([String]) async -> Void
     var setUseServerTools: @Sendable (Bool) async -> Void
     var setWebSearchEnabled: @Sendable (Bool) async -> Void
@@ -27,7 +26,6 @@ extension AppSettingsClient {
         setActiveConversationId: { _ in XCTFail("AppSettingsClient.setActiveConversationId is unimplemented") },
         setLanguageCode: { _ in XCTFail("AppSettingsClient.setLanguageCode is unimplemented") },
         setGlobalSystemPrompt: { _ in XCTFail("AppSettingsClient.setGlobalSystemPrompt is unimplemented") },
-        setUseTools: { _ in XCTFail("AppSettingsClient.setUseTools is unimplemented") },
         setEnabledLocalTools: { _ in XCTFail("AppSettingsClient.setEnabledLocalTools is unimplemented") },
         setUseServerTools: { _ in XCTFail("AppSettingsClient.setUseServerTools is unimplemented") },
         setWebSearchEnabled: { _ in XCTFail("AppSettingsClient.setWebSearchEnabled is unimplemented") }
@@ -59,9 +57,6 @@ extension AppSettingsClient {
             setGlobalSystemPrompt: { prompt in
                 await store.send(.setGlobalSystemPrompt(prompt))
             },
-            setUseTools: { value in
-                await store.send(.setUseTools(value))
-            },
             setEnabledLocalTools: { ids in
                 await store.send(.setEnabledLocalTools(ids))
             },
@@ -83,7 +78,6 @@ extension AppSettingsClient {
         setActiveConversationId: { _ in },
         setLanguageCode: { _ in },
         setGlobalSystemPrompt: { _ in },
-        setUseTools: { _ in },
         setEnabledLocalTools: { _ in },
         setUseServerTools: { _ in },
         setWebSearchEnabled: { _ in }

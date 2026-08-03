@@ -24,7 +24,6 @@ extension DefaultsKey where Value == Bool {
     static let isAvatarSurfaceActive = DefaultsKey<Bool>("isAvatarSurfaceActive")
     static let isDebugLoggingEnabled = DefaultsKey<Bool>("isDebugLoggingEnabled")
     static let useMacInferenceSettingsForServerBacked = DefaultsKey<Bool>("useMacInferenceSettingsForServerBacked")
-    static let useTools = DefaultsKey<Bool>("useTools")
     static let useServerTools = DefaultsKey<Bool>("useServerTools")
     static let webSearchEnabled = DefaultsKey<Bool>("webSearchEnabled")
 }

@@ -39,26 +39,6 @@ final class SetupTabsViewTests: XCTestCase {
         }
     }
 
-    func testUseToolsDisabledClearsToolsIssue() async {
-        let store = TestStore(
-            initialState: SetupTabsFeature.State(
-                useTools: true,
-                enabledLocalToolIDs: [ClientToolRegistry.nearbyPlaces.id],
-                locationAuthorizationStatus: .denied
-            )
-        ) {
-            SetupTabsFeature()
-        }
-
-        XCTAssertTrue(store.state.toolsHasIssue)
-
-        await store.send(.useToolsChanged(false)) {
-            $0.useTools = false
-        }
-
-        XCTAssertFalse(store.state.toolsHasIssue)
-    }
-
     func testLocationDeniedMarksToolsIssue() async {
         let store = TestStore(initialState: SetupTabsFeature.State()) {
             SetupTabsFeature()
