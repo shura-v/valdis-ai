@@ -87,7 +87,7 @@ Local entry поддерживает:
 - Синтаксис `${shell.SOME_VAR}` не поддерживается.
 - Keychain для local credentials в Phase 1 не используется.
 - Local process запускается только на macOS.
-- Launcher выполняет resolved executable напрямую через `Process`, без постоянного shell wrapper.
+- `MCPStdioProcess` выполняет resolved executable напрямую через `Process`, без постоянного shell wrapper.
 - `stdin` и `stdout` передаются в `StdioTransport` из Swift SDK.
 
 ### Shell executable lookup
@@ -192,9 +192,9 @@ Token policy Phase 1:
 - `MCPConfigFileClient` владеет managed file flow.
 - `MCPConfigParser` превращает JSON в typed config.
 - `MCPConfigValidator` валидирует shape и transport-specific fields.
-- `MCPTransportFactory` выбирает local stdio или remote HTTP path.
 - `MCPExecutableLocator` резолвит local command через shell executable lookup.
-- `MCPProcessLauncher` запускает local process.
+- `MCPStdioProcess` запускает local process и передаёт его pipes в SDK `StdioTransport`.
+- Remote session напрямую создаёт SDK `HTTPClientTransport`.
 - `MCPAuthorizationCoordinator` связывает Swift SDK с browser callback и authorization state.
 - `MCPServerSession` владеет Swift SDK `Client`, transport и tools snapshot.
 - `MCPServersClient` является facade для setup и последующей runtime integration.
@@ -245,8 +245,8 @@ Runtime failure одной server entry не блокирует inspection ос�
 - [x] Обновить parser и validator для `command XOR url`, optional `env` и optional `headers`.
 - [x] Заменить full shell environment harvesting на executable-only shell lookup.
 - [x] Обновить tests для lookup `node`, `npx` и произвольной команды.
-- [ ] Реализовать local `MCPProcessLauncher` и stdio bridge к Swift SDK.
-- [ ] Реализовать remote `HTTPClientTransport` с literal headers.
+- [x] Реализовать local `MCPStdioProcess` и stdio bridge к Swift SDK.
+- [ ] Подключить SDK `HTTPClientTransport` с literal headers.
 - [ ] Реализовать OAuth authorization coordinator:
   - in-memory token storage;
   - explicit `Sign in`;

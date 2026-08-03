@@ -1,3 +1,7 @@
+## 2026-08-03 20:16 – Add local MCP stdio process bridge
+- Added bounded local MCP process launch and teardown with a minimal environment and literal `mcp.json` overrides.
+- Connected subprocess pipes to the Swift SDK `StdioTransport` and covered stdio round-trip plus forced termination.
+
 ## 2026-07-31 20:06 – Add selected Whisper model health
 - Added provider-owned selected-model health checks that preserve ready local Whisper models without requiring a remote catalog.
 - Separated Whisper catalog refresh from transcription readiness, restored STT immediately after provisioning, and surface unavailable models without allowing downloads.
