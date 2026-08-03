@@ -497,6 +497,7 @@ private extension TtsSession {
             guard playbackPhase.synthesisID == playbackEvent.synthesisID else { return }
             switch playbackEvent.event {
             case .started:
+                guard playbackPhase == .preparing(playbackEvent.synthesisID) else { return }
                 updatePlaybackPhase(.speaking(playbackEvent.synthesisID))
             case .finished, .cancelled:
                 updatePlaybackPhase(.idle)
