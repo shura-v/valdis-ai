@@ -246,7 +246,7 @@ Runtime failure одной server entry не блокирует inspection ос�
 - [x] Заменить full shell environment harvesting на executable-only shell lookup.
 - [x] Обновить tests для lookup `node`, `npx` и произвольной команды.
 - [x] Реализовать local `MCPStdioProcess` и stdio bridge к Swift SDK.
-- [ ] Подключить SDK `HTTPClientTransport` с literal headers.
+- [x] Подключить SDK `HTTPClientTransport` с literal headers.
 - [ ] Реализовать OAuth authorization coordinator:
   - in-memory token storage;
   - explicit `Sign in`;
