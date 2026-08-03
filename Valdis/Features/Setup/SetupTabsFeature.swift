@@ -7,12 +7,10 @@ struct SetupTabsFeature {
     struct State: Equatable {
         var selectedStep: SetupStep = .general
         var channelStatuses: [Capability: SetupAggregator.ChannelStatus] = [:]
-        var useTools = true
         var enabledLocalToolIDs: Set<String> = []
         var locationAuthorizationStatus: LocationAuthorizationStatus = .denied
 
         var toolsHasIssue: Bool {
-            guard useTools else { return false }
             guard enabledLocalToolIDs.contains(ClientToolRegistry.nearbyPlaces.id) else { return false }
             return locationAuthorizationStatus != .authorized
         }
@@ -22,7 +20,6 @@ struct SetupTabsFeature {
         case task
         case setSelected(SetupStep)
         case snapshotUpdated(SetupAggregator.Snapshot)
-        case useToolsChanged(Bool)
         case enabledLocalToolsChanged([String])
         case locationAuthorizationChanged(LocationAuthorizationStatus)
     }
@@ -33,7 +30,6 @@ struct SetupTabsFeature {
 
     enum CancelID: Hashable {
         case snapshotObservation
-        case useToolsObservation
         case enabledLocalToolsObservation
         case locationAuthorizationObservation
     }
@@ -56,10 +52,6 @@ struct SetupTabsFeature {
                 if steps.contains(state.selectedStep) == false, let first = steps.first {
                     state.selectedStep = first
                 }
-                return .none
-
-            case let .useToolsChanged(value):
-                state.useTools = value
                 return .none
 
             case let .enabledLocalToolsChanged(ids):
@@ -87,13 +79,6 @@ extension SetupTabsFeature {
                 }
             }
             .cancellable(id: CancelID.snapshotObservation, cancelInFlight: true),
-            .run { [defaults] send in
-                for await value in defaults.observeBool(.useTools) {
-                    guard Task.isCancelled == false else { break }
-                    await send(.useToolsChanged(value ?? true))
-                }
-            }
-            .cancellable(id: CancelID.useToolsObservation, cancelInFlight: true),
             .run { [defaults] send in
                 for await value in defaults.observeStringArray(.enabledLocalTools) {
                     guard Task.isCancelled == false else { break }

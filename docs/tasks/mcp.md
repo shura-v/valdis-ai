@@ -1,204 +1,289 @@
-# MCP integration notes
+# MCP integration
 
 Статус: активная задача.
 
-## Зафиксированный текущий инкремент
+## Цель первого пользовательского инкремента
 
-- `mcp.json` больше не рассматривается как raw string в `UserDefaults`. Source of truth должен быть отдельным managed file в app support location через существующий app-support слой/класс, а не через хардкод пути в MCP/UI коде.
-- Интерфейс `Tools` для MCP меняется: вместо встроенного multiline text field нужен компактный file-oriented UX с кнопками `Edit mcp.json` и `Reload`.
-- `Edit mcp.json` открывает редактирование file-backed конфига; UI не должен владеть собственной runtime semantics MCP и не должен становиться местом хранения source of truth.
-- `Reload` нужен как явное действие перечитывания/переоценки текущего `mcp.json` с диска, чтобы пользователь мог править файл вне приложения и затем вручную синхронизировать состояние.
-- `MCPCommandResolver` становится обязательной границей между parsed config и запуском процесса: он получает typed server config, резолвит executable через locator layer, собирает итоговый `PATH`/env и отдаёт готовый launch plan в `MCPProcessLauncher`.
+Реализовать единый путь:
 
-## Контекст
+`mcp.json -> local/remote transport -> initialize -> tools/list -> MCP setup UI`.
 
-- Хотим поддержать command-based MCP servers через пользовательский JSON в настройках `Tools`.
-- Формат конфигурации должен оставаться совместимым с привычным `mcpServers`-shape из LM Studio / Cursor / Claude-style конфигов.
-- Основной runtime target сейчас — macOS. iOS не рассматриваем как платформу для локального запуска MCP-процессов.
-- Для macOS не хотим строить запуск MCP вокруг постоянного `shell -lc ...`; shell-derived environment может быть только вспомогательным механизмом в будущем, но не базовой моделью.
+Phase 1 поддерживает:
 
-## Базовые принципы
+- local MCP servers через stdio;
+- remote MCP servers через Streamable HTTP;
+- optional literal `env` для local servers;
+- optional literal `headers` для remote servers;
+- OAuth для remote servers;
+- read-only inspection серверов и найденных tools в MCP-вкладке.
 
-- `ToolsSettingsFeature` и экран setup отвечают только за запуск file-oriented edit/reload flow для `mcp.json` и за отображение validation state.
-- Парсинг MCP-конфига, runtime validation, резолв команд и запуск процессов не должны жить в UI/TCA setup слое.
-- MCP runtime должен быть отдельным infrastructure layer.
-- Для Node-based серверов допускаем special handling, но общий launcher должен оставаться language-agnostic и уметь работать с произвольным `command + args + env`.
-- Никаких silent business fallback. Если конфиг некорректный или команда неразрешима, это должно быть явным validation/runtime result.
+Tool execution и включение MCP tools в общий inference loop относятся к следующим фазам.
 
-## Предварительное разделение слоёв
+## Source of truth и file UX
+
+- Source of truth — managed `mcp.json` в app support location через существующий app-support слой.
+- Raw JSON не хранится в `UserDefaults`.
+- MCP-вкладка предоставляет file-oriented actions `Edit mcp.json` и `Reload`.
+- `Edit mcp.json` открывает managed file во внешнем редакторе.
+- `Reload` перечитывает файл, валидирует его и пересобирает server inspection state.
+- UI отображает результат MCP layer и не владеет parsing/runtime semantics.
+
+## Canonical config shape
+
+Корневой shape остаётся совместимым с распространённым `mcpServers`-форматом:
+
+~~~json
+{
+  "mcpServers": {
+    "local-search": {
+      "command": "npx",
+      "args": ["-y", "@example/search-mcp"],
+      "env": {
+        "API_KEY": "YOUR_LOCAL_API_KEY"
+      }
+    },
+    "remote-api-key": {
+      "url": "https://mcp.example.com/mcp",
+      "headers": {
+        "X-API-Key": "YOUR_API_KEY"
+      }
+    },
+    "remote-bearer": {
+      "url": "https://api.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_GITHUB_PAT"
+      }
+    },
+    "remote-oauth": {
+      "url": "https://oauth.example.com/mcp"
+    }
+  }
+}
+~~~
+
+Все имена серверов, URLs, package names и credentials в примере иллюстративны. Они не являются встроенными defaults или рекомендациями конкретных providers.
+
+### Transport discrimination
+
+- Entry с `command` — local stdio server.
+- Entry с `url` — remote Streamable HTTP server.
+- Одновременное наличие `command` и `url` является config error.
+- Отсутствие обоих полей является config error.
+- Canonical config не требует поля `type`.
+- Legacy SSE transport не входит в Phase 1.
+
+## Local server contract
+
+Local entry поддерживает:
+
+- required `command: String`;
+- optional `args: [String]`;
+- optional `env: [String: String]`.
+
+Правила:
+
+- `env` содержит только literal values из `mcp.json`.
+- Shell/env interpolation отсутствует.
+- Синтаксис `${shell.SOME_VAR}` не поддерживается.
+- Keychain для local credentials в Phase 1 не используется.
+- Local process запускается только на macOS.
+- Launcher выполняет resolved executable напрямую через `Process`, без постоянного shell wrapper.
+- `stdin` и `stdout` передаются в `StdioTransport` из Swift SDK.
+
+### Shell executable lookup
+
+Shell используется только как executable locator для `npx`, `node`, `uvx`, `python` и других команд:
+
+- lookup выполняется через user login/interactive shell;
+- результатом lookup является resolved executable path и минимально необходимый executable search path;
+- полный shell environment не читается;
+- shell variables и shell credentials в MCP process не наследуются;
+- process environment собирается из минимального системного окружения, resolved executable path и literal `env` из server entry;
+- literal `env` применяется последним.
+
+Текущее состояние кода:
+
+- `DefaultExecutableLocator` резолвит absolute command напрямую;
+- command name резолвится через user login/interactive shell;
+- shell возвращает только effective `PATH`, включая fish и csh-family shells;
+- Swift резолвит absolute executable path из полученного `PATH`;
+- effective `PATH` содержит каталог найденного executable и системные директории.
+
+## Remote server contract
+
+Remote entry поддерживает:
+
+- required `url: String`;
+- optional `headers: [String: String]`.
+
+Правила:
+
+- `url` означает Streamable HTTP transport.
+- `headers` содержит literal values из `mcp.json`.
+- Env/shell interpolation в headers отсутствует.
+- Keychain для static remote credentials в Phase 1 не используется.
+- Пользовательские headers добавляются к каждому HTTP request.
+- Значения sensitive headers не попадают в логи и user-facing diagnostics.
+- SDK-owned MCP/HTTP headers не переопределяются пользовательским config.
+
+### Static Authorization header
+
+Entry может явно задавать статическую авторизацию:
+
+~~~json
+{
+  "url": "https://api.example.com/mcp",
+  "headers": {
+    "Authorization": "Bearer YOUR_GITHUB_PAT"
+  }
+}
+~~~
+
+Для entry с пользовательским `Authorization`:
+
+- header передаётся буквально;
+- автоматический OAuth flow не запускается;
+- ответ `401` отображается как ошибка static authorization;
+- пользователь обновляет credential вручную в `mcp.json`.
+
+Остальные headers, включая иллюстративный `X-API-Key`, могут использоваться совместно с OAuth.
+
+## OAuth contract
+
+OAuth является обязательной частью Phase 1 для remote MCP servers без пользовательского `Authorization` header.
+
+Граница ответственности:
+
+- MCP server публикует OAuth requirements через HTTP challenge и discovery metadata.
+- Swift SDK выполняет Protected Resource Metadata discovery, Authorization Server/OIDC discovery, PKCE, CIMD/Dynamic Client Registration, token exchange, refresh и retry.
+- Valdis предоставляет browser presentation, loopback callback и отображение authorization state.
+
+Interactive flow:
+
+1. Background reload/connect может использовать уже существующий in-memory token.
+2. Отсутствие usable token переводит server row в `signInRequired`.
+3. Browser открывается только после пользовательского `Sign in`.
+4. Valdis поднимает одноразовый loopback callback на `127.0.0.1:<port>`.
+5. `OAuthAuthorizationDelegate` возвращает callback URL в Swift SDK.
+6. SDK завершает code exchange и повторяет MCP request.
+7. После успешной авторизации session выполняет `initialize` и `tools/list`.
+
+Token policy Phase 1:
+
+- используется SDK `InMemoryTokenStorage`;
+- access/refresh tokens не записываются в `mcp.json`;
+- Keychain не используется;
+- перезапуск приложения требует повторной авторизации;
+- `Disconnect` закрывает session;
+- `Sign out` очищает in-memory OAuth state.
+
+Сервер без usable standard discovery/registration получает явный authorization failure. Ручные OAuth endpoint overrides и pre-registered confidential client secrets не входят в Phase 1.
+
+## Layer boundaries
 
 ### Setup / settings layer
 
-- Не хранит raw MCP JSON в `UserDefaults` как source of truth.
-- Даёт пользователю actions уровня файла: `Edit mcp.json` и `Reload`.
-- Может показывать текущее validation/readiness state и путь/статус managed файла, если это полезно для UX.
-- Показывает validation state пользователю.
-- Не должен сам парсить и интерпретировать MCP runtime semantics глубже, чем это нужно для отображения статуса.
+- Запускает `Edit mcp.json`, `Reload`, `Sign in`, `Sign out`.
+- Показывает server snapshots, status и tools inspection.
+- Не парсит config и не создаёт transports.
 
 ### MCP infrastructure layer
 
-- Является source of truth для:
-  - file-backed loading/saving `mcp.json` через app-support based storage;
-  - parsing/config shape validation;
-  - runtime readiness validation;
-  - command resolution;
-  - env/PATH preparation;
-  - process launching.
-- Не зависит от SwiftUI/TCA setup экранов.
+- `MCPConfigFileClient` владеет managed file flow.
+- `MCPConfigParser` превращает JSON в typed config.
+- `MCPConfigValidator` валидирует shape и transport-specific fields.
+- `MCPTransportFactory` выбирает local stdio или remote HTTP path.
+- `MCPExecutableLocator` резолвит local command через shell executable lookup.
+- `MCPProcessLauncher` запускает local process.
+- `MCPAuthorizationCoordinator` связывает Swift SDK с browser callback и authorization state.
+- `MCPServerSession` владеет Swift SDK `Client`, transport и tools snapshot.
+- `MCPServersClient` является facade для setup и последующей runtime integration.
 
 ### SetupAggregator
 
-- Не должен дублировать низкоуровневую MCP validation logic.
-- Может принимать уже готовый aggregated validation/readiness result из MCP layer и решать:
-  - блокирует ли это setup;
-  - это warning или hard error;
-  - как этот статус показать в setup UX.
+- Принимает готовый aggregated MCP readiness result.
+- Интерпретирует его как blocking error, warning или ready state.
+- Низкоуровневую filesystem/process/HTTP/OAuth validation не дублирует.
 
 ## Validation boundaries
 
-Нужно различать минимум два вида валидации.
+### Config validation
 
-### 1. Config validation
+- JSON синтаксически валиден.
+- Root содержит `mcpServers` object.
+- Каждая entry содержит ровно одно из `command` или `url`.
+- Local entry читает `command`, optional `args` и optional `env`; используемые поля имеют корректные типы.
+- Remote entry читает `url` и optional `headers`; используемые поля имеют корректные типы.
+- Дополнительные root и entry fields разрешены и игнорируются.
 
-- Проверка shape и структуры JSON.
-- Примеры:
-  - JSON синтаксически валиден;
-  - есть `mcpServers`;
-  - у server entry есть `command`;
-  - `args` и `env` корректны по типам.
+Malformed config блокирует reload до запуска sessions.
 
-Эта валидация должна жить в MCP layer, а не в `SetupAggregator`.
+### Runtime readiness
 
-### 2. Runtime readiness validation
+Local server:
 
-- Проверка, можно ли реально попытаться запустить сервер из данного конфига.
-- Примеры:
-  - команда резолвится;
-  - для `npx` найден usable Node toolchain;
-  - собран корректный `PATH`;
-  - launch prerequisites не нарушены.
+- command успешно резолвится;
+- executable можно запустить;
+- stdio transport подключается;
+- MCP initialization завершается.
 
-Эта валидация тоже должна жить в MCP layer.
+Remote server:
 
-### 3. Setup-level interpretation
+- URL принимается HTTP transport;
+- endpoint доступен;
+- static headers применяются без переопределения SDK-owned headers;
+- OAuth state явно отражён;
+- MCP initialization завершается.
 
-- `SetupAggregator` не должен перепроверять filesystem/process rules сам.
-- Он должен интерпретировать готовый MCP validation result для UX:
-  - blocking error;
-  - non-blocking warning;
-  - ready state.
+Runtime failure одной server entry не блокирует inspection остальных entries.
 
-## Предварительная структура MCP infrastructure
-
-Названия пока не окончательные, но смысл слоёв фиксируем такой:
-
-- `MCPServerConfig`
-  - модель одной server entry после parse.
-- `MCPConfigParser`
-  - превращает сырой JSON в typed config model.
-- `MCPConfigValidator`
-  - shape/config validation.
-- `MCPCommandResolver`
-  - принимает typed server config;
-  - резолвит `command` через locator/registry layer;
-  - готовит `PATH`/env;
-  - отдаёт готовый launch plan для `MCPProcessLauncher`.
-- `MCPProcessLauncher`
-  - запускает локальный процесс.
-- `MCPServersClient`
-  - dependency/facade для остального приложения.
-
-## Node-specific policy
-
-Node — частый, но не единственный сценарий. Поэтому:
-
-- launcher в целом остаётся general-purpose;
-- для Node-based команд допускается отдельный resolver/toolchain locator.
-
-Предварительный порядок приоритета Node toolchain на macOS:
-
-1. `nvm` latest
-2. Homebrew default (`/opt/homebrew/bin`)
-3. Homebrew concrete version (`/opt/homebrew/opt/node@*/bin`)
-4. `fnm` latest
-
-Дополнительно в общий fallback `PATH` включаем стандартные системные директории, включая `/usr/local/bin`, но это не должно автоматически делать `/usr/local/bin` приоритетным источником для `node` / `npx`.
-
-## Shell policy
-
-- Не делать постоянный MCP launch через shell.
-- Предпочтительный путь: direct `Process` execution с заранее разрешённым executable path и явно собранным environment.
-- Shell-derived `PATH` можно обсуждать только как fallback/import mechanism в будущем, но не как базовую модель исполнения.
-
-## Что пока специально не фиксируем
-
-- Конкретный API `MCPServersClient`.
-- Формат runtime lifecycle/state machine для MCP-процессов.
-- Политику keep-alive / restart / reconnect.
-- Точный набор `AppErrorCode` для MCP.
-- Blocking policy в setup UX.
-
-Эти решения принимаем отдельными инкрементами после согласования слоя и validation boundaries.
-
-## Phased implementation plan
-
-Ниже — рабочий план реализации, разбитый на узкие фазы. Первая фаза должна дать нам живой end-to-end путь `mcp.json -> process -> initialize -> tools/list -> Setup UI`, чтобы на ней обкатать `swift-sdk` без раннего захода в общий tool runtime.
-
-### Phase 1 — Setup inspection flow via `swift-sdk`
-
-Цель фазы:
-- поднять MCP server processes из `mcp.json`;
-- выполнить `initialize` через `swift-sdk`;
-- получить `tools/list`;
-- показать серверы и их tools в `Tools` setup UI как read-only inspection state.
+## Phase 1 — Setup inspection via Swift SDK
 
 Чеклист:
-- [ ] Добавить typed parsing layer для `mcp.json`:
-  - `MCPServerConfig`
-  - `MCPConfigParser`
-- [ ] Уточнить contract `MCPConfigValidator`:
-  - config-level validation остаётся отдельной от runtime validation;
-  - malformed server entries блокируют reload ещё до запуска процесса.
-- [ ] Реализовать `MCPProcessLauncher`:
-  - принимает launch plan от `MCPCommandResolver`;
-  - запускает `Process` без shell;
-  - подготавливает `stdin` / `stdout` pipes для MCP stdio transport.
-- [ ] Зафиксировать bridge к `swift-sdk`:
-  - использовать `Client.connect(transport:)` как точку автоматического `initialize`;
-  - не писать вручную lifecycle messages `initialize` / `notifications/initialized`;
-  - использовать `Client.listTools()` для tool discovery.
+
+- [x] Ввести typed config model для local/remote entries.
+- [x] Обновить parser и validator для `command XOR url`, optional `env` и optional `headers`.
+- [x] Заменить full shell environment harvesting на executable-only shell lookup.
+- [x] Обновить tests для lookup `node`, `npx` и произвольной команды.
+- [ ] Реализовать local `MCPProcessLauncher` и stdio bridge к Swift SDK.
+- [ ] Реализовать remote `HTTPClientTransport` с literal headers.
+- [ ] Реализовать OAuth authorization coordinator:
+  - in-memory token storage;
+  - explicit `Sign in`;
+  - loopback callback;
+  - sign-out cleanup.
 - [ ] Реализовать `MCPServerSession`:
-  - владеет `Process`;
-  - владеет `Client`;
-  - хранит `Initialize.Result`;
-  - умеет загружать tools snapshot;
-  - умеет корректно disconnect/teardown session.
-- [ ] Ввести статусную модель для UI:
-  - `idle`
-  - `starting`
-  - `initializing`
-  - `connected`
-  - `failed`
-- [ ] Реализовать `MCPServersClient` как facade для setup/UI:
-  - parse config;
-  - resolve command;
-  - launch process;
-  - connect client;
-  - load tools;
-  - вернуть список server snapshots.
-- [ ] Подключить snapshots в `ToolsSettingsFeature`:
-  - `Reload` валидирует файл и затем перечитывает server sessions;
-  - state хранит список MCP server rows и их статус.
-- [ ] Расширить `ToolsSetupView`:
-  - показывать список servers из `mcp.json`;
-  - для каждого server показывать status, command summary и tools count;
-  - disclosure/expand для списка tool names;
-  - пока без toggles и без runtime execution.
-- [ ] Явно не делать в этой фазе:
-  - tool execution;
-  - keep-alive/restart manager;
-  - persistence пользовательских toggles;
-  - интеграцию MCP tools в inference/tool loop.
+  - владеет `Client` и transport;
+  - local session также владеет `Process`;
+  - хранит initialize result;
+  - загружает tools snapshot;
+  - корректно disconnects/tears down.
+- [ ] Ввести UI status model:
+  - `idle`;
+  - `starting`;
+  - `connecting`;
+  - `signInRequired`;
+  - `authorizing`;
+  - `initializing`;
+  - `connected`;
+  - `failed`.
+- [ ] Реализовать `MCPServersClient` facade для parse/validate/connect/list-tools flow.
+- [ ] Подключить server snapshots к `ToolsSettingsFeature`.
+- [ ] Расширить MCP-вкладку read-only inspection:
+  - server name;
+  - local command или remote URL summary;
+  - current status;
+  - tools count;
+  - expandable tool names;
+  - `Sign in` / `Sign out` для OAuth remote entry.
+
+Границы Phase 1:
+
+- tool execution не подключается;
+- keep-alive/restart/backoff manager не добавляется;
+- server/tool enable toggles не добавляются;
+- OAuth tokens не персистятся;
+- MCP tools не включаются в inference/tool loop.
 
 ### Phase 2 — User-facing enable/disable controls
 
@@ -209,7 +294,7 @@ Node — частый, но не единственный сценарий. По
 
 Принципы:
 - `mcp.json` остаётся source of truth только для server definitions;
-- user preferences не должны жить внутри `mcp.json`;
+- user preferences живут отдельно от `mcp.json`;
 - effective tool set вычисляется как `server.enabled && tool.enabled`.
 
 Чеклист:
@@ -220,17 +305,17 @@ Node — частый, но не единственный сценарий. По
   - `serverName` из `mcpServers`;
   - `toolName` из `tools/list`.
 - [ ] Добавить state/models для preferences:
-  - `MCPServerPreference`
-  - `MCPToolPreference`
+  - `MCPServerPreference`;
+  - `MCPToolPreference`.
 - [ ] Обновить `MCPServersClient`/session snapshots:
   - считать effective enabled state для server/tool rows.
-- [ ] Расширить `ToolsSetupView`:
+- [ ] Расширить MCP-вкладку:
   - server-level toggle;
   - per-tool toggles внутри disclosure;
   - summary вида `3 tools enabled of 5`.
 - [ ] Зафиксировать default policy:
   - новые tools по умолчанию включены, если server включён.
-- [ ] Пока ещё не подключать эти toggles к общему tool catalog приложения.
+- [ ] Сохранить общий tool catalog отключённым до Phase 3.
 
 ### Phase 3 — Runtime integration into app tool system
 
@@ -241,63 +326,55 @@ Node — частый, но не единственный сценарий. По
 - [ ] Определить runtime model для effective MCP tools:
   - только enabled servers;
   - только enabled tools.
-- [ ] Связать `MCPServersClient` с общим client tool catalog/runtime:
-  - строить `ClientToolDefinition`-подобные представления для MCP tools;
-  - не дублировать existing local tool machinery.
+- [ ] Связать `MCPServersClient` с общим tool catalog/runtime.
+- [ ] Сохранить merge/conflict resolution по runtime tool name.
 - [ ] Добавить execution path:
   - `tools/call` через активную `MCPServerSession`;
-  - typed mapping результата в app tool output model.
-- [ ] Продумать error surfacing:
+  - typed mapping результата в общий app tool outcome.
+- [ ] Добавить error surfacing через `AppError`:
   - server disconnected;
+  - authorization required;
   - initialize failed;
   - tools/list failed;
   - tools/call failed.
-- [ ] Добавить фильтрацию tool participation:
-  - MCP tools не должны участвовать, если server/tool disabled;
-  - local tools и MCP tools должны сосуществовать без отдельного special UI flow.
-- [ ] Добавить focused tests на:
-  - config parsing;
+- [ ] Добавить focused tests:
+  - local/remote config parsing;
   - command resolution;
-  - stdio client session boot;
+  - stdio session boot;
+  - HTTP session boot;
+  - OAuth state flow;
   - tools listing;
   - enable/disable filtering;
   - runtime tool call path.
 
 ### Phase 4 — Optional lifecycle hardening
 
-Эта фаза не обязательна для первого user-facing релиза MCP и должна идти только после working Phase 3.
+Phase 4 начинается после working Phase 3 и отдельного согласования.
 
 Чеклист:
-- [ ] Решить, нужны ли keep-alive MCP sessions или on-demand launch.
-- [ ] Решить, нужен ли restart/backoff policy.
-- [ ] Добавить richer readiness diagnostics в Setup UI:
-  - config valid;
-  - runtime reachable;
-  - tools discovered;
-  - tool count / failure reason.
-- [ ] Рассмотреть поддержку не только tools, но и:
-  - `resources`
-  - `prompts`
-- [ ] Отдельно решить, нужно ли использовать sampling/roots/elicitation capabilities из `swift-sdk`.
+- [ ] Решить keep-alive или on-demand session policy.
+- [ ] Решить restart/backoff policy.
+- [ ] Добавить richer readiness diagnostics.
+- [ ] Рассмотреть поддержку `resources` и `prompts`.
+- [ ] Отдельно решить sampling/roots/elicitation capabilities.
 
 ## Phase 1 concrete UI contract
 
-Чтобы первая фаза не расползлась, фиксируем минимальный UI результат:
+`Reload`:
 
-- `Reload` должен:
-  - перечитать `mcp.json`;
-  - провалидировать config;
-  - попытаться поднять server sessions;
-  - загрузить tools snapshots.
-- `Tools` setup UI должен показывать:
-  - server name;
-  - current status;
-  - command summary;
-  - tools count;
-  - expandable list of tool names.
-- Если server не стартует или не инициализируется:
-  - UI показывает failure state этого server row;
-  - остальные server rows продолжают загружаться независимо.
-- Если `mcp.json` валиден, но у конкретного server runtime failure:
-  - это не должно притворяться config validation error;
-  - это отдельный runtime status server row.
+- перечитывает `mcp.json`;
+- выполняет config validation;
+- независимо создаёт local/remote server inspection sessions;
+- выполняет `initialize` и `tools/list` там, где connection/auth state это позволяет;
+- не открывает OAuth browser автоматически.
+
+MCP-вкладка показывает:
+
+- server name;
+- local command или remote URL;
+- current status;
+- tools count;
+- expandable tool names;
+- user-triggered OAuth actions.
+
+Failure конкретной server entry отображается в её row. Остальные entries продолжают загружаться независимо. Config validation errors и runtime/auth failures остаются разными типами состояния.

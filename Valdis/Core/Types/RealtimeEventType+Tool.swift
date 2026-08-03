@@ -92,7 +92,6 @@ struct ClientToolsUpdatedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.clientToolsUpdated
 
     let request_id: UUID
-    let tools_enabled: Bool
     let use_server_tools: Bool
     let tools: [ToolDefinitionDTO]
 }
@@ -178,4 +177,3 @@ struct ConversationToolsSkipEvent: RealtimeEvent {
     let conversation_id: UUID
     let response_id: UUID?
 }
-

@@ -5,7 +5,6 @@ import Foundation
 struct ToolsSettingsFeature {
     @ObservableState
     struct State: Equatable {
-        var useTools: Bool = true
         var enabledLocalToolIDs: Set<String> = []
         var useServerTools: Bool = false
         var webSearchEnabled = false
@@ -68,7 +67,6 @@ struct ToolsSettingsFeature {
     }
 
     struct AppSettingsSnapshot: Equatable, Sendable {
-        var useTools: Bool
         var enabledLocalTools: [String]
         var useServerTools: Bool
         var webSearchEnabled: Bool
@@ -78,7 +76,6 @@ struct ToolsSettingsFeature {
     enum Action: Equatable {
         case task
         case appSettingsChanged(AppSettingsSnapshot)
-        case setUseTools(Bool)
         case setLocalToolEnabled(String, Bool)
         case setUseServerTools(Bool)
         case setWebSearchEnabled(Bool)
@@ -140,19 +137,11 @@ struct ToolsSettingsFeature {
                 )
 
             case let .appSettingsChanged(snapshot):
-                state.useTools = snapshot.useTools
                 state.enabledLocalToolIDs = Set(snapshot.enabledLocalTools)
                 state.useServerTools = snapshot.useServerTools
                 state.webSearchEnabled = snapshot.webSearchEnabled
                 state.hasLoadedSettings = true
                 return .none
-
-            case let .setUseTools(value):
-                guard state.useTools != value else { return .none }
-                state.useTools = value
-                return .run { [appSettingsClient] _ in
-                    await appSettingsClient.setUseTools(value)
-                }
 
             case let .setLocalToolEnabled(id, isEnabled):
                 let shouldRequestLocationAuthorization = (

@@ -125,7 +125,6 @@ actor ClientToolsSessionCoordinator {
             try await transportClient.publishAdvertisedSnapshot(
                 capabilitySessions,
                 ClientToolsAdvertisedSnapshotPayload(
-                    toolsEnabled: snapshot.toolsEnabled,
                     useServerTools: snapshot.useServerTools,
                     tools: snapshot.tools
                 )

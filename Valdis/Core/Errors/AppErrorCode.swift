@@ -152,6 +152,10 @@ enum AppErrorCode: Equatable, Sendable {
 
     enum MCP: String, Sendable {
         case unsupportedPlatform = "unsupported_platform"
+        case shellUnavailable = "shell_unavailable"
+        case executableLookupLaunchFailed = "executable_lookup_launch_failed"
+        case executableLookupTimedOut = "executable_lookup_timed_out"
+        case executableLookupFailed = "executable_lookup_failed"
         case openFailed = "open_failed"
         case readFailed = "read_failed"
         case writeFailed = "write_failed"
@@ -161,10 +165,13 @@ enum AppErrorCode: Equatable, Sendable {
         case missingServers = "missing_servers"
         case invalidServersValue = "invalid_servers_value"
         case invalidServerEntry = "invalid_server_entry"
-        case missingCommand = "missing_command"
+        case missingTransport = "missing_transport"
+        case conflictingTransports = "conflicting_transports"
         case invalidCommandValue = "invalid_command_value"
         case invalidArgsValue = "invalid_args_value"
         case invalidEnvValue = "invalid_env_value"
+        case invalidURLValue = "invalid_url_value"
+        case invalidHeadersValue = "invalid_headers_value"
     }
 
     enum Storage: String, Sendable {
@@ -519,6 +526,14 @@ extension AppErrorCode {
             return "Saved credentials couldn't be read."
         case .mcp(.unsupportedPlatform):
             return "MCP config editing isn't supported on this platform."
+        case .mcp(.shellUnavailable):
+            return "The login shell couldn't be found."
+        case .mcp(.executableLookupLaunchFailed):
+            return "The login shell couldn't be started."
+        case .mcp(.executableLookupTimedOut):
+            return "Looking up the MCP executable timed out."
+        case .mcp(.executableLookupFailed):
+            return "The MCP executable lookup failed."
         case .mcp(.openFailed):
             return "Couldn't open mcp.json."
         case .mcp(.readFailed):
@@ -537,14 +552,20 @@ extension AppErrorCode {
             return "mcpServers must be a JSON object."
         case .mcp(.invalidServerEntry):
             return "Each MCP server must be a JSON object."
-        case .mcp(.missingCommand):
-            return "Each MCP server must define a command."
+        case .mcp(.missingTransport):
+            return "Each MCP server must define a command or URL."
+        case .mcp(.conflictingTransports):
+            return "Each MCP server must define either a command or URL, not both."
         case .mcp(.invalidCommandValue):
             return "Each MCP server command must be a non-empty string."
         case .mcp(.invalidArgsValue):
             return "Each MCP server args value must be an array of strings."
         case .mcp(.invalidEnvValue):
             return "Each MCP server env value must be a JSON object of strings."
+        case .mcp(.invalidURLValue):
+            return "Each remote MCP server URL must be a valid HTTP or HTTPS URL."
+        case .mcp(.invalidHeadersValue):
+            return "Each MCP server headers value must be a JSON object of strings."
         case .storage(.conversationListFailed):
             return "Couldn't load the conversation list."
         case .storage(.conversationRenameFailed):
@@ -657,14 +678,21 @@ extension AppErrorCode {
             switch self {
             case .mcp(.unsupportedPlatform):
                 return "Use the desktop app to edit this file."
+            case .mcp(.shellUnavailable):
+                return "Configure a valid login shell and try again."
+            case .mcp(.executableLookupLaunchFailed), .mcp(.executableLookupFailed):
+                return "Check your shell startup files and try again."
+            case .mcp(.executableLookupTimedOut):
+                return "Remove blocking work from your shell startup files and try again."
             case .mcp(.openFailed):
                 return "Open the file manually from Application Support and try again."
             case .mcp(.readFailed), .mcp(.writeFailed):
                 return "Check file permissions and try again."
             case .mcp(.invalidEncoding), .mcp(.invalidJSON), .mcp(.invalidRootObject),
                  .mcp(.missingServers), .mcp(.invalidServersValue), .mcp(.invalidServerEntry),
-                 .mcp(.missingCommand), .mcp(.invalidCommandValue), .mcp(.invalidArgsValue),
-                 .mcp(.invalidEnvValue):
+                 .mcp(.missingTransport), .mcp(.conflictingTransports),
+                 .mcp(.invalidCommandValue), .mcp(.invalidArgsValue), .mcp(.invalidEnvValue),
+                 .mcp(.invalidURLValue), .mcp(.invalidHeadersValue):
                 return "Fix the file contents and press Reload."
             default:
                 return "Try again."

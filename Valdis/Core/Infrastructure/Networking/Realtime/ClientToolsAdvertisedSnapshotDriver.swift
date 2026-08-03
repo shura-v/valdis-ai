@@ -1,7 +1,6 @@
 import Foundation
 
 struct ClientToolsAdvertisedSnapshot: Sendable, Equatable {
-    let toolsEnabled: Bool
     let useServerTools: Bool
     let tools: [ToolDefinitionDTO]
 
@@ -40,16 +39,12 @@ extension ClientToolsAdvertisedSnapshotDriver {
                             return nil
                         }
 
-                        let useTools = defaults.getBool(.useTools) ?? true
                         let enabledLocalTools = defaults.getStringArray(.enabledLocalTools) ?? []
                         let useServerTools = defaults.getBool(.useServerTools) ?? false
                         let webSearchEnabled = defaults.getBool(.webSearchEnabled) ?? false
-                        let tools = useTools
-                            ? await toolCatalog.snapshot(enabledLocalTools, webSearchEnabled)
-                            : []
+                        let tools = await toolCatalog.snapshot(enabledLocalTools, webSearchEnabled)
 
                         return ClientToolsAdvertisedSnapshot(
-                            toolsEnabled: useTools,
                             useServerTools: useServerTools,
                             tools: tools
                         )
@@ -66,15 +61,6 @@ extension ClientToolsAdvertisedSnapshotDriver {
                                     }
                                 } else {
                                     continuation.yield(.clear)
-                                }
-                            }
-                        },
-                        Task<Void, Never> {
-                            let values = defaults.observeBool(.useTools)
-                            for await _ in values {
-                                guard Task.isCancelled == false else { break }
-                                if let snapshot = await currentSnapshot() {
-                                    continuation.yield(.snapshot(snapshot))
                                 }
                             }
                         },

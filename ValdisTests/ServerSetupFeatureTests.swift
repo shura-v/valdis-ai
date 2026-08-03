@@ -76,7 +76,6 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in },
                 setGlobalSystemPrompt: { _ in },
-                setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
                 setUseServerTools: { _ in },
                 setWebSearchEnabled: { _ in }
@@ -129,7 +128,6 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in },
                 setGlobalSystemPrompt: { _ in },
-                setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
                 setUseServerTools: { _ in },
                 setWebSearchEnabled: { _ in }
@@ -199,7 +197,6 @@ final class ServerSetupFeatureTests: XCTestCase {
                 setActiveConversationId: { _ in },
                 setLanguageCode: { _ in },
                 setGlobalSystemPrompt: { _ in },
-                setUseTools: { _ in },
                 setEnabledLocalTools: { _ in },
                 setUseServerTools: { _ in },
                 setWebSearchEnabled: { _ in }
