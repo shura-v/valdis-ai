@@ -395,13 +395,21 @@ struct ToolsSetupView: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
+
+            ForEach(MCPServerRowMocks.setup) { server in
+                MCPServerRowView(
+                    name: server.name,
+                    status: server.status,
+                    isEnabled: server.isEnabled
+                )
+            }
         } header: {
             Text("MCP servers")
         } footer: {
             if store.mcpConfigError == nil {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Valdis supports command-based MCP servers for advanced users.")
-                    Text("The required runtime must already be installed on the system.")
+                    Text("Configure local and remote MCP servers in mcp.json.")
+                    Text("Local server runtimes must already be installed on the system.")
                     Link("MCP documentation", destination: AppEnvironment.shared.mcpHelpLink)
                 }
                 .fixedSize(horizontal: false, vertical: true)
