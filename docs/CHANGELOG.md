@@ -1,3 +1,7 @@
+## 2026-08-03 23:12 – Prototype MCP server status rows
+- Added a compact static MCP row prototype with ready, error, and loading indicators plus server toggle placement.
+- Added inline AppError guidance for the error-row layout while snapshot-driven live rows remain a separate task step.
+
 ## 2026-08-03 21:20 – Keep TTS playback lifecycle ordered
 - Prevented late playback-start events from reopening TTS after stopping has begun.
 - Made TTS owner-transition coverage deterministic with bounded event-stream acknowledgments.

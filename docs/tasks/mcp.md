@@ -15,7 +15,7 @@ Phase 1 поддерживает:
 - optional literal `env` для local servers;
 - optional literal `headers` для remote servers;
 - OAuth для remote servers;
-- read-only inspection серверов и найденных tools в MCP-вкладке.
+- inspection серверов, server-level toggle и найденные tools в MCP-вкладке.
 
 Tool execution и включение MCP tools в общий inference loop относятся к следующим фазам.
 
@@ -258,21 +258,31 @@ Runtime failure одной server entry не блокирует inspection ос�
   - хранит initialize result;
   - загружает tools snapshot;
   - корректно disconnects/tears down.
-- [ ] Ввести UI status model:
-  - `idle`;
-  - `starting`;
-  - `connecting`;
-  - `signInRequired`;
-  - `authorizing`;
-  - `initializing`;
-  - `connected`;
-  - `failed`.
+- [x] Ввести UI row status model:
+  - `ready`;
+  - `failed(AppError)`;
+  - `loading`.
+- [x] Сверстать compact MCP server row:
+  - status glyph и server name слева;
+  - error `HelpButton` с `questionmark.circle` и server toggle справа;
+  - transport address не отображается;
+  - error popover показывает `AppError.summary` и `recovery`.
+  - текущий static UI mock берёт ready, error и loading rows из `MCPServerRowMocks`.
+- [ ] Подключить server-level toggle:
+  - preference хранится отдельно от `mcp.json` по stable `serverName`;
+  - новая server entry по умолчанию включена;
+  - enabled server запускает inspection session;
+  - disabled server disconnects session.
 - [ ] Реализовать `MCPServersClient` facade для parse/validate/connect/list-tools flow.
-- [ ] Подключить server snapshots к `ToolsSettingsFeature`.
-- [ ] Расширить MCP-вкладку read-only inspection:
+- [ ] Подключить server snapshots к `ToolsSettingsFeature`:
+  - перенести mock snapshots в mock/preview implementation `MCPServersClient`;
+  - live MCP-вкладка получает rows только через `MCPServersClient`;
+  - передавать server name, status и enabled state из snapshot.
+- [ ] Расширить MCP-вкладку server inspection:
+  - сделать server row expandable;
+  - в этом же инкременте перенести status вправо в `[?] [status] [toggle]`;
   - server name;
-  - local command или remote URL summary;
-  - current status;
+  - ready/error/loading status glyph;
   - tools count;
   - expandable tool names;
   - `Sign in` / `Sign out` для OAuth remote entry.
@@ -281,16 +291,14 @@ Runtime failure одной server entry не блокирует inspection ос�
 
 - tool execution не подключается;
 - keep-alive/restart/backoff manager не добавляется;
-- server/tool enable toggles не добавляются;
+- individual tool enable toggles не добавляются;
 - OAuth tokens не персистятся;
 - MCP tools не включаются в inference/tool loop.
 
 ### Phase 2 — User-facing enable/disable controls
 
 Цель фазы:
-- дать пользователю управление на двух уровнях:
-  - server on/off;
-  - individual tool on/off.
+- дать пользователю управление individual tools внутри enabled server.
 
 Принципы:
 - `mcp.json` остаётся source of truth только для server definitions;
@@ -299,18 +307,15 @@ Runtime failure одной server entry не блокирует inspection ос�
 
 Чеклист:
 - [ ] Ввести persistence для MCP user preferences отдельно от `mcp.json`:
-  - server enabled flags;
   - tool enabled flags.
 - [ ] Зафиксировать stable keys:
   - `serverName` из `mcpServers`;
   - `toolName` из `tools/list`.
 - [ ] Добавить state/models для preferences:
-  - `MCPServerPreference`;
   - `MCPToolPreference`.
 - [ ] Обновить `MCPServersClient`/session snapshots:
   - считать effective enabled state для server/tool rows.
 - [ ] Расширить MCP-вкладку:
-  - server-level toggle;
   - per-tool toggles внутри disclosure;
   - summary вида `3 tools enabled of 5`.
 - [ ] Зафиксировать default policy:
@@ -368,11 +373,20 @@ Phase 4 начинается после working Phase 3 и отдельного 
 - выполняет `initialize` и `tools/list` там, где connection/auth state это позволяет;
 - не открывает OAuth browser автоматически.
 
-MCP-вкладка показывает:
+Текущий static UI increment:
 
-- server name;
-- local command или remote URL;
-- current status;
+- rows берутся из `MCPServerRowMocks`;
+- status glyph и server name находятся слева;
+- error `HelpButton` и server toggle находятся справа;
+- transport address не отображается;
+
+Expandable snapshot increment:
+
+- live rows берутся из `MCPServersClient` snapshots;
+- static mocks переезжают в mock/preview implementation `MCPServersClient`;
+- production implementation отдаёт реальные server snapshots;
+- server name остаётся слева;
+- error `HelpButton`, status glyph и server toggle формируют правый блок `[?] [status] [toggle]`;
 - tools count;
 - expandable tool names;
 - user-triggered OAuth actions.
