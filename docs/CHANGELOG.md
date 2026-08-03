@@ -1,3 +1,7 @@
+## 2026-08-03 20:44 – Add remote MCP literal headers
+- Added SDK `HTTPClientTransport` construction for remote MCP servers with literal `mcp.json` headers.
+- Preserved SDK-owned HTTP and MCP headers while supporting static `Authorization`, `X-API-Key`, and other custom values.
+
 ## 2026-08-03 20:16 – Add local MCP stdio process bridge
 - Added bounded local MCP process launch and teardown with a minimal environment and literal `mcp.json` overrides.
 - Connected subprocess pipes to the Swift SDK `StdioTransport` and covered stdio round-trip plus forced termination.
