@@ -152,21 +152,55 @@ Entry может явно задавать статическую авториз
 
 OAuth является обязательной частью Phase 1 для remote MCP servers без пользовательского `Authorization` header.
 
-Граница ответственности:
+### App-level web authentication boundary
+
+`WebAuthenticationClient` является общей app-level инфраструктурой для browser-based authorization:
+
+- принимает authorization URL и ожидаемый HTTPS callback;
+- запускает platform `ASWebAuthenticationSession`;
+- возвращает callback URL инициировавшему consumer;
+- владеет presentation, activation, cancellation и platform lifecycle;
+- не парсит OAuth code/state и не владеет discovery, scopes, token exchange или token storage.
+
+Первый consumer — macOS MCP authorization. Будущие iOS MCP и provider authorization flows используют тот же client, сохраняя собственную protocol/business logic в своих coordinators или SDK.
+
+Общий callback contract:
+
+- callback URL: `https://valdis.app/oauth/callback`;
+- Apple implementation использует `ASWebAuthenticationSession.Callback.https` и Associated Domains `webcredentials`;
+- глобальный Universal Link router через `onOpenURL` для authorization не добавляется;
+- текущий implementation increment добавляет только macOS adapter;
+- iOS adapter остаётся отдельным будущим platform increment.
+
+### MCP authorization boundary
+
+Целевая граница ответственности:
 
 - MCP server публикует OAuth requirements через HTTP challenge и discovery metadata.
 - Swift SDK выполняет Protected Resource Metadata discovery, Authorization Server/OIDC discovery, PKCE, CIMD/Dynamic Client Registration, token exchange, refresh и retry.
-- Valdis предоставляет browser presentation, loopback callback и отображение authorization state.
+- `MCPAuthorizationCoordinator` передаёт browser presentation общему `WebAuthenticationClient` и отображает MCP authorization state.
+- OAuth client ID — hosted metadata document `https://valdis.app/oauth/client-metadata.json`.
+- MCP metadata регистрирует общий app-level redirect `https://valdis.app/oauth/callback`.
+
+Текущий loopback coordinator остаётся изолированной инфраструктурой и не подключается к `MCPServersClient`. End-to-end OAuth включается только после одновременной публикации metadata document, HTTPS callback и app-side callback adapter.
+
+MCP platform contract:
+
+- Каждая платформа завершает OAuth только для MCP session, которой владеет локально.
+- macOS MCP runtime использует этот callback для своих remote MCP servers.
+- Будущий iOS MCP runtime использует тот же callback только при работе с локальной iOS model/runtime.
+- Когда iOS использует server runtime, server-side MCP остаётся чёрным ящиком; client видит только общий `Use server tools` intent и не управляет server MCP config/status/auth.
 
 Interactive flow:
 
 1. Background reload/connect может использовать уже существующий in-memory token.
 2. Background reload/connect не открывает browser автоматически.
 3. Browser открывается только после пользовательского `Sign in`.
-4. Valdis поднимает одноразовый loopback callback на `127.0.0.1:<port>`.
-5. `OAuthAuthorizationDelegate` возвращает callback URL в Swift SDK.
+4. `MCPAuthorizationCoordinator` вызывает общий `WebAuthenticationClient`.
+5. Platform adapter возвращает callback URL в `OAuthAuthorizationDelegate` на том же устройстве.
 6. SDK завершает code exchange и повторяет MCP request.
 7. После успешной авторизации session выполняет `initialize` и `tools/list`.
+8. Reload неизменённой signed-in entry сохраняет SDK session вместе с registration metadata и повторяет `tools/list`.
 
 Token policy Phase 1:
 
@@ -179,7 +213,27 @@ Token policy Phase 1:
 
 Valdis не дублирует HTTP challenge/retry state Swift SDK. Terminal authorization errors, которые SDK возвращает как общий `MCPError`, остаются session failures. Ручные OAuth endpoint overrides и pre-registered confidential client secrets не входят в Phase 1.
 
+### Per-server operation ownership
+
+До подключения end-to-end OAuth вводится единый lifecycle owner для каждой server entry:
+
+- `MCPServersRuntime` читает config, reconciles server runtimes и агрегирует snapshots;
+- отдельный `MCPServerRuntime` владеет config, authorization coordinator, session, snapshot и текущей операцией одного server;
+- для одного server одновременно выполняется только одна операция: inspection, `Sign in`, `Sign out` или disconnect;
+- новая операция завершает cleanup предыдущей до начала работы с тем же server;
+- другие servers продолжают inspection и authorization независимо;
+- операция создаёт и очищает собственные временные coordinator/authorizer/session resources;
+- authorization state и session публикуются атомарно только владельцем завершившейся операции;
+- background inspection не создаёт interactive authorizer и не запускает Dynamic Client Registration;
+- одна session не выполняет несколько `tools/list` refresh одновременно.
+
 ## Layer boundaries
+
+### App infrastructure layer
+
+- `WebAuthenticationClient` является общей boundary для browser presentation и HTTPS callback.
+- macOS и iOS предоставляют собственные platform adapters с одинаковым контрактом.
+- OAuth consumers самостоятельно владеют client registration, scopes, state verification, token exchange и storage.
 
 ### Setup / settings layer
 
@@ -195,7 +249,7 @@ Valdis не дублирует HTTP challenge/retry state Swift SDK. Terminal au
 - `MCPExecutableLocator` резолвит local command через shell executable lookup.
 - `MCPStdioProcess` запускает local process и передаёт его pipes в SDK `StdioTransport`.
 - Remote session напрямую создаёт SDK `HTTPClientTransport`.
-- `MCPAuthorizationCoordinator` связывает Swift SDK с browser callback и authorization state.
+- `MCPAuthorizationCoordinator` связывает Swift SDK с общим `WebAuthenticationClient` и MCP authorization state.
 - `MCPServerSession` владеет Swift SDK `Client`, transport и tools snapshot.
 - `MCPServersClient` является facade для setup и последующей runtime integration.
 
@@ -247,10 +301,10 @@ Runtime failure одной server entry не блокирует inspection ос�
 - [x] Обновить tests для lookup `node`, `npx` и произвольной команды.
 - [x] Реализовать local `MCPStdioProcess` и stdio bridge к Swift SDK.
 - [x] Подключить SDK `HTTPClientTransport` с literal headers.
-- [x] Реализовать OAuth authorization coordinator:
+- [x] Реализовать OAuth authorization coordinator infrastructure:
   - in-memory token storage;
   - explicit `Sign in`;
-  - loopback callback;
+  - временный macOS loopback callback;
   - sign-out cleanup.
 - [x] Реализовать `MCPServerSession`:
   - владеет `Client` и transport;
@@ -273,6 +327,34 @@ Runtime failure одной server entry не блокирует inspection ос�
   - перенести mock snapshots в mock/preview implementation `MCPServersClient`;
   - live MCP-вкладка получает rows только через `MCPServersClient`;
   - передавать server name, status и enabled state из snapshot.
+- [ ] Ввести per-server operation ownership до подключения OAuth:
+  - `MCPServersRuntime` остаётся config/snapshot aggregator;
+  - отдельный `MCPServerRuntime` сериализует inspection, `Sign in`, `Sign out` и disconnect одного server;
+  - временные resources принадлежат создавшей их операции и очищаются до следующей операции;
+  - authorization state и session публикуются одним atomic commit после проверки ownership;
+  - operations разных servers выполняются независимо;
+  - добавить focused regression tests на replacement, cancellation, teardown и независимость servers.
+- [ ] Опубликовать prerequisites общего app-level HTTPS callback в `valdis-site`:
+  - hosted MCP client metadata разрешает `https://valdis.app/oauth/callback`;
+  - `/.well-known/apple-app-site-association` содержит `webcredentials` для app identifier;
+  - оба URL опубликованы и возвращают `200` до включения client ID в shipping app.
+- [ ] Реализовать общий `WebAuthenticationClient` с macOS live adapter:
+  - добавить macOS Associated Domains entitlement `webcredentials:valdis.app`;
+  - реализовать `ASWebAuthenticationSession.Callback.https` presentation и callback;
+  - поддержать controlled cancellation и `AppError` boundary;
+  - не добавлять OAuth discovery/token logic в общий client;
+  - не добавлять iOS adapter в этот increment.
+- [ ] Подключить macOS MCP OAuth к общему `WebAuthenticationClient`:
+  - заменить временный loopback listener;
+  - подключить `MCPAuthorizationCoordinator` к per-server runtime и remote `MCPServerSession`;
+  - отражать generic authorization state в server snapshot без привязки к конкретному endpoint;
+  - добавить facade actions `signIn(serverName)` и `signOut(serverName)`;
+  - background reload не создаёт interactive authorizer, не запускает DCR и не открывает browser;
+  - `Sign in` запускается только пользователем и после OAuth выполняет `initialize` и `tools/list`;
+  - сохранить explicit `Sign in`, cancellation и sign-out cleanup;
+  - `Sign out` очищает in-memory tokens, disconnects session и возвращает `signInRequired`;
+  - literal `Authorization` продолжает работать без автоматического OAuth flow;
+  - оставить MCP discovery, PKCE, CIMD/DCR, exchange и refresh во Swift SDK.
 - [ ] Подключить server-level toggle:
   - preference хранится отдельно от `mcp.json` по stable `serverName`;
   - новая server entry по умолчанию включена;
@@ -284,8 +366,7 @@ Runtime failure одной server entry не блокирует inspection ос�
   - server name;
   - ready/error/loading status glyph;
   - tools count;
-  - expandable tool names;
-  - `Sign in` / `Sign out` для OAuth remote entry.
+  - expandable tool names.
 
 Границы Phase 1:
 
@@ -294,6 +375,19 @@ Runtime failure одной server entry не блокирует inspection ос�
 - individual tool enable toggles не добавляются;
 - OAuth tokens не персистятся;
 - MCP tools не включаются в inference/tool loop.
+
+Будущий iOS platform increment:
+
+- добавляет iOS Associated Domains entitlement и live adapter общего `WebAuthenticationClient`;
+- использует тот же HTTPS callback для локальных iOS authorization consumers;
+- подключается только к MCP sessions локального iOS runtime;
+- не раскрывает и не проксирует MCP servers, config, status или OAuth server runtime.
+
+Будущий provider authorization consumer:
+
+- использует общий `WebAuthenticationClient` только для browser/callback lifecycle;
+- сохраняет provider-specific client ID, scopes, code/state validation, token exchange и storage в provider boundary;
+- не зависит от MCP client metadata или MCP SDK.
 
 ### Phase 2 — User-facing enable/disable controls
 
