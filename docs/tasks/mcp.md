@@ -247,7 +247,7 @@ Runtime failure одной server entry не блокирует inspection ос�
 - [x] Обновить tests для lookup `node`, `npx` и произвольной команды.
 - [x] Реализовать local `MCPStdioProcess` и stdio bridge к Swift SDK.
 - [x] Подключить SDK `HTTPClientTransport` с literal headers.
-- [ ] Реализовать OAuth authorization coordinator:
+- [x] Реализовать OAuth authorization coordinator:
   - in-memory token storage;
   - explicit `Sign in`;
   - loopback callback;

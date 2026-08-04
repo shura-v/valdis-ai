@@ -174,6 +174,10 @@ enum AppErrorCode: Equatable, Sendable {
         case invalidEnvValue = "invalid_env_value"
         case invalidURLValue = "invalid_url_value"
         case invalidHeadersValue = "invalid_headers_value"
+        case authorizationNotPrepared = "authorization_not_prepared"
+        case authorizationBrowserOpenFailed = "authorization_browser_open_failed"
+        case authorizationCallbackListenerFailed = "authorization_callback_listener_failed"
+        case authorizationCallbackTimedOut = "authorization_callback_timed_out"
     }
 
     enum Storage: String, Sendable {
@@ -572,6 +576,14 @@ extension AppErrorCode {
             return "Each remote MCP server URL must be a valid HTTP or HTTPS URL."
         case .mcp(.invalidHeadersValue):
             return "Each MCP server headers value must be a JSON object of strings."
+        case .mcp(.authorizationNotPrepared):
+            return "MCP authorization wasn't started."
+        case .mcp(.authorizationBrowserOpenFailed):
+            return "Couldn't open the browser for MCP authorization."
+        case .mcp(.authorizationCallbackListenerFailed):
+            return "Couldn't start the MCP authorization callback."
+        case .mcp(.authorizationCallbackTimedOut):
+            return "MCP authorization timed out."
         case .storage(.conversationListFailed):
             return "Couldn't load the conversation list."
         case .storage(.conversationRenameFailed):
@@ -694,6 +706,14 @@ extension AppErrorCode {
                 return "Install the command or provide an absolute executable path in mcp.json."
             case .mcp(.processLaunchFailed):
                 return "Check the local server command, arguments, and environment, then try again."
+            case .mcp(.authorizationNotPrepared):
+                return "Press Sign in and try again."
+            case .mcp(.authorizationBrowserOpenFailed):
+                return "Check your default browser and press Sign in again."
+            case .mcp(.authorizationCallbackListenerFailed):
+                return "Check local network access and press Sign in again."
+            case .mcp(.authorizationCallbackTimedOut):
+                return "Press Sign in and complete authorization in the browser."
             case .mcp(.openFailed):
                 return "Open the file manually from Application Support and try again."
             case .mcp(.readFailed), .mcp(.writeFailed):
