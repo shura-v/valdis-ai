@@ -1,3 +1,6 @@
+## 2026-08-04 12:05 – Keep TTS test stream iteration actor-isolated
+- Used the actor-aware async iterator API in TTS session tests for Swift 6.4 concurrency checking.
+
 ## 2026-08-04 12:05 – Add MCP OAuth authorization coordinator
 - Added explicit MCP sign-in through the default browser with a one-time loopback callback.
 - Kept OAuth tokens in memory and invalidated retired token storage after sign-out to block late SDK writes.
