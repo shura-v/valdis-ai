@@ -267,17 +267,17 @@ Runtime failure одной server entry не блокирует inspection ос�
   - error `HelpButton` с `questionmark.circle` и server toggle справа;
   - transport address не отображается;
   - error popover показывает `AppError.summary` и `recovery`.
-  - текущий static UI mock берёт ready, error и loading rows из `MCPServerRowMocks`.
+  - preview client предоставляет ready, error и loading snapshots.
+- [x] Реализовать `MCPServersClient` facade для parse/validate/connect/list-tools flow.
+- [x] Подключить server snapshots к `ToolsSettingsFeature`:
+  - перенести mock snapshots в mock/preview implementation `MCPServersClient`;
+  - live MCP-вкладка получает rows только через `MCPServersClient`;
+  - передавать server name, status и enabled state из snapshot.
 - [ ] Подключить server-level toggle:
   - preference хранится отдельно от `mcp.json` по stable `serverName`;
   - новая server entry по умолчанию включена;
   - enabled server запускает inspection session;
   - disabled server disconnects session.
-- [ ] Реализовать `MCPServersClient` facade для parse/validate/connect/list-tools flow.
-- [ ] Подключить server snapshots к `ToolsSettingsFeature`:
-  - перенести mock snapshots в mock/preview implementation `MCPServersClient`;
-  - live MCP-вкладка получает rows только через `MCPServersClient`;
-  - передавать server name, status и enabled state из snapshot.
 - [ ] Расширить MCP-вкладку server inspection:
   - сделать server row expandable;
   - в этом же инкременте перенести status вправо в `[?] [status] [toggle]`;
@@ -370,21 +370,20 @@ Phase 4 начинается после working Phase 3 и отдельного 
 - перечитывает `mcp.json`;
 - выполняет config validation;
 - независимо создаёт local/remote server inspection sessions;
+- сразу публикует все server rows в `loading` и обновляет каждую по мере готовности;
 - выполняет `initialize` и `tools/list` там, где connection/auth state это позволяет;
 - не открывает OAuth browser автоматически.
 
-Текущий static UI increment:
+Текущий compact UI increment:
 
-- rows берутся из `MCPServerRowMocks`;
+- live rows берутся из `MCPServersClient` snapshots;
+- preview rows берутся из preview implementation `MCPServersClient`;
 - status glyph и server name находятся слева;
 - error `HelpButton` и server toggle находятся справа;
 - transport address не отображается;
 
 Expandable snapshot increment:
 
-- live rows берутся из `MCPServersClient` snapshots;
-- static mocks переезжают в mock/preview implementation `MCPServersClient`;
-- production implementation отдаёт реальные server snapshots;
 - server name остаётся слева;
 - error `HelpButton`, status glyph и server toggle формируют правый блок `[?] [status] [toggle]`;
 - tools count;
