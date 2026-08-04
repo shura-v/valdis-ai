@@ -178,6 +178,8 @@ enum AppErrorCode: Equatable, Sendable {
         case authorizationBrowserOpenFailed = "authorization_browser_open_failed"
         case authorizationCallbackListenerFailed = "authorization_callback_listener_failed"
         case authorizationCallbackTimedOut = "authorization_callback_timed_out"
+        case initializationFailed = "initialization_failed"
+        case toolsListFailed = "tools_list_failed"
     }
 
     enum Storage: String, Sendable {
@@ -584,6 +586,10 @@ extension AppErrorCode {
             return "Couldn't start the MCP authorization callback."
         case .mcp(.authorizationCallbackTimedOut):
             return "MCP authorization timed out."
+        case .mcp(.initializationFailed):
+            return "Couldn't connect to the MCP server."
+        case .mcp(.toolsListFailed):
+            return "Couldn't load tools from the MCP server."
         case .storage(.conversationListFailed):
             return "Couldn't load the conversation list."
         case .storage(.conversationRenameFailed):
@@ -714,6 +720,8 @@ extension AppErrorCode {
                 return "Check local network access and press Sign in again."
             case .mcp(.authorizationCallbackTimedOut):
                 return "Press Sign in and complete authorization in the browser."
+            case .mcp(.initializationFailed), .mcp(.toolsListFailed):
+                return "Check the server configuration and try again."
             case .mcp(.openFailed):
                 return "Open the file manually from Application Support and try again."
             case .mcp(.readFailed), .mcp(.writeFailed):

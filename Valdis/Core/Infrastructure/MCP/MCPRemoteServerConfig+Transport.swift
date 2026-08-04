@@ -3,7 +3,8 @@ import MCP
 
 extension MCPRemoteServerConfig {
     func makeHTTPClientTransport(
-        configuration: URLSessionConfiguration = .default
+        configuration: URLSessionConfiguration = .default,
+        authorizer: (any HTTPClientAuthorizer)? = nil
     ) -> HTTPClientTransport {
         let sdkOwnedHeaderNames = Self.sdkOwnedHeaderNames
         let literalHeaders = headers
@@ -17,6 +18,7 @@ extension MCPRemoteServerConfig {
         return HTTPClientTransport(
             endpoint: url,
             configuration: configuration,
+            authorizer: authorizer,
             requestModifier: { request in
                 var modifiedRequest = request
                 for (name, value) in literalHeaders {

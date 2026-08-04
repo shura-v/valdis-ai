@@ -143,8 +143,8 @@ Entry может явно задавать статическую авториз
 
 - header передаётся буквально;
 - автоматический OAuth flow не запускается;
-- ответ `401` отображается как ошибка static authorization;
-- пользователь обновляет credential вручную в `mcp.json`.
+- terminal HTTP/auth errors отображаются как session failure от Swift SDK;
+- Valdis не реконструирует `401`/`403` из SDK error strings.
 
 Остальные headers, включая иллюстративный `X-API-Key`, могут использоваться совместно с OAuth.
 
@@ -161,7 +161,7 @@ OAuth является обязательной частью Phase 1 для remo
 Interactive flow:
 
 1. Background reload/connect может использовать уже существующий in-memory token.
-2. Отсутствие usable token переводит server row в `signInRequired`.
+2. Background reload/connect не открывает browser автоматически.
 3. Browser открывается только после пользовательского `Sign in`.
 4. Valdis поднимает одноразовый loopback callback на `127.0.0.1:<port>`.
 5. `OAuthAuthorizationDelegate` возвращает callback URL в Swift SDK.
@@ -177,7 +177,7 @@ Token policy Phase 1:
 - `Disconnect` закрывает session;
 - `Sign out` очищает in-memory OAuth state.
 
-Сервер без usable standard discovery/registration получает явный authorization failure. Ручные OAuth endpoint overrides и pre-registered confidential client secrets не входят в Phase 1.
+Valdis не дублирует HTTP challenge/retry state Swift SDK. Terminal authorization errors, которые SDK возвращает как общий `MCPError`, остаются session failures. Ручные OAuth endpoint overrides и pre-registered confidential client secrets не входят в Phase 1.
 
 ## Layer boundaries
 
@@ -252,7 +252,7 @@ Runtime failure одной server entry не блокирует inspection ос�
   - explicit `Sign in`;
   - loopback callback;
   - sign-out cleanup.
-- [ ] Реализовать `MCPServerSession`:
+- [x] Реализовать `MCPServerSession`:
   - владеет `Client` и transport;
   - local session также владеет `Process`;
   - хранит initialize result;
@@ -391,4 +391,4 @@ Expandable snapshot increment:
 - expandable tool names;
 - user-triggered OAuth actions.
 
-Failure конкретной server entry отображается в её row. Остальные entries продолжают загружаться независимо. Config validation errors и runtime/auth failures остаются разными типами состояния.
+Failure конкретной server entry отображается в её row. Остальные entries продолжают загружаться независимо. Config validation errors и runtime session failures остаются разными типами состояния; HTTP auth classification остаётся ответственностью Swift SDK.
