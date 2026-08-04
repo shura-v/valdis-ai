@@ -553,7 +553,7 @@ private actor AsyncStreamIteratorBox<Element: Sendable> {
 
     func next() async -> Element? {
         var currentIterator = iterator
-        let value = await currentIterator.next()
+        let value = await currentIterator.next(isolation: self)
         iterator = currentIterator
         return value
     }
