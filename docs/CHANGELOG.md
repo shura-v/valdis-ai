@@ -1,3 +1,7 @@
+## 2026-08-04 16:27 – Inspect MCP servers in Tools setup
+- Added parallel MCP server inspection with incremental ready, error, and loading snapshots so a stalled server does not block its peers.
+- Replaced static MCP rows with live `mcp.json` results while keeping sample states in the preview client.
+
 ## 2026-08-04 12:05 – Keep TTS test stream iteration actor-isolated
 - Used the actor-aware async iterator API in TTS session tests for Swift 6.4 concurrency checking.
 

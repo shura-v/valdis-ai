@@ -364,6 +364,7 @@ struct ToolsSetupView: View {
         .opacity(isServerToolsToggleEnabled ? 1 : 0.303)
     }
 
+    #if os(macOS)
     private var mcpServersSection: some View {
         Section {
             HStack(spacing: 12) {
@@ -396,10 +397,10 @@ struct ToolsSetupView: View {
                     .foregroundStyle(.red)
             }
 
-            ForEach(MCPServerRowMocks.setup) { server in
+            ForEach(store.mcpServers, id: \.serverName) { server in
                 MCPServerRowView(
-                    name: server.name,
-                    status: server.status,
+                    name: server.serverName,
+                    status: server.status.rowStatus,
                     isEnabled: server.isEnabled
                 )
             }
@@ -416,6 +417,7 @@ struct ToolsSetupView: View {
             }
         }
     }
+    #endif
 
     private var isServerToolsToggleEnabled: Bool {
         capabilityStore.state.entry(for: .llm).provider?.kind == .serverBacked
@@ -505,3 +507,18 @@ struct ToolsSetupView: View {
         )
     }
 }
+
+#if os(macOS)
+private extension MCPServerSnapshot.Status {
+    var rowStatus: MCPServerRowStatus {
+        switch self {
+        case .ready:
+            return .ready
+        case let .failed(error):
+            return .failed(error)
+        case .loading:
+            return .loading
+        }
+    }
+}
+#endif

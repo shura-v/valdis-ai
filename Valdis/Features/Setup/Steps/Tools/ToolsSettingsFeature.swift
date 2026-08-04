@@ -12,6 +12,9 @@ struct ToolsSettingsFeature {
         var locationAuthorizationStatus: LocationAuthorizationStatus = .denied
         var mcpConfigFileURL: URL?
         var mcpConfigError: AppError?
+        #if os(macOS)
+        var mcpServers: [MCPServerSnapshot] = []
+        #endif
         var webSearchProviderKind: WebSearchProviderKind = .searxng
         var webSearchSearXNGBaseURL = ""
         var webSearchSearXNGAuthMode: SearXNGAuthMode = .none
@@ -94,7 +97,11 @@ struct ToolsSettingsFeature {
         case testWebSearch
         case webSearchTestResponse(Result<Int, AppError>)
         case reloadMCPConfig
+        #if os(macOS)
+        case reloadMCPConfigResponse(Result<MCPServersSnapshot, AppError>)
+        #else
         case reloadMCPConfigResponse(Result<MCPConfigFileSnapshot, AppError>)
+        #endif
         case editMCPConfig
         case editMCPConfigSucceeded
         case editMCPConfigFailed(AppError)
@@ -111,6 +118,10 @@ struct ToolsSettingsFeature {
     private var locationAuthorization
     @Dependency(\.mcpConfigFileClient)
     private var mcpConfigFileClient
+    #if os(macOS)
+    @Dependency(\.mcpServersClient)
+    private var mcpServersClient
+    #endif
     @Dependency(\.webSearchClient)
     private var webSearchClient
     @Dependency(\.clientToolCatalogInvalidation)
@@ -119,6 +130,9 @@ struct ToolsSettingsFeature {
     private enum CancelID: Hashable {
         case locationAuthorizationObservation
         case webSearchTest
+        #if os(macOS)
+        case mcpReload
+        #endif
     }
 
     var body: some ReducerOf<Self> {
@@ -361,6 +375,28 @@ struct ToolsSettingsFeature {
                 return .none
 
             case .reloadMCPConfig:
+                #if os(macOS)
+                state.mcpConfigError = nil
+                state.mcpServers = state.mcpServers.map { server in
+                    MCPServerSnapshot(
+                        serverName: server.serverName,
+                        isEnabled: server.isEnabled,
+                        status: .loading
+                    )
+                }
+                return .run { [mcpServersClient] send in
+                    do {
+                        try await mcpServersClient.reload { snapshot in
+                            guard Task.isCancelled == false else { return }
+                            await send(.reloadMCPConfigResponse(.success(snapshot)))
+                        }
+                    } catch {
+                        guard Task.isCancelled == false else { return }
+                        await send(.reloadMCPConfigResponse(.failure(AppError.from(error))))
+                    }
+                }
+                .cancellable(id: CancelID.mcpReload, cancelInFlight: true)
+                #else
                 return .run { [mcpConfigFileClient] send in
                     do {
                         let snapshot = try await mcpConfigFileClient.reload()
@@ -369,14 +405,21 @@ struct ToolsSettingsFeature {
                         await send(.reloadMCPConfigResponse(.failure(AppError.from(error))))
                     }
                 }
+                #endif
 
             case let .reloadMCPConfigResponse(.success(snapshot)):
                 state.mcpConfigFileURL = snapshot.fileURL
                 state.mcpConfigError = nil
+                #if os(macOS)
+                state.mcpServers = snapshot.servers
+                #endif
                 return .none
 
             case let .reloadMCPConfigResponse(.failure(error)):
                 state.mcpConfigError = error
+                #if os(macOS)
+                state.mcpServers = []
+                #endif
                 return .none
 
             case .editMCPConfig:

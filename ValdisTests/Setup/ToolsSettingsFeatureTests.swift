@@ -1,10 +1,86 @@
 import ComposableArchitecture
+import Foundation
 import XCTest
 
 @testable import Valdis
 
 @MainActor
 final class ToolsSettingsFeatureTests: XCTestCase {
+    #if os(macOS)
+    func testReloadMCPConfigPublishesClientSnapshots() async {
+        let fileURL = URL(fileURLWithPath: "/tmp/mcp.json")
+        let serverError = AppError(code: .mcp(.processLaunchFailed))
+        let previousError = AppError(code: .mcp(.invalidJSON))
+        let previousServer = MCPServerSnapshot(
+            serverName: "Previous",
+            isEnabled: true,
+            status: .failed(previousError)
+        )
+        let loadedServer = MCPServerSnapshot(
+            serverName: "Filesystem",
+            isEnabled: true,
+            status: .failed(serverError)
+        )
+        let snapshot = MCPServersSnapshot(
+            fileURL: fileURL,
+            servers: [loadedServer]
+        )
+        var initialState = ToolsSettingsFeature.State()
+        initialState.mcpConfigError = previousError
+        initialState.mcpServers = [previousServer]
+        let store = TestStore(initialState: initialState) {
+            ToolsSettingsFeature()
+        } withDependencies: {
+            $0.mcpServersClient = MCPServersClient(
+                reload: { update in await update(snapshot) },
+                disconnectAll: {}
+            )
+        }
+
+        await store.send(.reloadMCPConfig) {
+            $0.mcpConfigError = nil
+            $0.mcpServers = [
+                MCPServerSnapshot(
+                    serverName: "Previous",
+                    isEnabled: true,
+                    status: .loading
+                )
+            ]
+        }
+
+        await store.receive(.reloadMCPConfigResponse(.success(snapshot))) {
+            $0.mcpConfigFileURL = fileURL
+            $0.mcpServers = [loadedServer]
+        }
+    }
+
+    func testReloadMCPConfigClearsRowsForConfigFailure() async {
+        let error = AppError(code: .mcp(.invalidJSON))
+        let existingServer = MCPServerSnapshot(
+            serverName: "Filesystem",
+            isEnabled: true,
+            status: .loading
+        )
+        var initialState = ToolsSettingsFeature.State()
+        initialState.mcpServers = [existingServer]
+        let store = TestStore(initialState: initialState) {
+            ToolsSettingsFeature()
+        } withDependencies: {
+            $0.mcpServersClient = MCPServersClient(
+                reload: { _ in throw error },
+                disconnectAll: {}
+            )
+        }
+
+        await store.send(.reloadMCPConfig)
+
+        await store.receive(.reloadMCPConfigResponse(.failure(error))) {
+            $0.mcpConfigError = error
+            $0.mcpServers = []
+        }
+    }
+    #endif
+
     func testAppSettingsSnapshotLoadsIndividualToolSettings() async {
         let store = TestStore(initialState: ToolsSettingsFeature.State()) {
             ToolsSettingsFeature()
