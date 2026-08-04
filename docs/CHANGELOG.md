@@ -1,3 +1,7 @@
+## 2026-08-04 12:05 – Add MCP OAuth authorization coordinator
+- Added explicit MCP sign-in through the default browser with a one-time loopback callback.
+- Kept OAuth tokens in memory and invalidated retired token storage after sign-out to block late SDK writes.
+
 ## 2026-08-03 23:12 – Prototype MCP server status rows
 - Added a compact static MCP row prototype with ready, error, and loading indicators plus server toggle placement.
 - Added inline AppError guidance for the error-row layout while snapshot-driven live rows remain a separate task step.
