@@ -1,4 +1,0 @@
-interface:
-  display_name: "Valdis Tests"
-  short_description: "Write deterministic Swift and TCA tests"
-  default_prompt: "Use $valdis-tests to add or fix focused tests in valdis-swift."
