@@ -1,3 +1,0 @@
-interface:
-  display_name: "Valdis OpenAI-Compatible Provider"
-  short_description: "Active only in ~/git/valdis repos; onboard OpenAI-compatible LLM providers in valdis-swift"
