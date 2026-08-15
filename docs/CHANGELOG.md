@@ -1,3 +1,7 @@
+## 2026-08-16 00:14 – Prepare shared MCP OAuth callback architecture
+- Added the shared `valdis.app` associated domains required for the claimed HTTPS OAuth callback on macOS and iOS.
+- Finalized the MCP source plan around typed inspection results, source-scoped SDK authorizers, stale-result rejection, and transient local/server runtime switching.
+
 ## 2026-08-04 16:27 – Inspect MCP servers in Tools setup
 - Added parallel MCP server inspection with incremental ready, error, and loading snapshots so a stalled server does not block its peers.
 - Replaced static MCP rows with live `mcp.json` results while keeping sample states in the preview client.
