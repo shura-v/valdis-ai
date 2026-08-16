@@ -1,28 +1,28 @@
 import SwiftUI
 
-enum MCPServerRowStatus: Equatable, Sendable {
-    case ready
-    case failed(AppError)
-    case loading
-}
-
 struct MCPServerRowView: View {
-    let name: String
-    let status: MCPServerRowStatus
-    let isEnabled: Bool
+    let row: MCPToolSourceRow
+    let signIn: () -> Void
+    let signOut: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             statusIndicator
 
-            Text(name)
-                .font(.headline)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.serverName)
+                    .font(.headline)
+
+                Text(statusDescription)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
 
             Spacer(minLength: 12)
 
-            if case let .failed(appError) = status {
+            if case let .failed(appError) = row.state {
                 HelpButton(
-                    accessibilityLabel: "\(name) error details",
+                    accessibilityLabel: "\(row.serverName) error details",
                     sheetHeight: 220,
                     systemImage: "questionmark.circle",
                     imageScale: .large
@@ -34,26 +34,43 @@ struct MCPServerRowView: View {
                         Text(recovery)
                             .foregroundStyle(.secondary)
                     }
+
+                    if let debugDetails = appError.debugDetails, debugDetails.isEmpty == false {
+                        Text(debugDetails)
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                 }
             }
 
-            Toggle("Enable \(name)", isOn: .constant(isEnabled))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .allowsHitTesting(false)
+            if row.canSignIn {
+                Button("Sign in", action: signIn)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            } else if row.canSignOut {
+                Button("Sign out", action: signOut)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
         }
         .padding(.vertical, 4)
     }
 
     @ViewBuilder
     private var statusIndicator: some View {
-        switch status {
+        switch row.state {
         case .ready:
             statusImage(
                 "checkmark.circle.fill",
                 title: "Ready",
                 tint: .green
+            )
+        case .notAuthorized:
+            statusImage(
+                "person.crop.circle.badge.exclamationmark",
+                title: "Sign in required",
+                tint: .orange
             )
         case .failed:
             statusImage(
@@ -67,6 +84,25 @@ struct MCPServerRowView: View {
                 .frame(width: 16, height: 16)
                 .help("Loading")
                 .accessibilityLabel("Loading")
+        }
+    }
+
+    private var statusDescription: String {
+        switch row.state {
+        case .loading:
+            return "Inspecting…"
+        case let .ready(tools, access):
+            let toolCount = tools.count == 1 ? "1 tool" : "\(tools.count) tools"
+            switch access {
+            case .public:
+                return "\(toolCount) · Public access"
+            case .signedIn:
+                return "\(toolCount) · Signed in"
+            }
+        case .notAuthorized:
+            return "Sign in required"
+        case let .failed(appError):
+            return appError.summary
         }
     }
 

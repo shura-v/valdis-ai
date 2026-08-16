@@ -12,9 +12,9 @@ struct ToolsSettingsFeature {
         var locationAuthorizationStatus: LocationAuthorizationStatus = .denied
         var mcpConfigFileURL: URL?
         var mcpConfigError: AppError?
-        #if os(macOS)
-        var mcpServers: [MCPServerSnapshot] = []
-        #endif
+        var mcpRuntimeSelection: MCPRuntimeSelection = .local
+        var hasResolvedMCPRuntimeSelection = false
+        var mcpToolSourceRows: [MCPToolSourceRow] = []
         var webSearchProviderKind: WebSearchProviderKind = .searxng
         var webSearchSearXNGBaseURL = ""
         var webSearchSearXNGAuthMode: SearXNGAuthMode = .none
@@ -79,6 +79,7 @@ struct ToolsSettingsFeature {
     enum Action: Equatable {
         case task
         case appSettingsChanged(AppSettingsSnapshot)
+        case mcpRuntimeSelectionChanged(MCPRuntimeSelection)
         case setLocalToolEnabled(String, Bool)
         case setUseServerTools(Bool)
         case setWebSearchEnabled(Bool)
@@ -97,11 +98,14 @@ struct ToolsSettingsFeature {
         case testWebSearch
         case webSearchTestResponse(Result<Int, AppError>)
         case reloadMCPConfig
-        #if os(macOS)
-        case reloadMCPConfigResponse(Result<MCPServersSnapshot, AppError>)
-        #else
         case reloadMCPConfigResponse(Result<MCPConfigFileSnapshot, AppError>)
-        #endif
+        case mcpToolSourceResponse(
+            serverName: String,
+            inspectionID: UUID,
+            result: Result<MCPToolSourceInspection, AppError>
+        )
+        case signInMCPToolSource(serverName: String)
+        case signOutMCPToolSource(serverName: String)
         case editMCPConfig
         case editMCPConfigSucceeded
         case editMCPConfigFailed(AppError)
@@ -118,21 +122,20 @@ struct ToolsSettingsFeature {
     private var locationAuthorization
     @Dependency(\.mcpConfigFileClient)
     private var mcpConfigFileClient
-    #if os(macOS)
-    @Dependency(\.mcpServersClient)
-    private var mcpServersClient
-    #endif
+    @Dependency(\.mcpToolSourceClient)
+    private var mcpToolSourceClient
     @Dependency(\.webSearchClient)
     private var webSearchClient
     @Dependency(\.clientToolCatalogInvalidation)
     private var clientToolCatalogInvalidation
+    @Dependency(\.uuid)
+    private var uuid
 
     private enum CancelID: Hashable {
         case locationAuthorizationObservation
         case webSearchTest
-        #if os(macOS)
         case mcpReload
-        #endif
+        case mcpToolSource(String)
     }
 
     var body: some ReducerOf<Self> {
@@ -146,8 +149,7 @@ struct ToolsSettingsFeature {
                         }
                     }
                     .cancellable(id: CancelID.locationAuthorizationObservation, cancelInFlight: true),
-                    .send(.loadWebSearchSettings),
-                    .send(.reloadMCPConfig)
+                    .send(.loadWebSearchSettings)
                 )
 
             case let .appSettingsChanged(snapshot):
@@ -156,6 +158,28 @@ struct ToolsSettingsFeature {
                 state.webSearchEnabled = snapshot.webSearchEnabled
                 state.hasLoadedSettings = true
                 return .none
+
+            case let .mcpRuntimeSelectionChanged(selection):
+                let hadSelection = state.hasResolvedMCPRuntimeSelection
+                let previousSelection = state.mcpRuntimeSelection
+                guard hadSelection == false || previousSelection != selection else {
+                    return .none
+                }
+
+                let rows = state.mcpToolSourceRows
+                state.mcpRuntimeSelection = selection
+                state.hasResolvedMCPRuntimeSelection = true
+
+                switch selection {
+                case .local:
+                    return .send(.reloadMCPConfig)
+                case .server:
+                    state.mcpToolSourceRows = replacingInspectionIDs(in: rows)
+                    return .merge(
+                        .cancel(id: CancelID.mcpReload),
+                        cancelMCPToolSourceEffects(for: rows)
+                    )
+                }
 
             case let .setLocalToolEnabled(id, isEnabled):
                 let shouldRequestLocationAuthorization = (
@@ -375,54 +399,98 @@ struct ToolsSettingsFeature {
                 return .none
 
             case .reloadMCPConfig:
-                #if os(macOS)
+                guard state.hasResolvedMCPRuntimeSelection,
+                      state.mcpRuntimeSelection == .local else {
+                    return .none
+                }
+                let rows = state.mcpToolSourceRows
                 state.mcpConfigError = nil
-                state.mcpServers = state.mcpServers.map { server in
-                    MCPServerSnapshot(
-                        serverName: server.serverName,
-                        isEnabled: server.isEnabled,
-                        status: .loading
-                    )
-                }
-                return .run { [mcpServersClient] send in
-                    do {
-                        try await mcpServersClient.reload { snapshot in
-                            guard Task.isCancelled == false else { return }
-                            await send(.reloadMCPConfigResponse(.success(snapshot)))
-                        }
-                    } catch {
-                        guard Task.isCancelled == false else { return }
-                        await send(.reloadMCPConfigResponse(.failure(AppError.from(error))))
-                    }
-                }
-                .cancellable(id: CancelID.mcpReload, cancelInFlight: true)
-                #else
-                return .run { [mcpConfigFileClient] send in
-                    do {
-                        let snapshot = try await mcpConfigFileClient.reload()
-                        await send(.reloadMCPConfigResponse(.success(snapshot)))
-                    } catch {
-                        await send(.reloadMCPConfigResponse(.failure(AppError.from(error))))
-                    }
-                }
-                #endif
+                state.mcpToolSourceRows = replacingInspectionIDs(in: rows)
+                return .merge(
+                    cancelMCPToolSourceEffects(for: rows),
+                    reloadMCPConfigEffect()
+                )
 
             case let .reloadMCPConfigResponse(.success(snapshot)):
+                guard state.mcpRuntimeSelection == .local else {
+                    return .none
+                }
+                let descriptors = Self.mcpToolSourceDescriptors(from: snapshot)
+                let rows = descriptors.map {
+                    MCPToolSourceRow(inspecting: $0, inspectionID: uuid.next())
+                }
                 state.mcpConfigFileURL = snapshot.fileURL
                 state.mcpConfigError = nil
-                #if os(macOS)
-                state.mcpServers = snapshot.servers
-                #endif
-                return .none
+                state.mcpToolSourceRows = rows
+                return inspectMCPToolSources(rows)
 
             case let .reloadMCPConfigResponse(.failure(error)):
+                guard state.mcpRuntimeSelection == .local else {
+                    return .none
+                }
                 state.mcpConfigError = error
-                #if os(macOS)
-                state.mcpServers = []
-                #endif
+                state.mcpToolSourceRows = []
                 return .none
 
+            case let .mcpToolSourceResponse(serverName, inspectionID, result):
+                guard state.mcpRuntimeSelection == .local,
+                      let rowIndex = state.mcpToolSourceRows.firstIndex(where: {
+                          $0.serverName == serverName && $0.inspectionID == inspectionID
+                      }) else {
+                    return .none
+                }
+
+                switch result {
+                case let .success(.ready(tools, access)):
+                    state.mcpToolSourceRows[rowIndex].state = .ready(
+                        tools: tools,
+                        access: access
+                    )
+                case .success(.authorizationRequired):
+                    state.mcpToolSourceRows[rowIndex].state = .notAuthorized
+                case let .failure(error):
+                    if error.code == .mcp(.authorizationCancelled) {
+                        state.mcpToolSourceRows[rowIndex].state = .notAuthorized
+                    } else {
+                        state.mcpToolSourceRows[rowIndex].state = .failed(error)
+                    }
+                }
+                return .none
+
+            case let .signInMCPToolSource(serverName):
+                guard state.mcpRuntimeSelection == .local,
+                      let rowIndex = state.mcpToolSourceRows.firstIndex(where: {
+                          $0.serverName == serverName
+                      }),
+                      state.mcpToolSourceRows[rowIndex].canSignIn else {
+                    return .none
+                }
+                let row = MCPToolSourceRow(
+                    inspecting: state.mcpToolSourceRows[rowIndex].descriptor,
+                    inspectionID: uuid.next()
+                )
+                state.mcpToolSourceRows[rowIndex] = row
+                return signInMCPToolSourceEffect(row)
+
+            case let .signOutMCPToolSource(serverName):
+                guard state.mcpRuntimeSelection == .local,
+                      let rowIndex = state.mcpToolSourceRows.firstIndex(where: {
+                          $0.serverName == serverName
+                      }),
+                      state.mcpToolSourceRows[rowIndex].canSignOut else {
+                    return .none
+                }
+                let row = MCPToolSourceRow(
+                    inspecting: state.mcpToolSourceRows[rowIndex].descriptor,
+                    inspectionID: uuid.next()
+                )
+                state.mcpToolSourceRows[rowIndex] = row
+                return signOutMCPToolSourceEffect(row)
+
             case .editMCPConfig:
+                guard state.mcpRuntimeSelection == .local else {
+                    return .none
+                }
                 return .run { [mcpConfigFileClient] send in
                     do {
                         try await mcpConfigFileClient.openInDefaultEditor()
@@ -444,6 +512,11 @@ struct ToolsSettingsFeature {
 }
 
 extension ToolsSettingsFeature {
+    enum MCPRuntimeSelection: Hashable, Sendable {
+        case local
+        case server
+    }
+
     enum WebSearchTestStatus: Equatable, Sendable {
         case idle
         case running
@@ -464,6 +537,155 @@ extension ToolsSettingsFeature {
         case clearBraveAPIKey
         case saveSearXNGBearerToken
         case clearSearXNGBearerToken
+    }
+
+    private static func mcpToolSourceDescriptors(
+        from snapshot: MCPConfigFileSnapshot
+    ) -> [MCPToolSourceDescriptor] {
+        snapshot.config.servers
+            .map { serverName, config in
+                MCPToolSourceDescriptor(serverName: serverName, config: config)
+            }
+            .sorted { $0.serverName < $1.serverName }
+    }
+
+    private func replacingInspectionIDs(
+        in rows: [MCPToolSourceRow]
+    ) -> [MCPToolSourceRow] {
+        rows.map { row in
+            var replacement = MCPToolSourceRow(
+                inspecting: row.descriptor,
+                inspectionID: uuid.next()
+            )
+            replacement.state = row.state
+            return replacement
+        }
+    }
+
+    private func reloadMCPConfigEffect() -> Effect<Action> {
+        .run { [mcpConfigFileClient, mcpToolSourceClient] send in
+            do {
+                let snapshot = try await mcpConfigFileClient.reload()
+                try Task.checkCancellation()
+                let descriptors = Self.mcpToolSourceDescriptors(from: snapshot)
+                await mcpToolSourceClient.reconcileAuthorization(descriptors)
+                try Task.checkCancellation()
+                await send(.reloadMCPConfigResponse(.success(snapshot)))
+            } catch is CancellationError {
+                return
+            } catch {
+                guard Task.isCancelled == false else { return }
+                await send(.reloadMCPConfigResponse(.failure(AppError.from(error))))
+            }
+        }
+        .cancellable(id: CancelID.mcpReload, cancelInFlight: true)
+    }
+
+    private func inspectMCPToolSources(
+        _ rows: [MCPToolSourceRow]
+    ) -> Effect<Action> {
+        .merge(rows.map(inspectMCPToolSourceEffect))
+    }
+
+    private func inspectMCPToolSourceEffect(
+        _ row: MCPToolSourceRow
+    ) -> Effect<Action> {
+        .run { [mcpToolSourceClient] send in
+            let result: Result<MCPToolSourceInspection, AppError>
+            do {
+                let inspection = try await mcpToolSourceClient.inspect(row.descriptor)
+                try Task.checkCancellation()
+                result = .success(inspection)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard Task.isCancelled == false else { return }
+                result = .failure(AppError.from(error))
+            }
+            await send(
+                .mcpToolSourceResponse(
+                    serverName: row.serverName,
+                    inspectionID: row.inspectionID,
+                    result: result
+                )
+            )
+        }
+        .cancellable(
+            id: CancelID.mcpToolSource(row.serverName),
+            cancelInFlight: true
+        )
+    }
+
+    private func signInMCPToolSourceEffect(
+        _ row: MCPToolSourceRow
+    ) -> Effect<Action> {
+        .run { [mcpToolSourceClient] send in
+            let result: Result<MCPToolSourceInspection, AppError>
+            do {
+                let inspection = try await mcpToolSourceClient.signIn(row.descriptor)
+                try Task.checkCancellation()
+                result = .success(inspection)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard Task.isCancelled == false else { return }
+                result = .failure(AppError.from(error))
+            }
+            await send(
+                .mcpToolSourceResponse(
+                    serverName: row.serverName,
+                    inspectionID: row.inspectionID,
+                    result: result
+                )
+            )
+        }
+        .cancellable(
+            id: CancelID.mcpToolSource(row.serverName),
+            cancelInFlight: true
+        )
+    }
+
+    private func signOutMCPToolSourceEffect(
+        _ row: MCPToolSourceRow
+    ) -> Effect<Action> {
+        .run { [mcpToolSourceClient] send in
+            await mcpToolSourceClient.signOut(row.descriptor)
+            guard Task.isCancelled == false else { return }
+
+            let result: Result<MCPToolSourceInspection, AppError>
+            do {
+                let inspection = try await mcpToolSourceClient.inspect(row.descriptor)
+                try Task.checkCancellation()
+                result = .success(inspection)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard Task.isCancelled == false else { return }
+                result = .failure(AppError.from(error))
+            }
+            await send(
+                .mcpToolSourceResponse(
+                    serverName: row.serverName,
+                    inspectionID: row.inspectionID,
+                    result: result
+                )
+            )
+        }
+        .cancellable(
+            id: CancelID.mcpToolSource(row.serverName),
+            cancelInFlight: true
+        )
+    }
+
+    private func cancelMCPToolSourceEffects(
+        for rows: [MCPToolSourceRow]
+    ) -> Effect<Action> {
+        guard rows.isEmpty == false else { return .none }
+        return .merge(
+            rows.map { row in
+                Effect<Action>.cancel(id: CancelID.mcpToolSource(row.serverName))
+            }
+        )
     }
 
     private func saveWebSearchSecret(

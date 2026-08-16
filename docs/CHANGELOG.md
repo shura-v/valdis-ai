@@ -1,3 +1,8 @@
+## 2026-08-16 02:52 – Simplify MCP tool sources
+- Replaced the aggregate MCP runtime with independent per-source inspection, progressive results, isolated failures, and fresh reload behavior.
+- Added source-scoped OAuth Sign in and Sign out with a shared claimed HTTPS callback on macOS and iOS, including actionable inline errors and detailed diagnostics in Help.
+- Preserved local MCP configuration and authorization while switching between local and server runtimes, with remote-source support on iOS and explicit local-process rejection there.
+
 ## 2026-08-16 00:14 – Prepare shared MCP OAuth callback architecture
 - Added the shared `valdis.app` associated domains required for the claimed HTTPS OAuth callback on macOS and iOS.
 - Finalized the MCP source plan around typed inspection results, source-scoped SDK authorizers, stale-result rejection, and transient local/server runtime switching.
