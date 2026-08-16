@@ -2,6 +2,12 @@ import Foundation
 import MCP
 
 extension MCPRemoteServerConfig {
+    var hasStaticAuthorizationHeader: Bool {
+        headers.keys.contains {
+            $0.caseInsensitiveCompare("Authorization") == .orderedSame
+        }
+    }
+
     func makeHTTPClientTransport(
         configuration: URLSessionConfiguration = .default,
         authorizer: (any HTTPClientAuthorizer)? = nil

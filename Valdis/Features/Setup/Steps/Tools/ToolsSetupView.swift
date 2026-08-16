@@ -5,9 +5,7 @@ import SwiftUI
 private enum ToolsSetupTab: Hashable {
     case localTools
     case webSearch
-    #if os(macOS)
     case mcp
-    #endif
 }
 
 struct ToolsSetupView: View {
@@ -49,10 +47,8 @@ struct ToolsSetupView: View {
                         localToolsSection
                     case .webSearch:
                         webSearchSection
-                    #if os(macOS)
                     case .mcp:
                         mcpServersSection
-                    #endif
                     }
 
                     #if os(iOS)
@@ -70,6 +66,9 @@ struct ToolsSetupView: View {
         .task(id: appSettingsSnapshot) {
             await store.send(.appSettingsChanged(appSettingsSnapshot)).finish()
         }
+        .task(id: mcpRuntimeSelection) {
+            await store.send(.mcpRuntimeSelectionChanged(mcpRuntimeSelection)).finish()
+        }
         .task {
             await store.send(.task).finish()
         }
@@ -81,10 +80,8 @@ struct ToolsSetupView: View {
                 .tag(ToolsSetupTab.localTools)
             Text("Web Search")
                 .tag(ToolsSetupTab.webSearch)
-            #if os(macOS)
-                Text("MCP")
-                    .tag(ToolsSetupTab.mcp)
-            #endif
+            Text("MCP")
+                .tag(ToolsSetupTab.mcp)
         }
         .pickerStyle(.segmented)
     }
@@ -347,31 +344,32 @@ struct ToolsSetupView: View {
     private var serverToolsSection: some View {
         Section("Server tools") {
             Toggle("Use server tools", isOn: useServerToolsBinding)
-                .disabled(isServerToolsToggleEnabled == false)
 
-            if isServerToolsToggleEnabled {
-                Text("Allows the connected server to contribute its own tools.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("Available when you’re connected to your Mac server.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("Allows the selected server runtime to supply its tools.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .opacity(isServerToolsToggleEnabled ? 1 : 0.303)
     }
 
-    #if os(macOS)
+    @ViewBuilder
     private var mcpServersSection: some View {
+        if mcpRuntimeSelection == .server {
+            serverToolsSection
+        }
+
+        localMCPToolSourcesSection
+    }
+
+    private var localMCPToolSourcesSection: some View {
         Section {
             HStack(spacing: 12) {
+                #if os(macOS)
                 Button("Edit mcp.json") {
                     store.send(.editMCPConfig)
                 }
                 .buttonStyle(.bordered)
+                #endif
 
                 Button(action: {
                     store.send(.reloadMCPConfig)
@@ -397,30 +395,44 @@ struct ToolsSetupView: View {
                     .foregroundStyle(.red)
             }
 
-            ForEach(store.mcpServers, id: \.serverName) { server in
+            ForEach(store.mcpToolSourceRows, id: \.serverName) { row in
                 MCPServerRowView(
-                    name: server.serverName,
-                    status: server.status.rowStatus,
-                    isEnabled: server.isEnabled
+                    row: row,
+                    signIn: {
+                        store.send(.signInMCPToolSource(serverName: row.serverName))
+                    },
+                    signOut: {
+                        store.send(.signOutMCPToolSource(serverName: row.serverName))
+                    }
                 )
             }
         } header: {
-            Text("MCP servers")
+            Text("Local MCP sources")
         } footer: {
             if store.mcpConfigError == nil {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Configure local and remote MCP servers in mcp.json.")
-                    Text("Local server runtimes must already be installed on the system.")
+                    if mcpRuntimeSelection == .server {
+                        Text(
+                            "Local MCP sources stay configured on this client and become active when you select a local runtime."
+                        )
+                    } else {
+                        Text("Configure local and remote MCP sources in mcp.json.")
+                        Text("Local command sources require macOS; remote sources work on macOS and iOS.")
+                    }
                     Link("MCP documentation", destination: AppEnvironment.shared.mcpHelpLink)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .disabled(mcpRuntimeSelection == .server)
+        .opacity(mcpRuntimeSelection == .server ? 0.303 : 1)
     }
-    #endif
 
-    private var isServerToolsToggleEnabled: Bool {
-        capabilityStore.state.entry(for: .llm).provider?.kind == .serverBacked
+    private var mcpRuntimeSelection: ToolsSettingsFeature.MCPRuntimeSelection {
+        if capabilityStore.state.entry(for: .llm).provider?.kind == .serverBacked {
+            return .server
+        }
+        return .local
     }
 
     private var appSettingsSnapshot: ToolsSettingsFeature.AppSettingsSnapshot {
@@ -507,18 +519,3 @@ struct ToolsSetupView: View {
         )
     }
 }
-
-#if os(macOS)
-private extension MCPServerSnapshot.Status {
-    var rowStatus: MCPServerRowStatus {
-        switch self {
-        case .ready:
-            return .ready
-        case let .failed(error):
-            return .failed(error)
-        case .loading:
-            return .loading
-        }
-    }
-}
-#endif

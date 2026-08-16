@@ -61,6 +61,10 @@ test:
 
 ### Сборка macOS (без archive/export)
 
+.PHONY: associated-domains-development
+associated-domains-development:
+	sudo swcutil developer-mode -e true
+
 .PHONY: debug
 debug:
 	xcodebuild build \

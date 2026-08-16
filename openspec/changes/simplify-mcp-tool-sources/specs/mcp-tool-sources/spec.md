@@ -106,9 +106,10 @@ The system SHALL use `https://valdis.app/oauth/callback` as the exact redirect U
 
 #### Scenario: Claimed HTTPS association is deployed
 - **WHEN** the app is distributed for macOS or iOS
-- **THEN** it declares `applinks:valdis.app`
+- **THEN** it declares `webcredentials:valdis.app` and `applinks:valdis.app`
 - **AND** `https://valdis.app/.well-known/apple-app-site-association` returns `200` without a redirect
-- **AND** its `application/json` body maps `C2C3NQGB9M.app.valdis` to `/oauth/callback`
+- **AND** its `application/json` body includes `C2C3NQGB9M.app.valdis` in `webcredentials`
+- **AND** its `applinks` entry maps `C2C3NQGB9M.app.valdis` to `/oauth/callback`
 
 ### Requirement: MCP operations stay with the local runtime owner
 The system SHALL perform source inspection and authorization on the same device that owns the local MCP runtime. A macOS local runtime SHALL support local stdio and remote Streamable HTTP sources. An iOS local runtime SHALL support remote Streamable HTTP sources only. A client connected to a server runtime SHALL treat that server's MCP configuration, status, and authorization as server-owned state.

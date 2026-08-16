@@ -117,7 +117,7 @@ Only an explicit source-scoped Sign in operation may present the browser session
 
 The MCP dependency, authorization registry, and source contexts do not expose `AppKit`, `UIKit`, presentation anchors, or application URL-routing APIs. Platform-specific browser presentation stays inside the authorization adapter and runs on the main actor where required by `AuthenticationServices`.
 
-The shared app target declares `applinks:valdis.app`. The deployed AASA document maps `C2C3NQGB9M.app.valdis` and `/oauth/callback`, is served directly from `https://valdis.app/.well-known/apple-app-site-association` with `Content-Type: application/json`, and has no redirect. These are required deployment inputs for both platforms, not runtime fallbacks.
+The shared app target declares `webcredentials:valdis.app` for the claimed HTTPS callback and `applinks:valdis.app` for the universal-link association. The deployed AASA document maps `C2C3NQGB9M.app.valdis` in both services and maps `/oauth/callback` in `applinks`; it is served directly from `https://valdis.app/.well-known/apple-app-site-association` with `Content-Type: application/json` and no redirect. These are required deployment inputs for both platforms, not runtime fallbacks.
 
 **Alternative considered:** start a localhost callback listener. Rejected because it adds listener lifecycle and is not a shared iOS/macOS contract. A custom URL scheme was also rejected because the claimed HTTPS association binds the callback to the application and domain without adding a second redirect mechanism.
 

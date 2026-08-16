@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import MCP
 
@@ -38,4 +37,3 @@ final class MCPAuthorizationTokenStorage: TokenStorage, @unchecked Sendable {
         storage.clear()
     }
 }
-#endif

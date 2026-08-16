@@ -152,6 +152,7 @@ enum AppErrorCode: Equatable, Sendable {
 
     enum MCP: String, Sendable {
         case unsupportedPlatform = "unsupported_platform"
+        case stdioUnsupportedPlatform = "stdio_unsupported_platform"
         case shellUnavailable = "shell_unavailable"
         case executableLookupLaunchFailed = "executable_lookup_launch_failed"
         case executableLookupTimedOut = "executable_lookup_timed_out"
@@ -175,9 +176,10 @@ enum AppErrorCode: Equatable, Sendable {
         case invalidURLValue = "invalid_url_value"
         case invalidHeadersValue = "invalid_headers_value"
         case authorizationNotPrepared = "authorization_not_prepared"
-        case authorizationBrowserOpenFailed = "authorization_browser_open_failed"
-        case authorizationCallbackListenerFailed = "authorization_callback_listener_failed"
-        case authorizationCallbackTimedOut = "authorization_callback_timed_out"
+        case authorizationSessionStartFailed = "authorization_session_start_failed"
+        case authorizationCancelled = "authorization_cancelled"
+        case authorizationCallbackMissing = "authorization_callback_missing"
+        case authorizationCallbackMismatch = "authorization_callback_mismatch"
         case initializationFailed = "initialization_failed"
         case toolsListFailed = "tools_list_failed"
     }
@@ -534,6 +536,8 @@ extension AppErrorCode {
             return "Saved credentials couldn't be read."
         case .mcp(.unsupportedPlatform):
             return "MCP config editing isn't supported on this platform."
+        case .mcp(.stdioUnsupportedPlatform):
+            return "Local MCP servers aren't supported on this platform."
         case .mcp(.shellUnavailable):
             return "The login shell couldn't be found."
         case .mcp(.executableLookupLaunchFailed):
@@ -580,12 +584,14 @@ extension AppErrorCode {
             return "Each MCP server headers value must be a JSON object of strings."
         case .mcp(.authorizationNotPrepared):
             return "MCP authorization wasn't started."
-        case .mcp(.authorizationBrowserOpenFailed):
-            return "Couldn't open the browser for MCP authorization."
-        case .mcp(.authorizationCallbackListenerFailed):
-            return "Couldn't start the MCP authorization callback."
-        case .mcp(.authorizationCallbackTimedOut):
-            return "MCP authorization timed out."
+        case .mcp(.authorizationSessionStartFailed):
+            return "Couldn't start MCP authorization."
+        case .mcp(.authorizationCancelled):
+            return "MCP authorization was cancelled."
+        case .mcp(.authorizationCallbackMissing):
+            return "MCP authorization returned no callback URL."
+        case .mcp(.authorizationCallbackMismatch):
+            return "MCP authorization returned an unexpected callback."
         case .mcp(.initializationFailed):
             return "Couldn't connect to the MCP server."
         case .mcp(.toolsListFailed):
@@ -702,6 +708,8 @@ extension AppErrorCode {
             switch self {
             case .mcp(.unsupportedPlatform):
                 return "Use the desktop app to edit this file."
+            case .mcp(.stdioUnsupportedPlatform):
+                return "Use a remote MCP server on this platform."
             case .mcp(.shellUnavailable):
                 return "Configure a valid login shell and try again."
             case .mcp(.executableLookupLaunchFailed), .mcp(.executableLookupFailed):
@@ -714,12 +722,12 @@ extension AppErrorCode {
                 return "Check the local server command, arguments, and environment, then try again."
             case .mcp(.authorizationNotPrepared):
                 return "Press Sign in and try again."
-            case .mcp(.authorizationBrowserOpenFailed):
-                return "Check your default browser and press Sign in again."
-            case .mcp(.authorizationCallbackListenerFailed):
-                return "Check local network access and press Sign in again."
-            case .mcp(.authorizationCallbackTimedOut):
-                return "Press Sign in and complete authorization in the browser."
+            case .mcp(.authorizationSessionStartFailed):
+                return "Press Reload and try again."
+            case .mcp(.authorizationCancelled),
+                .mcp(.authorizationCallbackMissing),
+                .mcp(.authorizationCallbackMismatch):
+                return "Press Sign in and try again."
             case .mcp(.initializationFailed), .mcp(.toolsListFailed):
                 return "Check the server configuration and try again."
             case .mcp(.openFailed):
