@@ -152,13 +152,6 @@ enum AppErrorCode: Equatable, Sendable {
 
     enum MCP: String, Sendable {
         case unsupportedPlatform = "unsupported_platform"
-        case stdioUnsupportedPlatform = "stdio_unsupported_platform"
-        case shellUnavailable = "shell_unavailable"
-        case executableLookupLaunchFailed = "executable_lookup_launch_failed"
-        case executableLookupTimedOut = "executable_lookup_timed_out"
-        case executableLookupFailed = "executable_lookup_failed"
-        case executableNotFound = "executable_not_found"
-        case processLaunchFailed = "process_launch_failed"
         case openFailed = "open_failed"
         case readFailed = "read_failed"
         case writeFailed = "write_failed"
@@ -169,10 +162,7 @@ enum AppErrorCode: Equatable, Sendable {
         case invalidServersValue = "invalid_servers_value"
         case invalidServerEntry = "invalid_server_entry"
         case missingTransport = "missing_transport"
-        case conflictingTransports = "conflicting_transports"
-        case invalidCommandValue = "invalid_command_value"
-        case invalidArgsValue = "invalid_args_value"
-        case invalidEnvValue = "invalid_env_value"
+        case commandNotSupported = "command_not_supported"
         case invalidURLValue = "invalid_url_value"
         case invalidHeadersValue = "invalid_headers_value"
         case authorizationNotPrepared = "authorization_not_prepared"
@@ -536,20 +526,6 @@ extension AppErrorCode {
             return "Saved credentials couldn't be read."
         case .mcp(.unsupportedPlatform):
             return "MCP config editing isn't supported on this platform."
-        case .mcp(.stdioUnsupportedPlatform):
-            return "Local MCP servers aren't supported on this platform."
-        case .mcp(.shellUnavailable):
-            return "The login shell couldn't be found."
-        case .mcp(.executableLookupLaunchFailed):
-            return "The login shell couldn't be started."
-        case .mcp(.executableLookupTimedOut):
-            return "Looking up the MCP executable timed out."
-        case .mcp(.executableLookupFailed):
-            return "The MCP executable lookup failed."
-        case .mcp(.executableNotFound):
-            return "The MCP executable couldn't be found."
-        case .mcp(.processLaunchFailed):
-            return "The MCP server couldn't be started."
         case .mcp(.openFailed):
             return "Couldn't open mcp.json."
         case .mcp(.readFailed):
@@ -569,15 +545,9 @@ extension AppErrorCode {
         case .mcp(.invalidServerEntry):
             return "Each MCP server must be a JSON object."
         case .mcp(.missingTransport):
-            return "Each MCP server must define a command or URL."
-        case .mcp(.conflictingTransports):
-            return "Each MCP server must define either a command or URL, not both."
-        case .mcp(.invalidCommandValue):
-            return "Each MCP server command must be a non-empty string."
-        case .mcp(.invalidArgsValue):
-            return "Each MCP server args value must be an array of strings."
-        case .mcp(.invalidEnvValue):
-            return "Each MCP server env value must be a JSON object of strings."
+            return "Each MCP server must define a URL."
+        case .mcp(.commandNotSupported):
+            return "Local MCP servers with a command aren't supported. Use a remote server URL."
         case .mcp(.invalidURLValue):
             return "Each remote MCP server URL must be a valid HTTP or HTTPS URL."
         case .mcp(.invalidHeadersValue):
@@ -708,18 +678,6 @@ extension AppErrorCode {
             switch self {
             case .mcp(.unsupportedPlatform):
                 return "Use the desktop app to edit this file."
-            case .mcp(.stdioUnsupportedPlatform):
-                return "Use a remote MCP server on this platform."
-            case .mcp(.shellUnavailable):
-                return "Configure a valid login shell and try again."
-            case .mcp(.executableLookupLaunchFailed), .mcp(.executableLookupFailed):
-                return "Check your shell startup files and try again."
-            case .mcp(.executableLookupTimedOut):
-                return "Remove blocking work from your shell startup files and try again."
-            case .mcp(.executableNotFound):
-                return "Install the command or provide an absolute executable path in mcp.json."
-            case .mcp(.processLaunchFailed):
-                return "Check the local server command, arguments, and environment, then try again."
             case .mcp(.authorizationNotPrepared):
                 return "Press Sign in and try again."
             case .mcp(.authorizationSessionStartFailed):
@@ -736,8 +694,7 @@ extension AppErrorCode {
                 return "Check file permissions and try again."
             case .mcp(.invalidEncoding), .mcp(.invalidJSON), .mcp(.invalidRootObject),
                  .mcp(.missingServers), .mcp(.invalidServersValue), .mcp(.invalidServerEntry),
-                 .mcp(.missingTransport), .mcp(.conflictingTransports),
-                 .mcp(.invalidCommandValue), .mcp(.invalidArgsValue), .mcp(.invalidEnvValue),
+                 .mcp(.missingTransport), .mcp(.commandNotSupported),
                  .mcp(.invalidURLValue), .mcp(.invalidHeadersValue):
                 return "Fix the file contents and press Reload."
             default:

@@ -5,7 +5,7 @@ import XCTest
 @testable import Valdis
 
 final class MCPToolSourceOperationTests: XCTestCase {
-    func testPaginationCleansUpTransportAndOwnedProcess() async throws {
+    func testPaginationCleansUpTransport() async throws {
         let transports = await InMemoryTransport.createConnectedPair()
         let receivedCursors = LockedValue<[String?]>([])
         let server = Server(
@@ -27,13 +27,9 @@ final class MCPToolSourceOperationTests: XCTestCase {
         }
         try await server.start(transport: transports.server)
 
-        let cleanupCount = LockedValue(0)
         let connection = MCPToolSourceConnection(
             client: makeClient(),
-            transport: transports.client,
-            terminateProcess: {
-                cleanupCount.withValue { $0 += 1 }
-            }
+            transport: transports.client
         )
         let tools: [Tool]
         do {
@@ -45,22 +41,17 @@ final class MCPToolSourceOperationTests: XCTestCase {
 
         XCTAssertEqual(tools.map(\.name), ["first", "second"])
         XCTAssertEqual(receivedCursors.get(), [nil, "second-page"])
-        XCTAssertEqual(cleanupCount.get(), 1)
         await assertDisconnected(transports.client)
         await server.stop()
     }
 
-    func testToolsListFailureCleansUpTransportAndOwnedProcess() async throws {
+    func testToolsListFailureCleansUpTransport() async throws {
         let transports = await InMemoryTransport.createConnectedPair()
         let server = Server(name: "no-tools", version: "1.0.0")
         try await server.start(transport: transports.server)
-        let cleanupCount = LockedValue(0)
         let connection = MCPToolSourceConnection(
             client: makeClient(),
-            transport: transports.client,
-            terminateProcess: {
-                cleanupCount.withValue { $0 += 1 }
-            }
+            transport: transports.client
         )
 
         do {
@@ -73,19 +64,14 @@ final class MCPToolSourceOperationTests: XCTestCase {
             XCTFail("Expected AppError, received \(error)")
         }
 
-        XCTAssertEqual(cleanupCount.get(), 1)
         await assertDisconnected(transports.client)
         await server.stop()
     }
 
-    func testInitializationFailureCleansUpOwnedProcess() async {
-        let cleanupCount = LockedValue(0)
+    func testInitializationFailureReportsServer() async {
         let connection = MCPToolSourceConnection(
             client: makeClient(),
-            transport: InMemoryTransport(),
-            terminateProcess: {
-                cleanupCount.withValue { $0 += 1 }
-            }
+            transport: InMemoryTransport()
         )
 
         do {
@@ -97,50 +83,13 @@ final class MCPToolSourceOperationTests: XCTestCase {
         } catch {
             XCTFail("Expected AppError, received \(error)")
         }
-
-        XCTAssertEqual(cleanupCount.get(), 1)
     }
-
-    #if os(macOS)
-    func testCancellationTerminatesOwnedLocalProcess() async throws {
-        let process = try await MCPStdioProcess.launch(
-            config: MCPLocalServerConfig(
-                command: "/bin/sh",
-                args: ["-c", "while :; do :; done"]
-            )
-        )
-        let connection = MCPToolSourceConnection(
-            client: makeClient(),
-            transport: process.transport,
-            terminateProcess: {
-                await process.terminate()
-            }
-        )
-        let task = Task<[Tool], any Error> {
-            try await connection.loadTools(serverName: "cancelled-local")
-        }
-
-        task.cancel()
-        do {
-            _ = try await task.value
-            XCTFail("Expected connection cancellation")
-        } catch let error as AppError {
-            XCTAssertEqual(error.code, .inference(.cancelled))
-        } catch {
-            XCTFail("Expected AppError, received \(error)")
-        }
-
-        let isRunning = await process.isRunning
-        XCTAssertFalse(isRunning)
-    }
-    #endif
 
     func testCancellationCleansUpRemoteTransport() async throws {
         let transports = await InMemoryTransport.createConnectedPair()
         let handlerStarted = AsyncSignal()
         let releaseHandler = AsyncSignal()
-        let cleanupFinished = AsyncSignal()
-        let cleanupCount = LockedValue(0)
+        let operationFinished = AsyncSignal()
         let server = Server(
             name: "slow-tools",
             version: "1.0.0",
@@ -154,14 +103,17 @@ final class MCPToolSourceOperationTests: XCTestCase {
         try await server.start(transport: transports.server)
         let connection = MCPToolSourceConnection(
             client: makeClient(),
-            transport: transports.client,
-            terminateProcess: {
-                cleanupCount.withValue { $0 += 1 }
-                await cleanupFinished.send()
-            }
+            transport: transports.client
         )
         let task = Task<[Tool], any Error> {
-            try await connection.loadTools(serverName: "cancelled-remote")
+            do {
+                let tools = try await connection.loadTools(serverName: "cancelled-remote")
+                await operationFinished.send()
+                return tools
+            } catch {
+                await operationFinished.send()
+                throw error
+            }
         }
 
         let didStartHandler = await waitForSignal(
@@ -175,11 +127,11 @@ final class MCPToolSourceOperationTests: XCTestCase {
             return
         }
         task.cancel()
-        let didFinishCleanup = await waitForSignal(
-            cleanupFinished,
-            description: "operation cleanup to finish"
+        let didFinishOperation = await waitForSignal(
+            operationFinished,
+            description: "cancelled operation to finish"
         )
-        guard didFinishCleanup else {
+        guard didFinishOperation else {
             await releaseHandler.send()
             await server.stop()
             return
@@ -195,41 +147,8 @@ final class MCPToolSourceOperationTests: XCTestCase {
         } catch {
             XCTFail("Expected AppError, received \(error)")
         }
-        XCTAssertEqual(cleanupCount.get(), 1)
         await server.stop()
     }
-
-    #if os(iOS)
-    func testRemoteInspectionIsSupportedOnIOS() throws {
-        let descriptor = MCPToolSourceDescriptor(
-            serverName: "remote",
-            config: .remote(
-                MCPRemoteServerConfig(url: URL(string: "https://mcp.example.com")!)
-            )
-        )
-
-        XCTAssertNoThrow(try MCPToolSourceOperation.validatePlatformSupport(descriptor))
-    }
-
-    func testLocalInspectionIsUnsupportedWithoutLaunchingProcessOnIOS() async {
-        let descriptor = MCPToolSourceDescriptor(
-            serverName: "local",
-            config: .local(
-                MCPLocalServerConfig(command: "/definitely/missing/mcp-server")
-            )
-        )
-
-        do {
-            _ = try await MCPToolSourceOperation.inspect(descriptor)
-            XCTFail("Expected local stdio to be rejected on iOS")
-        } catch let error as AppError {
-            XCTAssertEqual(error.code, .mcp(.stdioUnsupportedPlatform))
-            XCTAssertEqual(error.details?.entries["server"], "local")
-        } catch {
-            XCTFail("Expected AppError, received \(error)")
-        }
-    }
-    #endif
 
     private func makeClient() -> Client {
         Client(

@@ -9,7 +9,7 @@ import XCTest
 final class ToolsSettingsFeatureTests: XCTestCase {
     func testMCPSourceInspectionsPublishProgressivelyAndIndependently() async {
         let fileURL = URL(fileURLWithPath: "/tmp/mcp.json")
-        let failedError = AppError(code: .mcp(.processLaunchFailed))
+        let failedError = AppError(code: .mcp(.initializationFailed))
         let readyDescriptor = makeMCPDescriptor(serverName: "ready")
         let stalledDescriptor = makeMCPDescriptor(serverName: "stalled")
         let snapshot = makeMCPConfigSnapshot(
@@ -90,7 +90,7 @@ final class ToolsSettingsFeatureTests: XCTestCase {
     func testMCPConfigFailureClearsRowsWithoutReconcilingAuthorization() async {
         let fileURL = URL(fileURLWithPath: "/tmp/mcp.json")
         let error = AppError(code: .mcp(.invalidJSON))
-        let previousError = AppError(code: .mcp(.processLaunchFailed))
+        let previousError = AppError(code: .mcp(.initializationFailed))
         let descriptor = makeMCPDescriptor(serverName: "existing")
         let previousInspectionID = testUUID(10)
         let replacementInspectionID = testUUID(11)
@@ -417,11 +417,9 @@ final class ToolsSettingsFeatureTests: XCTestCase {
     func testMCPStaticAuthorizationDoesNotAllowSignOut() async {
         let descriptor = MCPToolSourceDescriptor(
             serverName: "static",
-            config: .remote(
-                MCPRemoteServerConfig(
-                    url: URL(string: "https://static.example.com")!,
-                    headers: ["Authorization": "Bearer literal-token"]
-                )
+            config: MCPRemoteServerConfig(
+                url: URL(string: "https://static.example.com")!,
+                headers: ["Authorization": "Bearer literal-token"]
             )
         )
         let row = makeMCPRow(
@@ -1099,10 +1097,8 @@ private actor MCPInspectionController {
 private func makeMCPDescriptor(serverName: String) -> MCPToolSourceDescriptor {
     MCPToolSourceDescriptor(
         serverName: serverName,
-        config: .remote(
-            MCPRemoteServerConfig(
-                url: URL(string: "https://\(serverName).example.com")!
-            )
+        config: MCPRemoteServerConfig(
+            url: URL(string: "https://\(serverName).example.com")!
         )
     )
 }

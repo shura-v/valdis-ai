@@ -117,61 +117,21 @@ enum MCPConfigValidator {
                 throw MCPConfigError.invalidServerEntry(fileURL, serverName: serverName)
             }
 
-            let hasCommand = server.keys.contains("command")
-            let hasURL = server.keys.contains("url")
-            guard hasCommand || hasURL else {
+            guard server.keys.contains("command") == false else {
+                throw MCPConfigError.commandNotSupported(fileURL, serverName: serverName)
+            }
+            guard server.keys.contains("url") else {
                 throw MCPConfigError.missingTransport(fileURL, serverName: serverName)
             }
-            guard hasCommand != hasURL else {
-                throw MCPConfigError.conflictingTransports(fileURL, serverName: serverName)
-            }
 
-            if hasCommand {
-                config.servers[serverName] = .local(
-                    try validateLocalServer(server, fileURL: fileURL, serverName: serverName)
-                )
-            } else {
-                config.servers[serverName] = .remote(
-                    try validateRemoteServer(server, fileURL: fileURL, serverName: serverName)
-                )
-            }
+            config.servers[serverName] = try validateRemoteServer(
+                server,
+                fileURL: fileURL,
+                serverName: serverName
+            )
         }
 
         return config
-    }
-
-    private static func validateLocalServer(
-        _ server: [String: Any],
-        fileURL: URL,
-        serverName: String
-    ) throws -> MCPLocalServerConfig {
-        guard let command = server["command"] as? String,
-            command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        else {
-            throw MCPConfigError.invalidCommandValue(fileURL, serverName: serverName)
-        }
-
-        let args: [String]
-        if let argsValue = server["args"] {
-            guard let parsedArgs = argsValue as? [String] else {
-                throw MCPConfigError.invalidArgsValue(fileURL, serverName: serverName)
-            }
-            args = parsedArgs
-        } else {
-            args = []
-        }
-
-        let env: [String: String]
-        if let envValue = server["env"] {
-            guard let parsedEnv = envValue as? [String: String] else {
-                throw MCPConfigError.invalidEnvValue(fileURL, serverName: serverName)
-            }
-            env = parsedEnv
-        } else {
-            env = [:]
-        }
-
-        return MCPLocalServerConfig(command: command, args: args, env: env)
     }
 
     private static func validateRemoteServer(
@@ -214,10 +174,7 @@ enum MCPConfigError: Error, AppErrorConvertible {
     case invalidMCPServersValue(URL)
     case invalidServerEntry(URL, serverName: String)
     case missingTransport(URL, serverName: String)
-    case conflictingTransports(URL, serverName: String)
-    case invalidCommandValue(URL, serverName: String)
-    case invalidArgsValue(URL, serverName: String)
-    case invalidEnvValue(URL, serverName: String)
+    case commandNotSupported(URL, serverName: String)
     case invalidURLValue(URL, serverName: String)
     case invalidHeadersValue(URL, serverName: String)
 
@@ -281,33 +238,9 @@ enum MCPConfigError: Error, AppErrorConvertible {
                     "server": serverName
                 ])
             )
-        case let .conflictingTransports(fileURL, serverName):
+        case let .commandNotSupported(fileURL, serverName):
             return AppError(
-                code: .mcp(.conflictingTransports),
-                details: AppErrorDetails([
-                    "path": fileURL.path,
-                    "server": serverName
-                ])
-            )
-        case let .invalidCommandValue(fileURL, serverName):
-            return AppError(
-                code: .mcp(.invalidCommandValue),
-                details: AppErrorDetails([
-                    "path": fileURL.path,
-                    "server": serverName
-                ])
-            )
-        case let .invalidArgsValue(fileURL, serverName):
-            return AppError(
-                code: .mcp(.invalidArgsValue),
-                details: AppErrorDetails([
-                    "path": fileURL.path,
-                    "server": serverName
-                ])
-            )
-        case let .invalidEnvValue(fileURL, serverName):
-            return AppError(
-                code: .mcp(.invalidEnvValue),
+                code: .mcp(.commandNotSupported),
                 details: AppErrorDetails([
                     "path": fileURL.path,
                     "server": serverName
