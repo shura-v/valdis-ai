@@ -1,3 +1,7 @@
+## 2026-11-05 01:18 – Remove local stdio MCP sources
+- Removed local stdio MCP servers, executable lookup, and their error codes; `mcp.json` entries with `command` now report an explicit config error.
+- Replaced the MCP plan in `docs/tasks/mcp.md` with the OpenSpec change `add-remote-mcp-tool-execution`.
+
 ## 2026-11-04 22:00 – Use OpenAI-compatible base URLs as entered
 - Removed automatic `/v1` stripping, re-adding, and URL normalization for OpenAI-compatible and LM Studio providers; the base URL is used exactly as entered.
 - LM Studio now defaults to `http://localhost:1234/v1` and derives its native `/api/v1/models` endpoint from that `/v1` root, with an explicit error otherwise.

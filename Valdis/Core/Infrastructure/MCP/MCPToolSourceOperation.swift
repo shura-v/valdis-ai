@@ -6,7 +6,7 @@ enum MCPToolSourceOperation {
         _ descriptor: MCPToolSourceDescriptor,
         authorizer: (any HTTPClientAuthorizer)? = nil
     ) async throws -> [Tool] {
-        let connection = try await makeConnection(
+        let connection = makeConnection(
             descriptor: descriptor,
             authorizer: authorizer
         )
@@ -16,54 +16,12 @@ enum MCPToolSourceOperation {
     private static func makeConnection(
         descriptor: MCPToolSourceDescriptor,
         authorizer: (any HTTPClientAuthorizer)?
-    ) async throws -> MCPToolSourceConnection {
-        try validatePlatformSupport(descriptor)
-        let client = makeClient()
-
-        switch descriptor.config {
-        case .local(let localConfig):
-            #if os(macOS)
-            let process = try await MCPStdioProcess.launch(config: localConfig)
-            return MCPToolSourceConnection(
-                client: client,
-                transport: process.transport,
-                terminateProcess: {
-                    await process.terminate()
-                }
-            )
-            #else
-            _ = localConfig
-            throw AppError(
-                code: .mcp(.stdioUnsupportedPlatform),
-                details: AppErrorDetails(["server": descriptor.serverName])
-            )
-            #endif
-
-        case .remote(let remoteConfig):
-            let transport = remoteConfig.makeHTTPClientTransport(
-                authorizer: remoteConfig.hasStaticAuthorizationHeader ? nil : authorizer
-            )
-            return MCPToolSourceConnection(
-                client: client,
-                transport: transport,
-                terminateProcess: {}
-            )
-        }
-    }
-
-    static func validatePlatformSupport(
-        _ descriptor: MCPToolSourceDescriptor
-    ) throws {
-        #if os(iOS)
-        guard case .remote = descriptor.config else {
-            throw AppError(
-                code: .mcp(.stdioUnsupportedPlatform),
-                details: AppErrorDetails(["server": descriptor.serverName])
-            )
-        }
-        #else
-        _ = descriptor
-        #endif
+    ) -> MCPToolSourceConnection {
+        let config = descriptor.config
+        let transport = config.makeHTTPClientTransport(
+            authorizer: config.hasStaticAuthorizationHeader ? nil : authorizer
+        )
+        return MCPToolSourceConnection(client: makeClient(), transport: transport)
     }
 
     private static func makeClient() -> Client {
@@ -83,17 +41,11 @@ enum MCPToolSourceOperation {
 actor MCPToolSourceConnection {
     private let client: Client
     private let transport: any Transport
-    private let terminateProcess: @Sendable () async -> Void
     private var cleanupTask: Task<Void, Never>?
 
-    init(
-        client: Client,
-        transport: any Transport,
-        terminateProcess: @escaping @Sendable () async -> Void
-    ) {
+    init(client: Client, transport: any Transport) {
         self.client = client
         self.transport = transport
-        self.terminateProcess = terminateProcess
     }
 
     func loadTools(serverName: String) async throws -> [Tool] {
@@ -159,10 +111,8 @@ actor MCPToolSourceConnection {
             task = cleanupTask
         } else {
             let client = self.client
-            let terminateProcess = self.terminateProcess
             task = Task<Void, Never> {
                 await client.disconnect()
-                await terminateProcess()
             }
             cleanupTask = task
         }

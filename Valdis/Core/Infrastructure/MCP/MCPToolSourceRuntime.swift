@@ -41,34 +41,27 @@ actor MCPToolSourceRuntime {
     private func inspect(
         _ descriptor: MCPToolSourceDescriptor
     ) async throws -> MCPToolSourceInspection {
-        switch descriptor.config {
-        case .local:
+        if descriptor.config.hasStaticAuthorizationHeader {
             let tools = try await MCPToolSourceOperation.inspect(descriptor)
-            return .ready(tools: tools, access: .public)
-
-        case .remote(let remoteConfig):
-            if remoteConfig.hasStaticAuthorizationHeader {
-                let tools = try await MCPToolSourceOperation.inspect(descriptor)
-                return .ready(tools: tools, access: .signedIn)
-            }
-
-            if let context = await authorizationRegistry.existingContext(for: descriptor) {
-                return try await inspect(
-                    descriptor,
-                    context: context,
-                    interaction: .nonInteractive
-                )
-            }
-
-            let attempt = MCPAuthorizationAttemptAuthorizer(authorizer: nil)
-            let result = try await attempt.perform { authorizer in
-                try await MCPToolSourceOperation.inspect(
-                    descriptor,
-                    authorizer: authorizer
-                )
-            }
-            return inspection(from: result)
+            return .ready(tools: tools, access: .signedIn)
         }
+
+        if let context = await authorizationRegistry.existingContext(for: descriptor) {
+            return try await inspect(
+                descriptor,
+                context: context,
+                interaction: .nonInteractive
+            )
+        }
+
+        let attempt = MCPAuthorizationAttemptAuthorizer(authorizer: nil)
+        let result = try await attempt.perform { authorizer in
+            try await MCPToolSourceOperation.inspect(
+                descriptor,
+                authorizer: authorizer
+            )
+        }
+        return inspection(from: result)
     }
 
     private func signIn(

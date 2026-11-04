@@ -7,13 +7,11 @@ struct MCPAuthorizationSourceKey: Equatable, Sendable {
     let remoteConfig: MCPRemoteServerConfig
 
     init?(_ descriptor: MCPToolSourceDescriptor) {
-        guard case .remote(let remoteConfig) = descriptor.config,
-            remoteConfig.hasStaticAuthorizationHeader == false
-        else {
+        guard descriptor.config.hasStaticAuthorizationHeader == false else {
             return nil
         }
         self.serverName = descriptor.serverName
-        self.remoteConfig = remoteConfig
+        self.remoteConfig = descriptor.config
     }
 }
 

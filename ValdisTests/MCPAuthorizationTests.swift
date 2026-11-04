@@ -482,7 +482,7 @@ private func makeRemoteDescriptor(
 ) -> MCPToolSourceDescriptor {
     MCPToolSourceDescriptor(
         serverName: serverName,
-        config: .remote(MCPRemoteServerConfig(url: URL(string: url)!))
+        config: MCPRemoteServerConfig(url: URL(string: url)!)
     )
 }
 

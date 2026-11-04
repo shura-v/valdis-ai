@@ -3,7 +3,7 @@ import MCP
 
 struct MCPToolSourceDescriptor: Equatable, Sendable {
     let serverName: String
-    let config: MCPServerConfig
+    let config: MCPRemoteServerConfig
 }
 
 enum MCPToolSourceAccess: Equatable, Sendable {
@@ -64,9 +64,6 @@ struct MCPToolSourceRow: Equatable, Sendable {
     }
 
     private var supportsInteractiveAuthorization: Bool {
-        guard case let .remote(remoteConfig) = descriptor.config else {
-            return false
-        }
-        return remoteConfig.hasStaticAuthorizationHeader == false
+        descriptor.config.hasStaticAuthorizationHeader == false
     }
 }
