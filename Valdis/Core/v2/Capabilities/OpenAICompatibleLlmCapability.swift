@@ -682,14 +682,8 @@ extension OpenAICompatibleLlmCapability {
 
 extension OpenAICompatibleLlmCapability {
     func effectiveBaseURL(for kind: String) -> String {
-        let resolved = snapshot.baseURL.nonEmpty
+        snapshot.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
             ?? ProviderDefaults.LLM.OpenAICompatible.baseURL(for: kind.nonEmpty ?? "openai")
-        switch kind.lowercased() {
-        case "lmstudio":
-            return lmStudioOpenAIBaseURL(from: resolved)
-        default:
-            return resolved
-        }
     }
 
     func makeClient() throws -> OpenAI {

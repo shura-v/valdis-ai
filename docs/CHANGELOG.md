@@ -1,3 +1,9 @@
+## 2026-11-04 22:00 – Use OpenAI-compatible base URLs as entered
+- Removed automatic `/v1` stripping, re-adding, and URL normalization for OpenAI-compatible and LM Studio providers; the base URL is used exactly as entered.
+- LM Studio now defaults to `http://localhost:1234/v1` and derives its native `/api/v1/models` endpoint from that `/v1` root, with an explicit error otherwise.
+- Switched WhisperKit to the rebased `add-playback-callback` branch.
+- Updated the OpenAI package to 0.6.0.
+
 ## 2026-08-16 02:52 – Simplify MCP tool sources
 - Replaced the aggregate MCP runtime with independent per-source inspection, progressive results, isolated failures, and fresh reload behavior.
 - Added source-scoped OAuth Sign in and Sign out with a shared claimed HTTPS callback on macOS and iOS, including actionable inline errors and detailed diagnostics in Help.

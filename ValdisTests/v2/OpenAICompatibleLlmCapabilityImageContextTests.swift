@@ -666,41 +666,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
         XCTAssertEqual(support, .unknown)
     }
 
-    func testEffectiveBaseURLAppendsV1ForLMStudio() async {
-        let capability = OpenAICompatibleLlmCapability(
-            snapshot: ProviderSnapshot(
-                id: UUID(),
-                capability: .llm,
-                kind: .openAICompatible,
-                label: "LM Studio",
-                baseURL: "http://localhost:1234",
-                params: .init(openAICompatibleKind: "lmstudio")
-            )
-        )
-
-        let baseURL = await capability.effectiveBaseURL(for: "lmstudio")
-
-        XCTAssertEqual(baseURL, "http://localhost:1234/v1")
-    }
-
-    func testEffectiveBaseURLAppendsV1WhenPathDoesNotEndWithV1ForLMStudio() async {
-        let capability = OpenAICompatibleLlmCapability(
-            snapshot: ProviderSnapshot(
-                id: UUID(),
-                capability: .llm,
-                kind: .openAICompatible,
-                label: "LM Studio",
-                baseURL: "http://localhost:1234/v1/custom",
-                params: .init(openAICompatibleKind: "lmstudio")
-            )
-        )
-
-        let baseURL = await capability.effectiveBaseURL(for: "lmstudio")
-
-        XCTAssertEqual(baseURL, "http://localhost:1234/v1/custom/v1")
-    }
-
-    func testEffectiveBaseURLKeepsExistingV1PathForLMStudio() async {
+    func testModelsURLUsesLMStudioNativeEndpointNextToV1() async throws {
         let capability = OpenAICompatibleLlmCapability(
             snapshot: ProviderSnapshot(
                 id: UUID(),
@@ -712,94 +678,31 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
             )
         )
 
-        let baseURL = await capability.effectiveBaseURL(for: "lmstudio")
-
-        XCTAssertEqual(baseURL, "http://localhost:1234/custom/v1")
-    }
-
-    func testEffectiveBaseURLKeepsLegacyRootV1ForLMStudio() async {
-        let capability = OpenAICompatibleLlmCapability(
-            snapshot: ProviderSnapshot(
-                id: UUID(),
-                capability: .llm,
-                kind: .openAICompatible,
-                label: "LM Studio",
-                baseURL: "http://localhost:1234/v1",
-                params: .init(openAICompatibleKind: "lmstudio")
-            )
-        )
-
-        let baseURL = await capability.effectiveBaseURL(for: "lmstudio")
-
-        XCTAssertEqual(baseURL, "http://localhost:1234/v1")
-    }
-
-    func testEffectiveBaseURLNormalizesLegacyRootV1WithTrailingSlashForLMStudio() async {
-        let capability = OpenAICompatibleLlmCapability(
-            snapshot: ProviderSnapshot(
-                id: UUID(),
-                capability: .llm,
-                kind: .openAICompatible,
-                label: "LM Studio",
-                baseURL: "http://localhost:1234/v1/",
-                params: .init(openAICompatibleKind: "lmstudio")
-            )
-        )
-
-        let baseURL = await capability.effectiveBaseURL(for: "lmstudio")
-
-        XCTAssertEqual(baseURL, "http://localhost:1234/v1")
-    }
-
-    func testModelsURLUsesLMStudioNativeEndpoint() async throws {
-        let capability = OpenAICompatibleLlmCapability(
-            snapshot: ProviderSnapshot(
-                id: UUID(),
-                capability: .llm,
-                kind: .openAICompatible,
-                label: "LM Studio",
-                baseURL: "http://localhost:1234/v1/custom",
-                params: .init(openAICompatibleKind: "lmstudio")
-            )
-        )
-
         let url = try await capability.modelsURL(kind: "lmstudio")
 
-        XCTAssertEqual(url.absoluteString, "http://localhost:1234/v1/custom/api/v1/models")
+        XCTAssertEqual(url.absoluteString, "http://localhost:1234/custom/api/v1/models")
     }
 
-    func testModelsURLUsesNativeEndpointForLegacyRootV1BaseURL() async throws {
+    func testModelsURLRejectsLMStudioBaseURLWithoutV1() async {
         let capability = OpenAICompatibleLlmCapability(
             snapshot: ProviderSnapshot(
                 id: UUID(),
                 capability: .llm,
                 kind: .openAICompatible,
                 label: "LM Studio",
-                baseURL: "http://localhost:1234/v1",
+                baseURL: "http://localhost:1234",
                 params: .init(openAICompatibleKind: "lmstudio")
             )
         )
 
-        let url = try await capability.modelsURL(kind: "lmstudio")
-
-        XCTAssertEqual(url.absoluteString, "http://localhost:1234/api/v1/models")
-    }
-
-    func testModelsURLUsesNativeEndpointForLegacyRootV1BaseURLWithTrailingSlash() async throws {
-        let capability = OpenAICompatibleLlmCapability(
-            snapshot: ProviderSnapshot(
-                id: UUID(),
-                capability: .llm,
-                kind: .openAICompatible,
-                label: "LM Studio",
-                baseURL: "http://localhost:1234/v1/",
-                params: .init(openAICompatibleKind: "lmstudio")
-            )
-        )
-
-        let url = try await capability.modelsURL(kind: "lmstudio")
-
-        XCTAssertEqual(url.absoluteString, "http://localhost:1234/api/v1/models")
+        do {
+            _ = try await capability.modelsURL(kind: "lmstudio")
+            XCTFail("Expected invalidBaseURL")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .provider(.invalidBaseURL))
+        } catch {
+            XCTFail("Expected AppError, got \(error)")
+        }
     }
 
     func testLMStudioModelsRequestAddsAuthorizationHeaderWhenBearerConfigured() async throws {
@@ -809,7 +712,7 @@ final class OpenAICompatibleLlmCapabilityImageContextTests: XCTestCase {
                 capability: .llm,
                 kind: .openAICompatible,
                 label: "LM Studio",
-                baseURL: "http://localhost:1234",
+                baseURL: "http://localhost:1234/v1",
                 authKind: .bearer,
                 credentials: "token-123",
                 params: .init(openAICompatibleKind: "lmstudio")

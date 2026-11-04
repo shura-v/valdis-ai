@@ -45,7 +45,7 @@ enum ProviderDefaults {
             static let openRouterBaseURL: String = "https://openrouter.ai/api/v1"
             static let deepSeekBaseURL: String = "https://api.deepseek.com"
             static let grokBaseURL: String = "https://api.x.ai/v1"
-            static let lmStudioBaseURL: String = "http://localhost:1234"
+            static let lmStudioBaseURL: String = "http://localhost:1234/v1"
             static let maxPromptTokens: Int = Ollama.maxPromptTokens
             static let maxOutputTokens: Int = 5_000
             static let defaultResponseTimeout: TimeInterval = LLM.defaultResponseTimeout
