@@ -3,58 +3,23 @@ import Logging
 import OpenAI
 
 extension OpenAICompatibleLlmCapability {
-    func lmStudioBaseURL(from raw: String) -> String {
-        let fallback = ProviderDefaults.LLM.OpenAICompatible.lmStudioBaseURL
-            .normalizedURL(defaultScheme: "http")
-        let normalized = (raw.nonEmpty ?? fallback)
-            .normalizedURL(defaultScheme: "http")
-        guard
-            var components = URLComponents(string: normalized),
-            components.host?.isEmpty == false
-        else {
-            return fallback
-        }
-        components.query = nil
-        components.fragment = nil
-
-        var path = components.percentEncodedPath
-        while path.hasSuffix("/") && path.isEmpty == false {
-            path.removeLast()
-        }
-        if path.hasSuffix("/v1") {
-            path.removeLast(3)
-            components.percentEncodedPath = path
-        }
-        return components.string ?? fallback
-    }
-
-    func lmStudioOpenAIBaseURL(from raw: String) -> String {
-        let base = lmStudioBaseURL(from: raw)
-        return appendLMStudioPath("/v1", to: base)
-    }
-
+    /// LM Studio lists model capabilities only in its native API, which lives next to the
+    /// OpenAI-compatible `/v1` root as `/api/v1`.
     func lmStudioModelsURL() throws -> URL {
-        let base = lmStudioBaseURL(from: snapshot.baseURL.nonEmpty ?? "")
-        let full = appendLMStudioPath("/api/v1/models", to: base)
-        guard let url = URL(string: full) else {
-            throw AppError(code: .provider(.invalidBaseURL))
+        let base = effectiveBaseURL(for: "lmstudio")
+        guard
+            base.hasSuffix("/v1"),
+            let url = URL(string: String(base.dropLast(3)) + "/api/v1/models")
+        else {
+            throw AppError(
+                code: .provider(.invalidBaseURL),
+                details: AppErrorDetails([
+                    "provider_error": "lmstudio_base_url_must_end_with_v1",
+                    "provider_base_url": base
+                ])
+            )
         }
         return url
-    }
-
-    private func appendLMStudioPath(_ suffix: String, to base: String) -> String {
-        guard var components = URLComponents(string: base) else {
-            return base + suffix
-        }
-        let currentPath = components.percentEncodedPath
-        if currentPath.isEmpty || currentPath == "/" {
-            components.percentEncodedPath = suffix
-        } else if currentPath.hasSuffix("/") {
-            components.percentEncodedPath = String(currentPath.dropLast()) + suffix
-        } else {
-            components.percentEncodedPath = currentPath + suffix
-        }
-        return components.string ?? (base + suffix)
     }
 
     func modelSupportSnapshotForLMStudio(model: OpenAIModel) -> LlmModelSupportSnapshot {

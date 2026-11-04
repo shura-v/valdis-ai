@@ -94,16 +94,7 @@ struct OpenAICompatibleSetupFeature {
             state.providerKind = payload.providerKind
             let kind = payload.openAICompatibleKind.nonEmpty ?? "openai"
             state.openAICompatibleKind = kind
-            if kind == "lmstudio" {
-                state.baseURL = Self.normalizeLMStudioBaseURL(
-                    payload.baseURL.nonEmpty ?? state.configBaseURL
-                )
-            } else if kind == "openai-compatible" {
-                state.baseURL = (payload.baseURL.nonEmpty ?? state.configBaseURL)
-                    .normalizedURL(defaultScheme: "https")
-            } else {
-                state.baseURL = payload.baseURL.nonEmpty ?? state.configBaseURL
-            }
+            state.baseURL = payload.baseURL.nonEmpty ?? state.configBaseURL
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
             state.maxPromptTokens = Self.sanitizeMaxPromptTokens(payload.maxPromptTokens)
@@ -146,15 +137,9 @@ struct OpenAICompatibleSetupFeature {
             } else {
                 resolvedAuthKind = .bearer
             }
-            let normalizedBaseURL: String
-            if kind == "lmstudio" {
-                normalizedBaseURL = Self.normalizeLMStudioBaseURL(state.baseURL)
-            } else if kind == "openai-compatible" {
-                normalizedBaseURL = (state.baseURL.nonEmpty ?? state.configBaseURL)
-                    .normalizedURL(defaultScheme: "https")
-            } else {
-                normalizedBaseURL = state.configBaseURL.normalizedURL(defaultScheme: "https")
-            }
+            let normalizedBaseURL = state.usesEditableBaseURL
+                ? state.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? state.configBaseURL
+                : state.configBaseURL
             state.baseURL = normalizedBaseURL
             let promptTokens = Self.sanitizeMaxPromptTokens(state.maxPromptTokens)
             let hasStoredSecret = state.hasStoredSecret
@@ -346,31 +331,5 @@ struct OpenAICompatibleSetupFeature {
         let clamped = max(minTokens, min(value, maxTokens))
         let remainder = clamped % step
         return clamped - remainder
-    }
-
-    private static func normalizeLMStudioBaseURL(_ raw: String) -> String {
-        let fallback = ProviderDefaults.LLM.OpenAICompatible.lmStudioBaseURL
-            .normalizedURL(defaultScheme: "http")
-        let normalized = (raw.nonEmpty ?? fallback)
-            .normalizedURL(defaultScheme: "http")
-        guard
-            var components = URLComponents(string: normalized),
-            components.host?.isEmpty == false
-        else {
-            return fallback
-        }
-        components.query = nil
-        components.fragment = nil
-        var path = components.percentEncodedPath
-        while path.hasSuffix("/") && path.isEmpty == false {
-            path.removeLast()
-        }
-        if path.hasSuffix("/v1") {
-            path.removeLast(3)
-            components.percentEncodedPath = path
-        } else {
-            components.percentEncodedPath = path
-        }
-        return components.string ?? fallback
     }
 }

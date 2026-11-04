@@ -630,7 +630,7 @@
 			repositoryURL = "https://github.com/MacPaw/OpenAI.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.4.7;
+				minimumVersion = 0.6.0;
 			};
 		};
 		BF0BA9382E7F0BF500DCC37D /* XCRemoteSwiftPackageReference "vapor" */ = {
@@ -661,7 +661,7 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/shura-v/WhisperKit";
 			requirement = {
-				branch = "ttskit-fixes";
+				branch = "add-playback-callback";
 				kind = branch;
 			};
 		};
