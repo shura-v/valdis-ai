@@ -172,6 +172,11 @@ enum AppErrorCode: Equatable, Sendable {
         case authorizationCallbackMismatch = "authorization_callback_mismatch"
         case initializationFailed = "initialization_failed"
         case toolsListFailed = "tools_list_failed"
+        case authorizationRequired = "authorization_required"
+        case toolUnavailable = "tool_unavailable"
+        case toolArgumentsInvalid = "tool_arguments_invalid"
+        case toolCallReturnedError = "tool_call_returned_error"
+        case toolCallFailed = "tool_call_failed"
     }
 
     enum Storage: String, Sendable {
@@ -566,6 +571,16 @@ extension AppErrorCode {
             return "Couldn't connect to the MCP server."
         case .mcp(.toolsListFailed):
             return "Couldn't load tools from the MCP server."
+        case .mcp(.authorizationRequired):
+            return "The MCP server requires sign-in."
+        case .mcp(.toolUnavailable):
+            return "The MCP tool isn't available."
+        case .mcp(.toolArgumentsInvalid):
+            return "The MCP tool received invalid arguments."
+        case .mcp(.toolCallReturnedError):
+            return "The MCP tool reported an error."
+        case .mcp(.toolCallFailed):
+            return "Couldn't call the MCP tool."
         case .storage(.conversationListFailed):
             return "Couldn't load the conversation list."
         case .storage(.conversationRenameFailed):
@@ -688,6 +703,14 @@ extension AppErrorCode {
                 return "Press Sign in and try again."
             case .mcp(.initializationFailed), .mcp(.toolsListFailed):
                 return "Check the server configuration and try again."
+            case .mcp(.authorizationRequired):
+                return "Sign in to the MCP server in Tools setup and try again."
+            case .mcp(.toolUnavailable):
+                return "Enable the MCP server in Tools setup, press Reload, and try again."
+            case .mcp(.toolArgumentsInvalid), .mcp(.toolCallReturnedError):
+                return "Try again with a different request."
+            case .mcp(.toolCallFailed):
+                return "Check the MCP server connection and try again."
             case .mcp(.openFailed):
                 return "Open the file manually from Application Support and try again."
             case .mcp(.readFailed), .mcp(.writeFailed):

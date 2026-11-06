@@ -29,6 +29,9 @@ actor MCPToolSourceRuntime {
             },
             signOut: { descriptor in
                 await self.signOut(descriptor)
+            },
+            call: { descriptor, toolName, arguments in
+                try await self.call(descriptor, toolName: toolName, arguments: arguments)
             }
         )
     }
@@ -44,27 +47,56 @@ actor MCPToolSourceRuntime {
     private func inspect(
         _ descriptor: MCPToolSourceDescriptor
     ) async throws -> MCPToolSourceInspection {
-        if descriptor.config.hasStaticAuthorizationHeader {
-            let tools = try await MCPToolSourceOperation.inspect(descriptor)
-            return .ready(tools: tools, access: .signedIn)
+        let result = try await performNonInteractive(descriptor) { authorizer in
+            try await MCPToolSourceOperation.inspect(descriptor, authorizer: authorizer)
         }
+        return inspection(from: result)
+    }
 
-        if let context = await authorizationRegistry.existingContext(for: descriptor) {
-            return try await inspect(
+    private func call(
+        _ descriptor: MCPToolSourceDescriptor,
+        toolName: String,
+        arguments: [String: Value]
+    ) async throws -> CallTool.Result {
+        let result = try await performNonInteractive(descriptor) { authorizer in
+            try await MCPToolSourceOperation.call(
                 descriptor,
-                context: context,
-                interaction: .nonInteractive
-            )
-        }
-
-        let attempt = MCPAuthorizationAttemptAuthorizer(authorizer: nil)
-        let result = try await attempt.perform { authorizer in
-            try await MCPToolSourceOperation.inspect(
-                descriptor,
+                toolName: toolName,
+                arguments: arguments,
                 authorizer: authorizer
             )
         }
-        return inspection(from: result)
+        switch result {
+        case .completed(let value, _):
+            return value
+        case .authorizationRequired:
+            throw AppError(
+                code: .mcp(.authorizationRequired),
+                details: AppErrorDetails(["server": descriptor.serverName])
+            )
+        }
+    }
+
+    /// Runs one operation without opening a browser: a static `Authorization` header, a stored
+    /// sign-in, or an unauthenticated attempt that reports when the server requires sign-in.
+    private func performNonInteractive<Output: Sendable>(
+        _ descriptor: MCPToolSourceDescriptor,
+        _ operation: @Sendable ((any HTTPClientAuthorizer)?) async throws -> Output
+    ) async throws -> MCPAuthorizationAttemptResult<Output> {
+        if descriptor.config.hasStaticAuthorizationHeader {
+            // The configured header authorizes every request; the source counts as signed in.
+            return .completed(try await operation(nil), usedAuthorization: true)
+        }
+
+        if let context = await authorizationRegistry.existingContext(for: descriptor) {
+            return try await context.perform(interaction: .nonInteractive) { authorizer in
+                try await operation(authorizer)
+            }
+        }
+
+        return try await MCPAuthorizationAttemptAuthorizer(authorizer: nil).perform { authorizer in
+            try await operation(authorizer)
+        }
     }
 
     private func signIn(

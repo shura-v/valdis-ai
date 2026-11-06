@@ -1,4 +1,5 @@
 import Foundation
+import MCP
 
 /// Which runtime owns MCP sources for this device. Local sources are active only for `.local`.
 enum MCPRuntimeSelection: Hashable, Sendable {
@@ -177,6 +178,97 @@ actor MCPToolCatalog {
             try Task.checkCancellation()
             return try await client.inspect(descriptor)
         }
+    }
+
+    // MARK: - Calls
+
+    /// Calls an advertised tool through its source. Returns `nil` when the name belongs to no
+    /// MCP source, so the caller can report an unknown tool.
+    func call(_ request: ToolExecutionRequest) async throws -> ToolExecutionOutcome? {
+        let entry = runtimeSelection == .local
+            ? snapshot.toolEntries.first(where: {
+                $0.availability == .advertised && $0.advertisedName == request.toolName
+            })
+            : nil
+        guard let entry, let row = snapshot.rows.first(where: { $0.serverName == entry.serverName }) else {
+            // The source is disabled, not ready, or owned by the server runtime.
+            guard let row = snapshot.rows.first(where: {
+                request.toolName.hasPrefix("\($0.serverName)__")
+            }) else {
+                return nil
+            }
+            let toolName = String(request.toolName.dropFirst(row.serverName.count + 2))
+            return .failure(
+                Self.callError(.mcp(.toolUnavailable), serverName: row.serverName, toolName: toolName)
+            )
+        }
+
+        let serverName = row.serverName
+        let toolName = entry.tool.name
+        guard case let .object(arguments) = request.arguments else {
+            return .failure(
+                Self.callError(.mcp(.toolArgumentsInvalid), serverName: serverName, toolName: toolName)
+            )
+        }
+
+        let result: CallTool.Result
+        do {
+            result = try await sourceClient.call(
+                row.descriptor,
+                toolName,
+                arguments.mapValues(Value.init(jsonValue:))
+            )
+        } catch {
+            if Task.isCancelled || error is CancellationError {
+                throw CancellationError()
+            }
+            let appError = AppError.from(error)
+            if appError.code == .mcp(.authorizationRequired),
+               let index = snapshot.rows.firstIndex(where: {
+                   $0.serverName == serverName && $0.inspectionID == row.inspectionID
+               }) {
+                snapshot.rows[index].state = .notAuthorized
+            }
+            return .failure(Self.withCallDetails(appError, serverName: serverName, toolName: toolName))
+        }
+
+        let output = ToolExecutionResult(
+            toolCallID: request.toolCallID,
+            toolName: request.toolName,
+            output: .string(MCPToolCallOutput.text(from: result.content))
+        )
+        guard result.isError != true else {
+            return .recoverable(
+                result: output,
+                appError: Self.callError(
+                    .mcp(.toolCallReturnedError),
+                    serverName: serverName,
+                    toolName: toolName
+                )
+            )
+        }
+        return .success(output)
+    }
+
+    private static func callError(
+        _ code: AppErrorCode,
+        serverName: String,
+        toolName: String
+    ) -> AppError {
+        withCallDetails(AppError(code: code), serverName: serverName, toolName: toolName)
+    }
+
+    private static func withCallDetails(
+        _ error: AppError,
+        serverName: String,
+        toolName: String
+    ) -> AppError {
+        var error = error
+        var details = error.details?.entries ?? [:]
+        details["server"] = serverName
+        details["tool"] = toolName
+        error.details = AppErrorDetails(details)
+        return error
     }
 
     // MARK: - Inspection

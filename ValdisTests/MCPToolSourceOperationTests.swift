@@ -150,6 +150,121 @@ final class MCPToolSourceOperationTests: XCTestCase {
         await server.stop()
     }
 
+    func testToolCallSendsNameAndArgumentsAndCleansUpTransport() async throws {
+        let transports = await InMemoryTransport.createConnectedPair()
+        let receivedCall = LockedValue<CallTool.Parameters?>(nil)
+        let server = Server(
+            name: "fixture-server",
+            version: "1.0.0",
+            capabilities: .init(tools: .init())
+        )
+        await server.withMethodHandler(CallTool.self) { parameters in
+            receivedCall.set(parameters)
+            return CallTool.Result(
+                content: [.text(text: "found", annotations: nil, _meta: nil)],
+                isError: false
+            )
+        }
+        try await server.start(transport: transports.server)
+        let connection = MCPToolSourceConnection(
+            client: makeClient(),
+            transport: transports.client
+        )
+
+        let result: CallTool.Result
+        do {
+            result = try await connection.callTool(
+                serverName: "fixture",
+                toolName: "search",
+                arguments: ["query": .string("x")]
+            )
+        } catch {
+            await server.stop()
+            throw error
+        }
+
+        XCTAssertEqual(result.content, [.text(text: "found", annotations: nil, _meta: nil)])
+        XCTAssertEqual(result.isError, false)
+        XCTAssertEqual(receivedCall.get()?.name, "search")
+        XCTAssertEqual(receivedCall.get()?.arguments, ["query": .string("x")])
+        await assertDisconnected(transports.client)
+        await server.stop()
+    }
+
+    func testToolCallFailureReportsServerAndCleansUpTransport() async throws {
+        let transports = await InMemoryTransport.createConnectedPair()
+        let server = Server(name: "no-tools", version: "1.0.0")
+        try await server.start(transport: transports.server)
+        let connection = MCPToolSourceConnection(
+            client: makeClient(),
+            transport: transports.client
+        )
+
+        do {
+            _ = try await connection.callTool(serverName: "no-tools", toolName: "search", arguments: [:])
+            XCTFail("Expected tools/call to fail")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .mcp(.toolCallFailed))
+            XCTAssertEqual(error.details?.entries["server"], "no-tools")
+        } catch {
+            XCTFail("Expected AppError, received \(error)")
+        }
+
+        await assertDisconnected(transports.client)
+        await server.stop()
+    }
+
+    func testToolCallCancellationCleansUpTransport() async throws {
+        let transports = await InMemoryTransport.createConnectedPair()
+        let handlerStarted = AsyncSignal()
+        let releaseHandler = AsyncSignal()
+        let operationFinished = AsyncSignal()
+        let server = Server(
+            name: "slow-tool",
+            version: "1.0.0",
+            capabilities: .init(tools: .init())
+        )
+        await server.withMethodHandler(CallTool.self) { _ in
+            await handlerStarted.send()
+            await releaseHandler.wait()
+            return CallTool.Result()
+        }
+        try await server.start(transport: transports.server)
+        let connection = MCPToolSourceConnection(
+            client: makeClient(),
+            transport: transports.client
+        )
+        let task = Task<CallTool.Result, any Error> {
+            defer { Task { await operationFinished.send() } }
+            return try await connection.callTool(serverName: "slow", toolName: "search", arguments: [:])
+        }
+
+        guard await waitForSignal(handlerStarted, description: "tools/call to start") else {
+            task.cancel()
+            await releaseHandler.send()
+            await server.stop()
+            return
+        }
+        task.cancel()
+        guard await waitForSignal(operationFinished, description: "cancelled call to finish") else {
+            await releaseHandler.send()
+            await server.stop()
+            return
+        }
+        await assertDisconnected(transports.client)
+        await releaseHandler.send()
+
+        do {
+            _ = try await task.value
+            XCTFail("Expected call cancellation")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .inference(.cancelled))
+        } catch {
+            XCTFail("Expected AppError, received \(error)")
+        }
+        await server.stop()
+    }
+
     private func makeClient() -> Client {
         Client(
             name: "fixture-client",

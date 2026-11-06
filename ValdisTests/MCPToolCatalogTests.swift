@@ -407,6 +407,154 @@ final class MCPToolCatalogTests: XCTestCase {
             ]
         )
     }
+
+    func testCallSendsOriginalToolNameAndReturnsTextOutput() async throws {
+        let descriptor = makeMCPDescriptor(serverName: "docs")
+        let spy = MCPToolSourceClient.TestSpy(
+            implementation: .test(
+                inspect: { _ in .ready(tools: [makeMCPTool(name: "search")], access: .public) },
+                call: { _, _, _ in
+                    CallTool.Result(content: [
+                        .text(text: "found", annotations: nil, _meta: nil),
+                        .image(data: "AAAA", mimeType: "image/png", annotations: nil, _meta: nil),
+                        .resource(resource: .binary(Data([1]), uri: "file:///a.pdf", mimeType: "application/pdf"))
+                    ])
+                }
+            )
+        )
+        let catalog = await makeReadyCatalog([descriptor], sourceClient: spy.client)
+        let request = makeCallRequest(
+            "docs__search",
+            arguments: .object(["query": .string("x"), "limit": .number(3)])
+        )
+
+        let outcome = try await catalog.call(request)
+
+        XCTAssertEqual(
+            outcome,
+            .success(
+                ToolExecutionResult(
+                    toolCallID: request.toolCallID,
+                    toolName: "docs__search",
+                    output: .string("found\n[image image/png]\n[resource application/pdf]")
+                )
+            )
+        )
+        let invocations = await spy.recordedInvocations()
+        XCTAssertEqual(
+            invocations.last,
+            .call(descriptor, toolName: "search", arguments: ["query": .string("x"), "limit": .int(3)])
+        )
+    }
+
+    func testToolErrorResultIsRecoverableWithReturnedContent() async throws {
+        let catalog = await makeReadyCatalog(
+            [makeMCPDescriptor(serverName: "docs")],
+            sourceClient: .test(
+                inspect: { _ in .ready(tools: [makeMCPTool(name: "search")], access: .public) },
+                call: { _, _, _ in
+                    CallTool.Result(
+                        content: [.text(text: "quota exceeded", annotations: nil, _meta: nil)],
+                        isError: true
+                    )
+                }
+            )
+        )
+        let request = makeCallRequest("docs__search")
+
+        let outcome = try await catalog.call(request)
+
+        XCTAssertEqual(
+            outcome,
+            .recoverable(
+                result: ToolExecutionResult(
+                    toolCallID: request.toolCallID,
+                    toolName: "docs__search",
+                    output: .string("quota exceeded")
+                ),
+                appError: makeCallError(.mcp(.toolCallReturnedError))
+            )
+        )
+    }
+
+    func testAuthorizationRequiredCallMarksSourceNotAuthorized() async throws {
+        let catalog = await makeReadyCatalog(
+            [makeMCPDescriptor(serverName: "docs")],
+            sourceClient: .test(
+                inspect: { _ in .ready(tools: [makeMCPTool(name: "search")], access: .signedIn) },
+                call: { _, _, _ in
+                    throw AppError(
+                        code: .mcp(.authorizationRequired),
+                        details: AppErrorDetails(["server": "docs"])
+                    )
+                }
+            )
+        )
+
+        let outcome = try await catalog.call(makeCallRequest("docs__search"))
+
+        XCTAssertEqual(outcome, .failure(makeCallError(.mcp(.authorizationRequired))))
+        let snapshot = await currentSnapshot(catalog)
+        XCTAssertEqual(snapshot.rows.map(\.state), [.notAuthorized])
+        let advertisedTools = await catalog.advertisedTools()
+        XCTAssertEqual(advertisedTools, [])
+    }
+
+    func testCallFailureKeepsSourceReady() async throws {
+        let tools = [makeMCPTool(name: "search")]
+        let catalog = await makeReadyCatalog(
+            [makeMCPDescriptor(serverName: "docs")],
+            sourceClient: .test(
+                inspect: { _ in .ready(tools: tools, access: .public) },
+                call: { _, _, _ in
+                    throw AppError(
+                        code: .mcp(.toolCallFailed),
+                        details: AppErrorDetails(["server": "docs"])
+                    )
+                }
+            )
+        )
+
+        let outcome = try await catalog.call(makeCallRequest("docs__search"))
+
+        XCTAssertEqual(outcome, .failure(makeCallError(.mcp(.toolCallFailed))))
+        let snapshot = await currentSnapshot(catalog)
+        XCTAssertEqual(snapshot.rows.map(\.state), [.ready(tools: tools, access: .public)])
+    }
+
+    func testUnavailableToolsAndInvalidArgumentsFailWithoutOpeningSession() async throws {
+        let spy = MCPToolSourceClient.TestSpy(
+            implementation: .test(inspect: { _ in
+                .ready(tools: [makeMCPTool(name: "search")], access: .public)
+            })
+        )
+        let catalog = await makeReadyCatalog(
+            [makeMCPDescriptor(serverName: "docs"), makeMCPDescriptor(serverName: "off")],
+            sourceClient: spy.client,
+            disabledServers: ["off"]
+        )
+
+        let disabledOutcome = try await catalog.call(makeCallRequest("off__search"))
+        let invalidArgumentsOutcome = try await catalog.call(
+            makeCallRequest("docs__search", arguments: .string("x"))
+        )
+        let unknownOutcome = try await catalog.call(makeCallRequest("missing__search"))
+        await catalog.setRuntimeSelection(.server)
+        let serverRuntimeOutcome = try await catalog.call(makeCallRequest("docs__search"))
+
+        XCTAssertEqual(
+            disabledOutcome,
+            .failure(makeCallError(.mcp(.toolUnavailable), serverName: "off"))
+        )
+        XCTAssertEqual(invalidArgumentsOutcome, .failure(makeCallError(.mcp(.toolArgumentsInvalid))))
+        XCTAssertNil(unknownOutcome)
+        XCTAssertEqual(serverRuntimeOutcome, .failure(makeCallError(.mcp(.toolUnavailable))))
+        let invocations = await spy.recordedInvocations()
+        XCTAssertFalse(invocations.contains { invocation in
+            if case .call = invocation { return true }
+            return false
+        })
+    }
 }
 
 private let configFileURL = URL(fileURLWithPath: "/tmp/mcp.json")
@@ -470,6 +618,44 @@ private func waitForSnapshot(
         XCTFail("Timed out waiting for an MCP catalog snapshot", file: file, line: line)
     }
     return match
+}
+
+/// A local-runtime catalog whose enabled sources have finished inspection.
+private func makeReadyCatalog(
+    _ descriptors: [MCPToolSourceDescriptor],
+    sourceClient: MCPToolSourceClient,
+    disabledServers: [String]? = nil
+) async -> MCPToolCatalog {
+    let catalog = makeCatalog(
+        config: configResult(descriptors),
+        sourceClient: sourceClient,
+        disabledServers: LockedValue(disabledServers)
+    )
+    await catalog.setRuntimeSelection(.local)
+    _ = await waitForSnapshot(catalog) { snapshot in
+        snapshot.rows.allSatisfy { row in
+            switch row.state {
+            case .ready, .disabled: true
+            default: false
+            }
+        }
+    }
+    return catalog
+}
+
+private func makeCallRequest(
+    _ toolName: String,
+    arguments: JSONValue = .object([:])
+) -> ToolExecutionRequest {
+    ToolExecutionRequest(toolCallID: UUID(), toolName: toolName, arguments: arguments)
+}
+
+private func makeCallError(
+    _ code: AppErrorCode,
+    serverName: String = "docs",
+    toolName: String = "search"
+) -> AppError {
+    AppError(code: code, details: AppErrorDetails(["server": serverName, "tool": toolName]))
 }
 
 private func makeLlmState(kind: ProviderKind) -> SessionState {

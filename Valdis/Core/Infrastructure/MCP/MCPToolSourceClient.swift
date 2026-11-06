@@ -1,10 +1,17 @@
 import Dependencies
+import MCP
 
 struct MCPToolSourceClient: Sendable {
     var reconcileAuthorization: @Sendable ([MCPToolSourceDescriptor]) async -> Void
     var inspect: @Sendable (MCPToolSourceDescriptor) async throws -> MCPToolSourceInspection
     var signIn: @Sendable (MCPToolSourceDescriptor) async throws -> MCPToolSourceInspection
     var signOut: @Sendable (MCPToolSourceDescriptor) async -> Void
+    /// Calls one tool with the source's stored sign-in; never opens a browser.
+    var call: @Sendable (
+        _ descriptor: MCPToolSourceDescriptor,
+        _ toolName: String,
+        _ arguments: [String: Value]
+    ) async throws -> CallTool.Result
 }
 
 extension MCPToolSourceClient {
@@ -26,13 +33,19 @@ extension MCPToolSourceClient {
         signIn: @escaping @Sendable (MCPToolSourceDescriptor) async throws -> MCPToolSourceInspection = { _ in
             .ready(tools: [], access: .signedIn)
         },
-        signOut: @escaping @Sendable (MCPToolSourceDescriptor) async -> Void = { _ in }
+        signOut: @escaping @Sendable (MCPToolSourceDescriptor) async -> Void = { _ in },
+        call: @escaping @Sendable (
+            MCPToolSourceDescriptor,
+            String,
+            [String: Value]
+        ) async throws -> CallTool.Result = { _, _, _ in CallTool.Result() }
     ) -> Self {
         Self(
             reconcileAuthorization: reconcileAuthorization,
             inspect: inspect,
             signIn: signIn,
-            signOut: signOut
+            signOut: signOut,
+            call: call
         )
     }
 }
@@ -44,6 +57,7 @@ extension MCPToolSourceClient {
             case inspect(MCPToolSourceDescriptor)
             case signIn(MCPToolSourceDescriptor)
             case signOut(MCPToolSourceDescriptor)
+            case call(MCPToolSourceDescriptor, toolName: String, arguments: [String: Value])
         }
 
         private let implementation: MCPToolSourceClient
@@ -66,6 +80,9 @@ extension MCPToolSourceClient {
                 },
                 signOut: { descriptor in
                     await self.signOut(descriptor)
+                },
+                call: { descriptor, toolName, arguments in
+                    try await self.call(descriptor, toolName: toolName, arguments: arguments)
                 }
             )
         }
@@ -102,6 +119,16 @@ extension MCPToolSourceClient {
             invocations.append(.signOut(descriptor))
             let operation = implementation.signOut
             await operation(descriptor)
+        }
+
+        private func call(
+            _ descriptor: MCPToolSourceDescriptor,
+            toolName: String,
+            arguments: [String: Value]
+        ) async throws -> CallTool.Result {
+            invocations.append(.call(descriptor, toolName: toolName, arguments: arguments))
+            let operation = implementation.call
+            return try await operation(descriptor, toolName, arguments)
         }
     }
 }
