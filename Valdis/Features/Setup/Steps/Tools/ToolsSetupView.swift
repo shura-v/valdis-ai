@@ -66,9 +66,6 @@ struct ToolsSetupView: View {
         .task(id: appSettingsSnapshot) {
             await store.send(.appSettingsChanged(appSettingsSnapshot)).finish()
         }
-        .task(id: mcpRuntimeSelection) {
-            await store.send(.mcpRuntimeSelectionChanged(mcpRuntimeSelection)).finish()
-        }
         .task {
             await store.send(.task).finish()
         }
@@ -379,7 +376,7 @@ struct ToolsSetupView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
-                if let fileURL = store.mcpConfigFileURL {
+                if let fileURL = store.mcpCatalog.configFileURL {
                     HelpButton(accessibilityLabel: "mcp.json file location", sheetHeight: 220) {
                         Text("mcp.json location")
                         Text(fileURL.path)
@@ -389,13 +386,13 @@ struct ToolsSetupView: View {
                 }
             }
 
-            if let appError = store.mcpConfigError {
+            if let appError = store.mcpCatalog.configError {
                 Label(appError.userFacingMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
 
-            ForEach(store.mcpToolSourceRows, id: \.serverName) { row in
+            ForEach(store.mcpCatalog.rows, id: \.serverName) { row in
                 MCPServerRowView(
                     row: row,
                     signIn: {
@@ -409,7 +406,7 @@ struct ToolsSetupView: View {
         } header: {
             Text("Local MCP sources")
         } footer: {
-            if store.mcpConfigError == nil {
+            if store.mcpCatalog.configError == nil {
                 VStack(alignment: .leading, spacing: 6) {
                     if mcpRuntimeSelection == .server {
                         Text(
