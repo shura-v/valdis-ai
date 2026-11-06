@@ -3,6 +3,7 @@
 - Added the Core `MCPToolCatalog` that owns MCP source rows, inspection, and local/server runtime switching independently of Tools setup.
 - Added per-source enable/disable stored in `mcpDisabledServers`; disabled sources show a Disabled state, are not inspected, and keep their authorization.
 - The MCP tool catalog builds model tool definitions named `<serverName>__<toolName>` for ready sources, rejecting invalid or conflicting names while keeping them in the source row.
+- The MCP tool catalog starts at launch and follows the selected LLM provider: a server-backed provider pauses local MCP inspection, any other provider reloads `mcp.json`.
 
 ## 2026-11-05 01:18 – Remove local stdio MCP sources
 - Removed local stdio MCP servers, executable lookup, and their error codes; `mcp.json` entries with `command` now report an explicit config error.

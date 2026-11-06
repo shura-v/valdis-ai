@@ -349,6 +349,64 @@ final class MCPToolCatalogTests: XCTestCase {
         )
         XCTAssertEqual(advertisedTools.map(\.name), ["a___b", "a__" + longName])
     }
+
+    func testRuntimeSelectionDriverFollowsLlmProviderKind() async {
+        let descriptor = makeMCPDescriptor(serverName: "source")
+        let inspectionCount = LockedValue(0)
+        let firstInspectionStarted = expectation(description: "First inspection started")
+        let firstInspectionCancelled = expectation(description: "First inspection cancelled")
+        let secondInspectionStarted = expectation(description: "Second inspection started")
+        let spy = MCPToolSourceClient.TestSpy(
+            implementation: .test(inspect: { _ in
+                let count = inspectionCount.withValue { count in
+                    count += 1
+                    return count
+                }
+                guard count == 1 else {
+                    secondInspectionStarted.fulfill()
+                    return .ready(tools: [], access: .public)
+                }
+                firstInspectionStarted.fulfill()
+                do {
+                    try await Task.sleep(for: .seconds(60))
+                } catch {
+                    firstInspectionCancelled.fulfill()
+                    throw error
+                }
+                return .authorizationRequired
+            })
+        )
+        let catalog = makeCatalog(config: configResult([descriptor]), sourceClient: spy.client)
+        let (llmStates, llmStatesContinuation) = AsyncStream.makeStream(of: SessionState.self)
+        var capabilitySessions = CapabilitySessionsClient.noop
+        capabilitySessions.observeStream = { _, _ in llmStates }
+        let driver = Task {
+            await MCPRuntimeSelectionDriver.run(
+                capabilitySessions: capabilitySessions,
+                toolCatalog: .test(setRuntimeSelection: { await catalog.setRuntimeSelection($0) })
+            )
+        }
+
+        llmStatesContinuation.yield(makeLlmState(kind: .ollama))
+        await fulfillment(of: [firstInspectionStarted], timeout: 5)
+        llmStatesContinuation.yield(makeLlmState(kind: .serverBacked))
+        await fulfillment(of: [firstInspectionCancelled], timeout: 5)
+        llmStatesContinuation.yield(makeLlmState(kind: .ollama))
+        await fulfillment(of: [secondInspectionStarted], timeout: 5)
+        llmStatesContinuation.finish()
+        await driver.value
+
+        let invocations = await spy.recordedInvocations()
+        XCTAssertEqual(
+            invocations,
+            [
+                .reconcileAuthorization([descriptor]),
+                .inspect(descriptor),
+                .reconcileAuthorization([descriptor]),
+                .inspect(descriptor)
+            ]
+        )
+    }
 }
 
 private let configFileURL = URL(fileURLWithPath: "/tmp/mcp.json")
@@ -412,4 +470,19 @@ private func waitForSnapshot(
         XCTFail("Timed out waiting for an MCP catalog snapshot", file: file, line: line)
     }
     return match
+}
+
+private func makeLlmState(kind: ProviderKind) -> SessionState {
+    SessionState(
+        capability: .llm,
+        provider: ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: kind,
+            label: "LLM",
+            baseURL: "https://example.invalid"
+        ),
+        phase: .connected,
+        failure: nil
+    )
 }
