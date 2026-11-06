@@ -212,6 +212,70 @@ final class MCPToolCatalogTests: XCTestCase {
         )
     }
 
+    func testCancelledAndFailedSignInsKeepDetailsAndAllowRetry() async {
+        let cancelled = makeMCPDescriptor(serverName: "cancelled")
+        let mismatch = makeMCPDescriptor(serverName: "mismatch")
+        let mismatchError = AppError(
+            code: .mcp(.authorizationCallbackMismatch),
+            details: AppErrorDetails(["callback": "mismatch"])
+        )
+        let spy = MCPToolSourceClient.TestSpy(
+            implementation: .test(
+                inspect: { _ in .authorizationRequired },
+                signIn: { descriptor in
+                    if descriptor.serverName == cancelled.serverName {
+                        throw AppError(code: .mcp(.authorizationCancelled))
+                    }
+                    throw mismatchError
+                }
+            )
+        )
+        let catalog = makeCatalog(config: configResult([cancelled, mismatch]), sourceClient: spy.client)
+        await catalog.setRuntimeSelection(.local)
+        _ = await waitForSnapshot(catalog) {
+            $0.rows.map(\.state) == [.notAuthorized, .notAuthorized]
+        }
+
+        for _ in 0..<2 {
+            await catalog.signIn(serverName: "cancelled")
+            _ = await waitForSnapshot(catalog) { $0.rows.first?.state == .notAuthorized }
+        }
+        await catalog.signIn(serverName: "mismatch")
+        let failed = await waitForSnapshot(catalog) {
+            $0.rows.last?.state == .failed(mismatchError)
+        }
+
+        XCTAssertEqual(failed?.rows.map(\.canSignIn), [true, true])
+        let invocations = await spy.recordedInvocations()
+        XCTAssertEqual(
+            Array(invocations.dropFirst(3)),
+            [.signIn(cancelled), .signIn(cancelled), .signIn(mismatch)]
+        )
+    }
+
+    func testStaticAuthorizationHeaderDoesNotAllowSignOut() async {
+        let descriptor = MCPToolSourceDescriptor(
+            serverName: "static",
+            config: MCPRemoteServerConfig(
+                url: URL(string: "https://static.example.com")!,
+                headers: ["Authorization": "Bearer literal-token"]
+            )
+        )
+        let spy = MCPToolSourceClient.TestSpy(
+            implementation: .test(inspect: { _ in .ready(tools: [], access: .signedIn) })
+        )
+        let catalog = makeCatalog(config: configResult([descriptor]), sourceClient: spy.client)
+        await catalog.setRuntimeSelection(.local)
+        _ = await waitForSnapshot(catalog) {
+            $0.rows.first?.state == .ready(tools: [], access: .signedIn)
+        }
+
+        await catalog.signOut(serverName: "static")
+
+        let invocations = await spy.recordedInvocations()
+        XCTAssertEqual(invocations, [.reconcileAuthorization([descriptor]), .inspect(descriptor)])
+    }
+
     func testDisabledSourceStaysDisabledAfterRelaunchWithoutInspection() async {
         let disabled = makeMCPDescriptor(serverName: "off")
         let enabled = makeMCPDescriptor(serverName: "on")
