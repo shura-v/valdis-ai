@@ -5,6 +5,7 @@
 - The MCP tool catalog builds model tool definitions named `<serverName>__<toolName>` for ready sources, rejecting invalid or conflicting names while keeping them in the source row.
 - The MCP tool catalog starts at launch and follows the selected LLM provider: a server-backed provider pauses local MCP inspection, any other provider reloads `mcp.json`.
 - The MCP tool catalog can call advertised tools through per-call sessions with the stored sign-in; results reach the model as text with `[type mimeType]` lines for non-text content, and failures name the server and tool.
+- Models now receive MCP tools: the UI catalog lists them after local tools, connected clients get them only with server tools enabled (client tools win on a name conflict), and unknown tool names are routed to the MCP catalog on every inference path.
 
 ## 2026-11-05 01:18 – Remove local stdio MCP sources
 - Removed local stdio MCP servers, executable lookup, and their error codes; `mcp.json` entries with `command` now report an explicit config error.

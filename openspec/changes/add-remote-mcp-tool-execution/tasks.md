@@ -19,8 +19,8 @@
 
 - [x] 4.1 Add `MCPToolSourceOperation.call` (initialize → `callTool` → disconnect on every exit) and a non-interactive runtime `call` through the source context. Map `authorizationRequired` to `.mcp(.authorizationRequired)` and the row to `notAuthorized`. Verify with operation tests for success, cleanup on failure and cancellation, and authorization-required.
 - [x] 4.2 Map call results: joined text, `{type, mimeType}` for non-text content, `isError` → `.recoverable` with `.mcp(.toolCallReturnedError)`, other failures → `.mcp(.toolCallFailed)` / `.mcp(.toolUnavailable)` / `.mcp(.toolArgumentsInvalid)`, each with `server`/`tool` details. Add summary/recovery text for the new codes. Verify with catalog `call` tests for each outcome.
-- [ ] 4.3 Route unknown names in `ToolExecutorClient+Live` to `MCPToolCatalogClient.call` before returning `.inference(.toolExecutionUnknown)`. Verify with a test that an MCP name reaches the catalog and a fully unknown name still returns `toolExecutionUnknown`.
-- [ ] 4.4 Append `advertisedTools()` in `LocalMessageFacet.runtimeToolCatalog(for:)` for `.ui` requests and pass it as `mcpTools:` for `.realtime` requests only when `useServerTools` is set. Verify with tests for a UI catalog that includes MCP tools, realtime with and without server tools, and client-wins on a name conflict.
+- [x] 4.3 Route unknown names in `ToolExecutorClient+Live` to `MCPToolCatalogClient.call` before returning `.inference(.toolExecutionUnknown)`. Verify with a test that an MCP name reaches the catalog and a fully unknown name still returns `toolExecutionUnknown`.
+- [x] 4.4 Append `advertisedTools()` in `LocalMessageFacet.runtimeToolCatalog(for:)` for `.ui` requests and pass it as `mcpTools:` for `.realtime` requests only when `useServerTools` is set. Verify with tests for a UI catalog that includes MCP tools, realtime with and without server tools, and client-wins on a name conflict.
 
 ## 5. Update Tools setup
 

@@ -22,6 +22,7 @@ actor LocalMessageFacet {
     private let idGenerator: IdGenerator
     private let titleGenerator: ConversationTitleGenerator?
     private let toolCatalog: ClientToolCatalogClient
+    private let mcpToolCatalog: MCPToolCatalogClient
     private let defaults: any DefaultsService
     private var activeInferences: [UUID: ActiveInference] = [:]
     private var latestSessionState: SessionState?
@@ -46,6 +47,7 @@ actor LocalMessageFacet {
         idGenerator: IdGenerator = .live,
         titleGenerator: ConversationTitleGenerator? = nil,
         toolCatalog: ClientToolCatalogClient = .live(),
+        mcpToolCatalog: MCPToolCatalogClient = .noop,
         defaults: any DefaultsService = UserDefaultsService()
     ) {
         self.conversationRepo = conversationRepo
@@ -60,6 +62,7 @@ actor LocalMessageFacet {
         self.idGenerator = idGenerator
         self.titleGenerator = titleGenerator
         self.toolCatalog = toolCatalog
+        self.mcpToolCatalog = mcpToolCatalog
         self.defaults = defaults
         self.inferenceEventHandler = InferenceResponseLifecycleHandler(
             conversationRepo: conversationRepo,
@@ -85,6 +88,7 @@ actor LocalMessageFacet {
         inferenceSessions: InferenceSessionsClient = .noop,
         idGenerator: IdGenerator = .live,
         titleGenerator: ConversationTitleGenerator? = nil,
+        mcpToolCatalog: MCPToolCatalogClient = .noop,
         defaults: any DefaultsService = UserDefaultsService(),
         locationAuthorization: LocationAuthorizationClient
     ) {
@@ -101,6 +105,7 @@ actor LocalMessageFacet {
             idGenerator: idGenerator,
             titleGenerator: titleGenerator,
             toolCatalog: .live(locationAuthorization: locationAuthorization),
+            mcpToolCatalog: mcpToolCatalog,
             defaults: defaults
         )
     }
@@ -585,14 +590,14 @@ private extension LocalMessageFacet {
 
         switch request.source {
         case .ui:
-            return localTools.filter(\.enabled)
+            return localTools.filter(\.enabled) + (await mcpToolCatalog.advertisedTools())
         case .realtime:
             let realtimeServerLocalTools = localTools.filter { !$0.is_device_only }
             return ClientHub.mergeToolCatalog(
                 clientTools: request.tools,
                 includeServerLocalTools: request.useServerTools,
                 serverLocalTools: realtimeServerLocalTools,
-                mcpTools: []
+                mcpTools: request.useServerTools ? await mcpToolCatalog.advertisedTools() : []
             )
         }
     }

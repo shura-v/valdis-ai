@@ -385,6 +385,36 @@ final class ToolExecutorClientTests: XCTestCase {
         )
     }
 
+    func testLiveRoutesUnknownToolNameToMCPCatalog() async throws {
+        let request = ToolExecutionRequest(
+            toolCallID: UUID(),
+            toolName: "docs__search",
+            arguments: .object([:])
+        )
+        let expected = ToolExecutionOutcome.success(
+            ToolExecutionResult(toolCallID: request.toolCallID, toolName: "docs__search", output: .string("found"))
+        )
+        let catalogRequests = LockedValue<[ToolExecutionRequest]>([])
+        let executor = ToolExecutorClient.live(
+            mcpToolCatalog: .test(call: { request in
+                catalogRequests.withValue { $0.append(request) }
+                return request.toolName == "docs__search" ? expected : nil
+            })
+        )
+
+        let mcpResult = try await executor.execute(request)
+        let unknownResult = try await executor.execute(
+            ToolExecutionRequest(toolCallID: UUID(), toolName: "missing", arguments: .object([:]))
+        )
+
+        XCTAssertEqual(mcpResult, expected)
+        XCTAssertEqual(catalogRequests.get().map(\.toolName), ["docs__search", "missing"])
+        guard case let .failure(error) = unknownResult else {
+            return XCTFail("Expected a name unknown to the catalog to fail")
+        }
+        XCTAssertEqual(error.code, .inference(.toolExecutionUnknown))
+    }
+
     func testLiveExecutesCurrentDateTimeTool() async throws {
         let fixedNow = Date(timeIntervalSince1970: 1_773_317_400)
         let fixedTimeZone = fixedTimeZone
