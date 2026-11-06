@@ -269,6 +269,86 @@ final class MCPToolCatalogTests: XCTestCase {
             [.reconcileAuthorization([descriptor]), .inspect(descriptor), .inspect(descriptor)]
         )
     }
+
+    func testReadySourcesAdvertiseToolsUnderPrefixedNames() async {
+        let schema: Value = .object(["type": .string("object")])
+        let tool = Tool(
+            name: "search",
+            title: "Search docs",
+            description: "Searches the docs",
+            inputSchema: schema
+        )
+        let catalog = makeCatalog(
+            config: configResult([makeMCPDescriptor(serverName: "docs")]),
+            sourceClient: .test(inspect: { _ in .ready(tools: [tool], access: .public) })
+        )
+        await catalog.setRuntimeSelection(.local)
+        _ = await waitForSnapshot(catalog) {
+            $0.rows.first?.state == .ready(tools: [tool], access: .public)
+        }
+
+        let localTools = await catalog.advertisedTools()
+        await catalog.setRuntimeSelection(.server)
+        let serverTools = await catalog.advertisedTools()
+
+        XCTAssertEqual(
+            localTools,
+            [
+                ToolDefinitionDTO(
+                    id: "docs__search",
+                    name: "docs__search",
+                    display_name: "Search docs",
+                    description: "Searches the docs",
+                    input_schema: .object(["type": .string("object")]),
+                    enabled: true
+                )
+            ]
+        )
+        XCTAssertEqual(serverTools, [])
+    }
+
+    func testInvalidAndConflictingToolNamesStayInRowButAreNotAdvertised() async {
+        let longName = String(repeating: "x", count: 61)
+        let catalog = makeCatalog(
+            config: configResult([
+                makeMCPDescriptor(serverName: "a"),
+                makeMCPDescriptor(serverName: "a_")
+            ]),
+            sourceClient: .test(inspect: { descriptor in
+                switch descriptor.serverName {
+                case "a":
+                    // "a__" + 61 characters is 64, the longest valid name.
+                    return .ready(
+                        tools: ["_b", "search.v2", longName, longName + "x"].map(makeMCPTool),
+                        access: .public
+                    )
+                default:
+                    // "a___b" is already claimed by source "a".
+                    return .ready(tools: [makeMCPTool(name: "b")], access: .public)
+                }
+            })
+        )
+        await catalog.setRuntimeSelection(.local)
+        let snapshot = await waitForSnapshot(catalog) { snapshot in
+            snapshot.rows.allSatisfy { row in
+                if case .ready = row.state { return true }
+                return false
+            }
+        }
+        let advertisedTools = await catalog.advertisedTools()
+
+        XCTAssertEqual(
+            snapshot?.toolEntries.map { [$0.serverName, $0.tool.name, "\($0.availability)"] },
+            [
+                ["a", "_b", "advertised"],
+                ["a", "search.v2", "invalidName"],
+                ["a", longName, "advertised"],
+                ["a", longName + "x", "invalidName"],
+                ["a_", "b", "nameConflict"]
+            ]
+        )
+        XCTAssertEqual(advertisedTools.map(\.name), ["a___b", "a__" + longName])
+    }
 }
 
 private let configFileURL = URL(fileURLWithPath: "/tmp/mcp.json")
@@ -293,7 +373,8 @@ private func makeCatalog(
             openInDefaultEditor: {}
         ),
         sourceClient: sourceClient,
-        defaults: defaults
+        defaults: defaults,
+        toolCatalogInvalidation: .testValue
     )
 }
 
