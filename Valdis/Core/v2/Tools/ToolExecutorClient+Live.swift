@@ -3,7 +3,8 @@ import Foundation
 extension ToolExecutorClient {
     static func live(
         now: @escaping @Sendable () -> Date = Date.init,
-        timeZone: @escaping @Sendable () -> TimeZone = { .current }
+        timeZone: @escaping @Sendable () -> TimeZone = { .current },
+        mcpToolCatalog: MCPToolCatalogClient = .noop
     ) -> Self {
         let context = ToolExecutionContext(
             now: now,
@@ -12,6 +13,9 @@ extension ToolExecutorClient {
         return Self(
             execute: { request in
                 guard let tool = ClientToolRegistry.tool(named: request.toolName) else {
+                    if let outcome = try await mcpToolCatalog.call(request) {
+                        return outcome
+                    }
                     return .failure(
                         AppError(
                             code: .inference(.toolExecutionUnknown),
