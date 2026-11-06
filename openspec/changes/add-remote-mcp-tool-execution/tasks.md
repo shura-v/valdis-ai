@@ -25,7 +25,7 @@
 ## 5. Update Tools setup
 
 - [x] 5.1 Make `ToolsSettingsFeature` observe catalog rows and forward Reload, Sign in, Sign out, and toggle commands. Remove its inspection effects and `ToolsSetupView`'s runtime-selection push. Verify with reducer tests for command forwarding and row updates.
-- [ ] 5.2 Add the enabled toggle and the expandable tool-name list with unavailable reasons to `MCPServerRowView`, keeping the server-runtime disabled section. Verify visually in the preview client for ready, disabled, notAuthorized, and failed rows.
+- [x] 5.2 Add the enabled toggle and the expandable tool-name list with unavailable reasons to `MCPServerRowView`, keeping the server-runtime disabled section. Verify visually in the preview client for ready, disabled, notAuthorized, and failed rows.
 
 ## 6. Docs and cleanup
 

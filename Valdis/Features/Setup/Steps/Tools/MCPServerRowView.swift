@@ -1,11 +1,31 @@
+import MCP
 import SwiftUI
 
 struct MCPServerRowView: View {
     let row: MCPToolSourceRow
+    /// The row's tools with their availability; computed across all rows of the catalog.
+    let tools: [MCPToolEntry]
+    let setEnabled: (Bool) -> Void
     let signIn: () -> Void
     let signOut: () -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            header
+
+            if case .ready = row.state, tools.isEmpty == false {
+                DisclosureGroup("Tools") {
+                    ForEach(tools, id: \.advertisedName) { entry in
+                        toolRow(entry)
+                    }
+                }
+                .font(.footnote)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var header: some View {
         HStack(spacing: 10) {
             statusIndicator
 
@@ -53,8 +73,46 @@ struct MCPServerRowView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
             }
+
+            Toggle(
+                "Enabled",
+                isOn: Binding(
+                    get: { row.state != .disabled },
+                    set: setEnabled
+                )
+            )
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .accessibilityLabel("\(row.serverName) enabled")
         }
-        .padding(.vertical, 4)
+    }
+
+    private func toolRow(_ entry: MCPToolEntry) -> some View {
+        HStack(spacing: 8) {
+            Text(entry.tool.name)
+                .font(.footnote.monospaced())
+                .foregroundStyle(entry.availability == .advertised ? .primary : .secondary)
+
+            Spacer(minLength: 8)
+
+            if let reason = unavailableReason(entry.availability) {
+                Text(reason)
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func unavailableReason(_ availability: MCPToolAvailability) -> String? {
+        switch availability {
+        case .advertised:
+            return nil
+        case .invalidName:
+            return "Not offered: invalid name"
+        case .nameConflict:
+            return "Not offered: name conflict"
+        }
     }
 
     @ViewBuilder
@@ -126,3 +184,55 @@ struct MCPServerRowView: View {
             .accessibilityLabel(title)
     }
 }
+
+#if DEBUG
+    #Preview("MCP server rows") {
+        let snapshot = MCPToolCatalogSnapshot.previewSample
+        let entries = Dictionary(grouping: snapshot.toolEntries, by: \.serverName)
+        Form {
+            ForEach(snapshot.rows, id: \.serverName) { row in
+                MCPServerRowView(
+                    row: row,
+                    tools: entries[row.serverName] ?? [],
+                    setEnabled: { _ in },
+                    signIn: {},
+                    signOut: {}
+                )
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    extension MCPToolCatalogSnapshot {
+        /// Ready (with an invalid and a conflicting tool name), disabled, notAuthorized, and failed rows.
+        static var previewSample: Self {
+            func row(_ serverName: String, _ state: MCPToolSourceRowState) -> MCPToolSourceRow {
+                var row = MCPToolSourceRow(
+                    inspecting: MCPToolSourceDescriptor(
+                        serverName: serverName,
+                        config: MCPRemoteServerConfig(url: URL(string: "https://\(serverName).example.com")!)
+                    )
+                )
+                row.state = state
+                return row
+            }
+            func tool(_ name: String) -> Tool {
+                Tool(name: name, description: nil, inputSchema: [:])
+            }
+            return Self(
+                configFileURL: nil,
+                configError: nil,
+                rows: [
+                    row("github", .ready(
+                        tools: [tool("search_code"), tool("open pull request"), tool("issues__list")],
+                        access: .signedIn
+                    )),
+                    row("github__issues", .ready(tools: [tool("list")], access: .public)),
+                    row("jira", .disabled),
+                    row("linear", .notAuthorized),
+                    row("sentry", .failed(AppError(code: .mcp(.toolsListFailed))))
+                ]
+            )
+        }
+    }
+#endif

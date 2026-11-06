@@ -392,9 +392,14 @@ struct ToolsSetupView: View {
                     .foregroundStyle(.red)
             }
 
+            let toolEntries = Dictionary(grouping: store.mcpCatalog.toolEntries, by: \.serverName)
             ForEach(store.mcpCatalog.rows, id: \.serverName) { row in
                 MCPServerRowView(
                     row: row,
+                    tools: toolEntries[row.serverName] ?? [],
+                    setEnabled: { isEnabled in
+                        store.send(.setMCPToolSourceEnabled(serverName: row.serverName, isEnabled: isEnabled))
+                    },
                     signIn: {
                         store.send(.signInMCPToolSource(serverName: row.serverName))
                     },
