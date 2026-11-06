@@ -251,6 +251,12 @@ struct RealValdisApp: App {
             Task {
                 await clientToolsSessionCoordinator.start()
             }
+            Task {
+                await MCPRuntimeSelectionDriver.run(
+                    capabilitySessions: capabilitySessionsClient,
+                    toolCatalog: DependencyValues().mcpToolCatalogClient
+                )
+            }
             let inferenceSessionsClient = InferenceSessionsClient.live(
                 capabilitySessions: capabilitySessionsClient,
                 logger: Logger(label: "App.InferenceSessionsClient")
