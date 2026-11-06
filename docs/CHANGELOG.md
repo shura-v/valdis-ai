@@ -7,6 +7,7 @@
 - The MCP tool catalog can call advertised tools through per-call sessions with the stored sign-in; results reach the model as text with `[type mimeType]` lines for non-text content, and failures name the server and tool.
 - Models now receive MCP tools: the UI catalog lists them after local tools, connected clients get them only with server tools enabled (client tools win on a name conflict), and unknown tool names are routed to the MCP catalog on every inference path.
 - The Tools screen now shows the MCP catalog rows and forwards Reload, Sign in, Sign out, and enable commands to the catalog instead of inspecting sources itself; a test helper race in `SttSessionTests` that could hang the suite is fixed.
+- MCP server rows have an enabled toggle and an expandable tool list that marks tools not offered to the model because of an invalid or conflicting name; an Xcode preview shows sample ready, disabled, sign-in, and failed rows.
 
 ## 2026-11-05 01:18 – Remove local stdio MCP sources
 - Removed local stdio MCP servers, executable lookup, and their error codes; `mcp.json` entries with `command` now report an explicit config error.
