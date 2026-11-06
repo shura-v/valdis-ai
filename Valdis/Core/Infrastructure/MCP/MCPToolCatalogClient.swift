@@ -7,18 +7,21 @@ struct MCPToolCatalogClient: Sendable {
     var signIn: @Sendable (_ serverName: String) async -> Void
     var signOut: @Sendable (_ serverName: String) async -> Void
     var setRuntimeSelection: @Sendable (MCPRuntimeSelection) async -> Void
+    var advertisedTools: @Sendable () async -> [ToolDefinitionDTO]
 }
 
 extension MCPToolCatalogClient {
     static func live(
         configFileClient: MCPConfigFileClient,
         sourceClient: MCPToolSourceClient,
-        defaults: DefaultsClient
+        defaults: DefaultsClient,
+        toolCatalogInvalidation: ClientToolCatalogInvalidationClient
     ) -> Self {
         let catalog = MCPToolCatalog(
             configFileClient: configFileClient,
             sourceClient: sourceClient,
-            defaults: defaults
+            defaults: defaults,
+            toolCatalogInvalidation: toolCatalogInvalidation
         )
         return Self(
             rows: { await catalog.snapshots() },
@@ -30,7 +33,8 @@ extension MCPToolCatalogClient {
             signOut: { serverName in await catalog.signOut(serverName: serverName) },
             setRuntimeSelection: { selection in
                 await catalog.setRuntimeSelection(selection)
-            }
+            },
+            advertisedTools: { await catalog.advertisedTools() }
         )
     }
 
@@ -44,7 +48,8 @@ extension MCPToolCatalogClient {
         setEnabled: @escaping @Sendable (String, Bool) async -> Void = { _, _ in },
         signIn: @escaping @Sendable (String) async -> Void = { _ in },
         signOut: @escaping @Sendable (String) async -> Void = { _ in },
-        setRuntimeSelection: @escaping @Sendable (MCPRuntimeSelection) async -> Void = { _ in }
+        setRuntimeSelection: @escaping @Sendable (MCPRuntimeSelection) async -> Void = { _ in },
+        advertisedTools: @escaping @Sendable () async -> [ToolDefinitionDTO] = { [] }
     ) -> Self {
         Self(
             rows: rows,
@@ -52,7 +57,8 @@ extension MCPToolCatalogClient {
             setEnabled: setEnabled,
             signIn: signIn,
             signOut: signOut,
-            setRuntimeSelection: setRuntimeSelection
+            setRuntimeSelection: setRuntimeSelection,
+            advertisedTools: advertisedTools
         )
     }
 }
@@ -63,7 +69,8 @@ private enum MCPToolCatalogClientKey: DependencyKey {
         return MCPToolCatalogClient.live(
             configFileClient: dependencies.mcpConfigFileClient,
             sourceClient: dependencies.mcpToolSourceClient,
-            defaults: dependencies.defaults
+            defaults: dependencies.defaults,
+            toolCatalogInvalidation: dependencies.clientToolCatalogInvalidation
         )
     }()
     static let testValue = MCPToolCatalogClient.noop

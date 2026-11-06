@@ -21,6 +21,7 @@ actor MCPToolCatalog {
     private let configFileClient: MCPConfigFileClient
     private let sourceClient: MCPToolSourceClient
     private let defaults: DefaultsClient
+    private let toolCatalogInvalidation: ClientToolCatalogInvalidationClient
 
     private var runtimeSelection: MCPRuntimeSelection?
     private var reloadGeneration = 0
@@ -30,17 +31,23 @@ actor MCPToolCatalog {
         didSet {
             guard snapshot != oldValue else { return }
             observers.values.forEach { $0.yield(snapshot) }
+            if snapshot.rows != oldValue.rows {
+                let invalidation = toolCatalogInvalidation
+                Task { await invalidation.invalidate() }
+            }
         }
     }
 
     init(
         configFileClient: MCPConfigFileClient,
         sourceClient: MCPToolSourceClient,
-        defaults: DefaultsClient
+        defaults: DefaultsClient,
+        toolCatalogInvalidation: ClientToolCatalogInvalidationClient
     ) {
         self.configFileClient = configFileClient
         self.sourceClient = sourceClient
         self.defaults = defaults
+        self.toolCatalogInvalidation = toolCatalogInvalidation
     }
 
     /// Emits the current snapshot immediately, then every change.
@@ -53,6 +60,11 @@ actor MCPToolCatalog {
         }
         continuation.yield(snapshot)
         return stream
+    }
+
+    /// Tools offered to the model; local sources contribute nothing under a server runtime.
+    func advertisedTools() -> [ToolDefinitionDTO] {
+        runtimeSelection == .local ? snapshot.advertisedTools : []
     }
 
     func setRuntimeSelection(_ selection: MCPRuntimeSelection) async {
