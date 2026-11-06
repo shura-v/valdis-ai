@@ -13,6 +13,23 @@ enum MCPToolSourceOperation {
         return try await connection.loadTools(serverName: descriptor.serverName)
     }
 
+    static func call(
+        _ descriptor: MCPToolSourceDescriptor,
+        toolName: String,
+        arguments: [String: Value],
+        authorizer: (any HTTPClientAuthorizer)? = nil
+    ) async throws -> CallTool.Result {
+        let connection = makeConnection(
+            descriptor: descriptor,
+            authorizer: authorizer
+        )
+        return try await connection.callTool(
+            serverName: descriptor.serverName,
+            toolName: toolName,
+            arguments: arguments
+        )
+    }
+
     private static func makeConnection(
         descriptor: MCPToolSourceDescriptor,
         authorizer: (any HTTPClientAuthorizer)?
@@ -49,6 +66,28 @@ actor MCPToolSourceConnection {
     }
 
     func loadTools(serverName: String) async throws -> [Tool] {
+        try await withSession(serverName: serverName, operationCode: .mcp(.toolsListFailed)) {
+            try await self.loadAllTools()
+        }
+    }
+
+    func callTool(
+        serverName: String,
+        toolName: String,
+        arguments: [String: Value]
+    ) async throws -> CallTool.Result {
+        try await withSession(serverName: serverName, operationCode: .mcp(.toolCallFailed)) {
+            let response = try await self.client.callTool(name: toolName, arguments: arguments)
+            return CallTool.Result(content: response.content, isError: response.isError)
+        }
+    }
+
+    /// Connects, runs one operation, and disconnects on success, failure, and cancellation.
+    private func withSession<Output: Sendable>(
+        serverName: String,
+        operationCode: AppErrorCode,
+        _ operation: @Sendable () async throws -> Output
+    ) async throws -> Output {
         try await withTaskCancellationHandler {
             do {
                 try Task.checkCancellation()
@@ -62,13 +101,13 @@ actor MCPToolSourceConnection {
                     )
                 }
 
-                let tools: [Tool]
+                let output: Output
                 do {
-                    tools = try await loadAllTools()
+                    output = try await operation()
                 } catch {
                     throw appError(
                         from: error,
-                        defaultCode: .mcp(.toolsListFailed),
+                        defaultCode: operationCode,
                         serverName: serverName
                     )
                 }
@@ -76,7 +115,7 @@ actor MCPToolSourceConnection {
                 try Task.checkCancellation()
                 await cleanup()
                 try Task.checkCancellation()
-                return tools
+                return output
             } catch {
                 await cleanup()
                 if Task.isCancelled {

@@ -8,6 +8,8 @@ struct MCPToolCatalogClient: Sendable {
     var signOut: @Sendable (_ serverName: String) async -> Void
     var setRuntimeSelection: @Sendable (MCPRuntimeSelection) async -> Void
     var advertisedTools: @Sendable () async -> [ToolDefinitionDTO]
+    /// `nil` when the name belongs to no MCP source.
+    var call: @Sendable (ToolExecutionRequest) async throws -> ToolExecutionOutcome?
 }
 
 extension MCPToolCatalogClient {
@@ -34,7 +36,8 @@ extension MCPToolCatalogClient {
             setRuntimeSelection: { selection in
                 await catalog.setRuntimeSelection(selection)
             },
-            advertisedTools: { await catalog.advertisedTools() }
+            advertisedTools: { await catalog.advertisedTools() },
+            call: { request in try await catalog.call(request) }
         )
     }
 
@@ -49,7 +52,8 @@ extension MCPToolCatalogClient {
         signIn: @escaping @Sendable (String) async -> Void = { _ in },
         signOut: @escaping @Sendable (String) async -> Void = { _ in },
         setRuntimeSelection: @escaping @Sendable (MCPRuntimeSelection) async -> Void = { _ in },
-        advertisedTools: @escaping @Sendable () async -> [ToolDefinitionDTO] = { [] }
+        advertisedTools: @escaping @Sendable () async -> [ToolDefinitionDTO] = { [] },
+        call: @escaping @Sendable (ToolExecutionRequest) async throws -> ToolExecutionOutcome? = { _ in nil }
     ) -> Self {
         Self(
             rows: rows,
@@ -58,7 +62,8 @@ extension MCPToolCatalogClient {
             signIn: signIn,
             signOut: signOut,
             setRuntimeSelection: setRuntimeSelection,
-            advertisedTools: advertisedTools
+            advertisedTools: advertisedTools,
+            call: call
         )
     }
 }
