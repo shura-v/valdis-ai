@@ -17,6 +17,7 @@ enum MCPToolSourceInspection: Equatable, Sendable {
 }
 
 enum MCPToolSourceRowState: Equatable, Sendable {
+    case disabled
     case loading
     case ready(tools: [Tool], access: MCPToolSourceAccess)
     case notAuthorized
@@ -50,7 +51,7 @@ struct MCPToolSourceRow: Equatable, Sendable {
         case let .failed(error):
             return error.code == .mcp(.authorizationCallbackMissing)
                 || error.code == .mcp(.authorizationCallbackMismatch)
-        case .loading, .ready:
+        case .disabled, .loading, .ready:
             return false
         }
     }

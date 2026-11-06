@@ -1,3 +1,8 @@
+## 2026-11-06 10:13 – Persist MCP sign-ins and add the MCP tool catalog
+- MCP OAuth credentials are now stored in the Keychain per source definition and restored after relaunch; Sign out and config changes delete them.
+- Added the Core `MCPToolCatalog` that owns MCP source rows, inspection, and local/server runtime switching independently of Tools setup.
+- Added per-source enable/disable stored in `mcpDisabledServers`; disabled sources show a Disabled state, are not inspected, and keep their authorization.
+
 ## 2026-11-05 01:18 – Remove local stdio MCP sources
 - Removed local stdio MCP servers, executable lookup, and their error codes; `mcp.json` entries with `command` now report an explicit config error.
 - Replaced the MCP plan in `docs/tasks/mcp.md` with the OpenSpec change `add-remote-mcp-tool-execution`.

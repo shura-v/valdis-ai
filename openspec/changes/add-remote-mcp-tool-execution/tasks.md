@@ -5,13 +5,13 @@
 
 ## 2. Persist source credentials in the Keychain
 
-- [ ] 2.1 Back `MCPAuthorizationTokenStorage` with the Keychain: JSON-encoded `OAuthAccessToken` under `mcp.oauth.<serverName>.<sha256 of authorization-relevant definition>`, with `invalidate()` deleting the item and blocking late writes. Verify with a test: save → new storage instance loads the same token → invalidate → load returns `nil`.
-- [ ] 2.2 Let `MCPAuthorizationRegistry.existingContext(for:)` restore a context from stored credentials and seed `makeAuthorizer` with the stored `clientID`. Make Sign out and reconcile delete the stored credentials. Verify in `MCPAuthorizationTests`: restore after a new registry, sign-out deletion, and deletion on definition change.
+- [x] 2.1 Back `MCPAuthorizationTokenStorage` with the Keychain: JSON-encoded `OAuthAccessToken` under `mcp.oauth.<serverName>.<sha256 of authorization-relevant definition>`, with `invalidate()` deleting the item and blocking late writes. Verify with a test: save → new storage instance loads the same token → invalidate → load returns `nil`.
+- [x] 2.2 Let `MCPAuthorizationRegistry.existingContext(for:)` restore a context from stored credentials and seed `makeAuthorizer` with the stored `clientID`. Make Sign out and reconcile delete the stored credentials. Verify in `MCPAuthorizationTests`: restore after a new registry, sign-out deletion, and deletion on definition change.
 
 ## 3. Add the Core MCP tool catalog
 
-- [ ] 3.1 Add `MCPToolCatalog` and `MCPToolCatalogClient` (`rows`, `reload`, `setEnabled`, `signIn`, `signOut`, `setRuntimeSelection`, `advertisedTools`, `call`) with live, `.noop`, and test implementations. Move the row, `inspectionID`, stale-result, and reconcile logic out of `ToolsSettingsFeature`. Verify by moving the progressive-result, stale-result, config-error, and runtime-switch tests from `ToolsSettingsFeatureTests` into new `MCPToolCatalogTests`.
-- [ ] 3.2 Add the `mcpDisabledServers` defaults key and the `disabled` row state: no inspection while disabled, fresh inspection on enable, authorization kept. Verify with catalog tests for default-on, disable, enable, and state after relaunch.
+- [x] 3.1 Add `MCPToolCatalog` and `MCPToolCatalogClient` (`rows`, `reload`, `setEnabled`, `signIn`, `signOut`, `setRuntimeSelection`, `advertisedTools`, `call`) with live, `.noop`, and test implementations. Move the row, `inspectionID`, stale-result, and reconcile logic out of `ToolsSettingsFeature`. Verify by moving the progressive-result, stale-result, config-error, and runtime-switch tests from `ToolsSettingsFeatureTests` into new `MCPToolCatalogTests`.
+- [x] 3.2 Add the `mcpDisabledServers` defaults key and the `disabled` row state: no inspection while disabled, fresh inspection on enable, authorization kept. Verify with catalog tests for default-on, disable, enable, and state after relaunch.
 - [ ] 3.3 Build advertised `ToolDefinitionDTO`s as `<serverName>__<toolName>` with `^[A-Za-z0-9_-]{1,64}$` and uniqueness validation, keeping rejected tools in the row with `invalidName` or `nameConflict`. Call `clientToolCatalogInvalidation.invalidate()` after row changes. Verify with catalog tests for valid, too-long, invalid-character, and conflicting names.
 - [ ] 3.4 Add the launch driver that starts the catalog and pushes runtime selection from the `.llm` provider kind (`.serverBacked` → `.server`). Verify with a test that a server-backed selection cancels inspections without reconciling authorization, and that returning to local reloads.
 

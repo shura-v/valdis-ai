@@ -428,7 +428,7 @@ struct ToolsSetupView: View {
         .opacity(mcpRuntimeSelection == .server ? 0.303 : 1)
     }
 
-    private var mcpRuntimeSelection: ToolsSettingsFeature.MCPRuntimeSelection {
+    private var mcpRuntimeSelection: MCPRuntimeSelection {
         if capabilityStore.state.entry(for: .llm).provider?.kind == .serverBacked {
             return .server
         }

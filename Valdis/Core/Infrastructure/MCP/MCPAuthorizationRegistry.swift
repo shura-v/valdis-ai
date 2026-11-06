@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import MCP
 import Synchronization
@@ -12,6 +13,20 @@ struct MCPAuthorizationSourceKey: Equatable, Sendable {
         }
         self.serverName = descriptor.serverName
         self.remoteConfig = descriptor.config
+    }
+
+    /// Keychain reference for this source's OAuth credentials.
+    /// The definition hash keeps credentials from being reused after the URL or headers change.
+    var credentialReference: String {
+        // NUL cannot appear in a URL or a valid header, so the joined fields stay unambiguous.
+        let headerFields = remoteConfig.headers
+            .sorted { $0.key < $1.key }
+            .flatMap { [$0.key, $0.value] }
+        let definition = ([remoteConfig.url.absoluteString] + headerFields).joined(separator: "\u{0}")
+        let digest = SHA256.hash(data: Data(definition.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        return "mcp.oauth.\(serverName).\(digest)"
     }
 }
 
@@ -205,7 +220,7 @@ actor MCPAuthorizationContext {
 
     init(
         webAuthenticationClient: MCPWebAuthenticationClient,
-        tokenStorage: MCPAuthorizationTokenStorage = MCPAuthorizationTokenStorage(),
+        tokenStorage: MCPAuthorizationTokenStorage,
         makeAuthorizer: AuthorizerFactory = MCPAuthorizationContext.makeAuthorizer
     ) {
         let authorizationDelegate = MCPAuthorizationFlowDelegate(
@@ -214,6 +229,10 @@ actor MCPAuthorizationContext {
         self.authorizationDelegate = authorizationDelegate
         self.tokenStorage = tokenStorage
         self.authorizer = makeAuthorizer(authorizationDelegate, tokenStorage)
+    }
+
+    nonisolated var hasStoredCredentials: Bool {
+        tokenStorage.load() != nil
     }
 
     func perform<Value: Sendable>(
@@ -259,6 +278,13 @@ actor MCPAuthorizationContext {
         operationWaiters.removeFirst().resume()
     }
 
+    /// Seeds the dynamically registered client so restored tokens refresh against the same client.
+    nonisolated static func authentication(
+        restoredFrom tokenStorage: any TokenStorage
+    ) -> OAuthConfiguration.TokenEndpointAuthentication {
+        .none(clientID: tokenStorage.load()?.clientID ?? "")
+    }
+
     private nonisolated static func makeAuthorizer(
         authorizationDelegate: any OAuthAuthorizationDelegate,
         tokenStorage: any TokenStorage
@@ -266,7 +292,7 @@ actor MCPAuthorizationContext {
         OAuthAuthorizer(
             configuration: OAuthConfiguration(
                 grantType: .authorizationCode,
-                authentication: .none(clientID: ""),
+                authentication: authentication(restoredFrom: tokenStorage),
                 authorizationRedirectURI: redirectURI,
                 clientName: Bundle.main.bundleIdentifier ?? "mcp-client",
                 authorizationDelegate: authorizationDelegate
@@ -291,16 +317,19 @@ actor MCPAuthorizationRegistry {
         self.makeContext = makeContext
     }
 
+    /// Returns the source's context, restoring it when Keychain credentials exist for its definition.
     func existingContext(
         for descriptor: MCPToolSourceDescriptor
     ) -> MCPAuthorizationContext? {
-        guard let key = MCPAuthorizationSourceKey(descriptor),
-            let entry = entries[key.serverName],
-            entry.key == key
-        else {
-            return nil
+        guard let key = MCPAuthorizationSourceKey(descriptor) else { return nil }
+        if let entry = entries[key.serverName] {
+            return entry.key == key ? entry.context : nil
         }
-        return entry.context
+
+        let context = makeContext(key)
+        guard context.hasStoredCredentials else { return nil }
+        entries[key.serverName] = Entry(key: key, context: context)
+        return context
     }
 
     func context(
@@ -317,15 +346,17 @@ actor MCPAuthorizationRegistry {
     }
 
     func signOut(for descriptor: MCPToolSourceDescriptor) async {
-        guard let key = MCPAuthorizationSourceKey(descriptor),
-            let entry = entries[key.serverName],
-            entry.key == key
-        else {
-            return
-        }
+        guard let key = MCPAuthorizationSourceKey(descriptor) else { return }
 
-        entries[key.serverName] = nil
-        await entry.context.invalidate()
+        let context: MCPAuthorizationContext
+        if let entry = entries[key.serverName], entry.key == key {
+            entries[key.serverName] = nil
+            context = entry.context
+        } else {
+            // Credentials may be stored from an earlier launch without a context in memory.
+            context = makeContext(key)
+        }
+        await context.invalidate()
     }
 
     /// Reconciles authorization state after a successful local configuration reload.
