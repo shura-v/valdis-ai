@@ -1030,95 +1030,6 @@ final class ToolsSettingsFeatureTests: XCTestCase {
     }
 }
 
-private actor MCPInspectionController {
-    private struct StartWaiter {
-        let serverNames: Set<String>
-        let continuation: CheckedContinuation<Void, Never>
-    }
-
-    private var continuations: [
-        String: CheckedContinuation<MCPToolSourceInspection, any Error>
-    ] = [:]
-    private var startedServerNames: Set<String> = []
-    private var startWaiters: [StartWaiter] = []
-
-    func inspect(
-        _ descriptor: MCPToolSourceDescriptor
-    ) async throws -> MCPToolSourceInspection {
-        try await withCheckedThrowingContinuation { continuation in
-            startedServerNames.insert(descriptor.serverName)
-            continuations[descriptor.serverName] = continuation
-            resumeSatisfiedStartWaiters()
-        }
-    }
-
-    func waitUntilStarted(_ serverNames: Set<String>) async {
-        guard serverNames.isSubset(of: startedServerNames) == false else {
-            return
-        }
-        await withCheckedContinuation { continuation in
-            startWaiters.append(
-                StartWaiter(
-                    serverNames: serverNames,
-                    continuation: continuation
-                )
-            )
-        }
-    }
-
-    func resolve(
-        serverName: String,
-        result: Result<MCPToolSourceInspection, AppError>
-    ) {
-        guard let continuation = continuations.removeValue(forKey: serverName) else {
-            return
-        }
-        switch result {
-        case let .success(inspection):
-            continuation.resume(returning: inspection)
-        case let .failure(error):
-            continuation.resume(throwing: error)
-        }
-    }
-
-    private func resumeSatisfiedStartWaiters() {
-        var pending: [StartWaiter] = []
-        for waiter in startWaiters {
-            if waiter.serverNames.isSubset(of: startedServerNames) {
-                waiter.continuation.resume()
-            } else {
-                pending.append(waiter)
-            }
-        }
-        startWaiters = pending
-    }
-}
-
-private func makeMCPDescriptor(serverName: String) -> MCPToolSourceDescriptor {
-    MCPToolSourceDescriptor(
-        serverName: serverName,
-        config: MCPRemoteServerConfig(
-            url: URL(string: "https://\(serverName).example.com")!
-        )
-    )
-}
-
-private func makeMCPConfigSnapshot(
-    fileURL: URL,
-    descriptors: [MCPToolSourceDescriptor]
-) -> MCPConfigFileSnapshot {
-    MCPConfigFileSnapshot(
-        fileURL: fileURL,
-        config: MCPConfig(
-            servers: Dictionary(
-                uniqueKeysWithValues: descriptors.map {
-                    ($0.serverName, $0.config)
-                }
-            )
-        )
-    )
-}
-
 private func makeMCPRow(
     _ descriptor: MCPToolSourceDescriptor,
     inspectionID: UUID,
@@ -1130,10 +1041,6 @@ private func makeMCPRow(
     )
     row.state = state
     return row
-}
-
-private func makeMCPTool(name: String) -> Tool {
-    Tool(name: name, description: nil, inputSchema: [:])
 }
 
 private func testUUID(_ value: Int) -> UUID {

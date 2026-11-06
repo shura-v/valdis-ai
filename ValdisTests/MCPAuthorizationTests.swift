@@ -176,6 +176,7 @@ final class MCPAuthorizationTests: XCTestCase {
         let factoryCalls = LockedValue(0)
         let context = MCPAuthorizationContext(
             webAuthenticationClient: MCPWebAuthenticationClient { url in url },
+            tokenStorage: makeUnusedTokenStorage(),
             makeAuthorizer: { _, _ in
                 factoryCalls.withValue { $0 += 1 }
                 return authorizer
@@ -200,7 +201,7 @@ final class MCPAuthorizationTests: XCTestCase {
     }
 
     func testCancelledRuntimeSignInPreservesAuthorizationContext() async throws {
-        let fixture = AuthorizationRegistryFixture()
+        let fixture = makeRegistryFixture()
         let registry = fixture.makeRegistry()
         let descriptor = makeRemoteDescriptor(
             serverName: "cancelled",
@@ -246,7 +247,7 @@ final class MCPAuthorizationTests: XCTestCase {
     }
 
     func testRegistrySignOutInvalidatesOnlySelectedSource() async throws {
-        let fixture = AuthorizationRegistryFixture()
+        let fixture = makeRegistryFixture()
         let registry = fixture.makeRegistry()
         let firstDescriptor = makeRemoteDescriptor(
             serverName: "first",
@@ -277,7 +278,7 @@ final class MCPAuthorizationTests: XCTestCase {
     }
 
     func testRegistryReconciliationPreservesUnchangedAndInvalidatesRemovedOrChanged() async throws {
-        let fixture = AuthorizationRegistryFixture()
+        let fixture = makeRegistryFixture()
         let registry = fixture.makeRegistry()
         let unchangedDescriptor = makeRemoteDescriptor(
             serverName: "unchanged",
@@ -323,6 +324,141 @@ final class MCPAuthorizationTests: XCTestCase {
         XCTAssertEqual(unchangedStorage.load()?.value, "unchanged-token")
         XCTAssertNil(removedStorage.load())
         XCTAssertNil(changedStorage.load())
+    }
+
+    func testTokenStoragePersistsCredentialsAcrossInstancesUntilInvalidated() throws {
+        let descriptor = makeRemoteDescriptor(
+            serverName: "keychain-\(UUID().uuidString)",
+            url: "https://keychain.example.com"
+        )
+        let key = try XCTUnwrap(MCPAuthorizationSourceKey(descriptor))
+        let storage = MCPAuthorizationTokenStorage(reference: key.credentialReference)
+        addTeardownBlock { storage.invalidate() }
+
+        storage.save(makeAccessToken(value: "stored-token", clientID: "registered-client"))
+
+        let relaunchedStorage = MCPAuthorizationTokenStorage(reference: key.credentialReference)
+        let restoredToken = relaunchedStorage.load()
+        XCTAssertEqual(restoredToken?.value, "stored-token")
+        XCTAssertEqual(restoredToken?.clientID, "registered-client")
+
+        relaunchedStorage.invalidate()
+        relaunchedStorage.save(makeAccessToken(value: "late-token"))
+
+        XCTAssertNil(relaunchedStorage.load())
+        XCTAssertNil(
+            MCPAuthorizationTokenStorage(reference: key.credentialReference).load()
+        )
+    }
+
+    func testCredentialReferenceChangesWithAuthorizationRelevantDefinition() throws {
+        let original = try XCTUnwrap(MCPAuthorizationSourceKey(
+            makeRemoteDescriptor(serverName: "source", url: "https://old.example.com")
+        ))
+        let sameDefinition = try XCTUnwrap(MCPAuthorizationSourceKey(
+            makeRemoteDescriptor(serverName: "source", url: "https://old.example.com")
+        ))
+        let changedURL = try XCTUnwrap(MCPAuthorizationSourceKey(
+            makeRemoteDescriptor(serverName: "source", url: "https://new.example.com")
+        ))
+        let changedHeaders = try XCTUnwrap(MCPAuthorizationSourceKey(
+            MCPToolSourceDescriptor(
+                serverName: "source",
+                config: MCPRemoteServerConfig(
+                    url: URL(string: "https://old.example.com")!,
+                    headers: ["X-Tenant": "other"]
+                )
+            )
+        ))
+
+        XCTAssertTrue(original.credentialReference.hasPrefix("mcp.oauth.source."))
+        XCTAssertEqual(original.credentialReference, sameDefinition.credentialReference)
+        XCTAssertNotEqual(original.credentialReference, changedURL.credentialReference)
+        XCTAssertNotEqual(original.credentialReference, changedHeaders.credentialReference)
+    }
+
+    func testRegistryRestoresStoredCredentialsAfterRelaunch() async throws {
+        let fixture = makeRegistryFixture()
+        let descriptor = makeRemoteDescriptor(
+            serverName: "restored",
+            url: "https://restored.example.com"
+        )
+        let publicDescriptor = makeRemoteDescriptor(
+            serverName: "public",
+            url: "https://public.example.com"
+        )
+        let firstLaunchContext = await fixture.makeRegistry().context(for: descriptor)
+        _ = try XCTUnwrap(firstLaunchContext)
+        try XCTUnwrap(fixture.storage(serverName: "restored"))
+            .save(makeAccessToken(value: "stored-token", clientID: "registered-client"))
+
+        let relaunchedRegistry = fixture.makeRegistry()
+        let restoredContext = await relaunchedRegistry.existingContext(for: descriptor)
+        let repeatedContext = await relaunchedRegistry.existingContext(for: descriptor)
+        let publicContext = await relaunchedRegistry.existingContext(for: publicDescriptor)
+
+        let restored = try XCTUnwrap(restoredContext)
+        XCTAssertTrue(repeatedContext === restored)
+        XCTAssertNil(publicContext)
+        let restoredStorage = try XCTUnwrap(fixture.storage(serverName: "restored"))
+        XCTAssertEqual(
+            MCPAuthorizationContext.authentication(restoredFrom: restoredStorage),
+            .none(clientID: "registered-client")
+        )
+    }
+
+    func testRegistrySignOutDeletesCredentialsStoredByEarlierLaunch() async throws {
+        let fixture = makeRegistryFixture()
+        let descriptor = makeRemoteDescriptor(
+            serverName: "signed-in",
+            url: "https://signed-in.example.com"
+        )
+        let firstLaunchContext = await fixture.makeRegistry().context(for: descriptor)
+        _ = try XCTUnwrap(firstLaunchContext)
+        try XCTUnwrap(fixture.storage(serverName: "signed-in"))
+            .save(makeAccessToken(value: "stored-token"))
+
+        let relaunchedRegistry = fixture.makeRegistry()
+        await relaunchedRegistry.signOut(for: descriptor)
+
+        XCTAssertNil(try fixture.storedToken(for: descriptor))
+        let restoredContext = await relaunchedRegistry.existingContext(for: descriptor)
+        XCTAssertNil(restoredContext)
+    }
+
+    func testRegistryReconciliationDeletesRestoredCredentialsOnDefinitionChange() async throws {
+        let fixture = makeRegistryFixture()
+        let descriptor = makeRemoteDescriptor(
+            serverName: "changed",
+            url: "https://old.example.com"
+        )
+        let replacementDescriptor = makeRemoteDescriptor(
+            serverName: "changed",
+            url: "https://new.example.com"
+        )
+        let firstLaunchContext = await fixture.makeRegistry().context(for: descriptor)
+        _ = try XCTUnwrap(firstLaunchContext)
+        try XCTUnwrap(fixture.storage(serverName: "changed"))
+            .save(makeAccessToken(value: "old-definition-token"))
+        let relaunchedRegistry = fixture.makeRegistry()
+        let restoredContext = await relaunchedRegistry.existingContext(for: descriptor)
+        _ = try XCTUnwrap(restoredContext)
+
+        await relaunchedRegistry.reconcile(
+            successfullyLoadedDescriptors: [replacementDescriptor]
+        )
+
+        XCTAssertNil(try fixture.storedToken(for: descriptor))
+        let replacementContext = await relaunchedRegistry.existingContext(
+            for: replacementDescriptor
+        )
+        XCTAssertNil(replacementContext)
+    }
+
+    private func makeRegistryFixture() -> AuthorizationRegistryFixture {
+        let fixture = AuthorizationRegistryFixture()
+        addTeardownBlock { fixture.deleteStoredCredentials() }
+        return fixture
     }
 }
 
@@ -441,12 +577,19 @@ private final class RetainedRegistrationAuthorizer: HTTPClientAuthorizer,
 }
 
 private final class AuthorizationRegistryFixture: @unchecked Sendable {
+    private let namespace = UUID().uuidString
+
+    private func makeStorage(for key: MCPAuthorizationSourceKey) -> MCPAuthorizationTokenStorage {
+        MCPAuthorizationTokenStorage(
+            reference: "test.\(namespace).\(key.credentialReference)"
+        )
+    }
     private let storages = LockedValue<[String: MCPAuthorizationTokenStorage]>([:])
     private let authorizers = LockedValue<[String: RetainedRegistrationAuthorizer]>([:])
 
     func makeRegistry() -> MCPAuthorizationRegistry {
         MCPAuthorizationRegistry { key in
-            let storage = MCPAuthorizationTokenStorage()
+            let storage = self.makeStorage(for: key)
             let authorizer = RetainedRegistrationAuthorizer()
             self.storages.withValue { $0[key.serverName] = storage }
             self.authorizers.withValue { $0[key.serverName] = authorizer }
@@ -462,6 +605,16 @@ private final class AuthorizationRegistryFixture: @unchecked Sendable {
         storages.get()[serverName]
     }
 
+    /// Reads the Keychain through a fresh storage instance, as a relaunched app would.
+    func storedToken(for descriptor: MCPToolSourceDescriptor) throws -> OAuthAccessToken? {
+        let key = try XCTUnwrap(MCPAuthorizationSourceKey(descriptor))
+        return makeStorage(for: key).load()
+    }
+
+    func deleteStoredCredentials() {
+        storages.get().values.forEach { $0.invalidate() }
+    }
+
     func authorizer(serverName: String) -> RetainedRegistrationAuthorizer? {
         authorizers.get()[serverName]
     }
@@ -472,8 +625,14 @@ private func makeAuthorizationContext(
 ) -> MCPAuthorizationContext {
     MCPAuthorizationContext(
         webAuthenticationClient: webAuthenticationClient,
+        tokenStorage: makeUnusedTokenStorage(),
         makeAuthorizer: { _, _ in RetainedRegistrationAuthorizer() }
     )
+}
+
+/// Storage for contexts whose fake authorizer never touches tokens.
+private func makeUnusedTokenStorage() -> MCPAuthorizationTokenStorage {
+    MCPAuthorizationTokenStorage(reference: "test.unused.\(UUID().uuidString)")
 }
 
 private func makeRemoteDescriptor(
@@ -486,13 +645,14 @@ private func makeRemoteDescriptor(
     )
 }
 
-private func makeAccessToken(value: String) -> OAuthAccessToken {
+private func makeAccessToken(value: String, clientID: String? = nil) -> OAuthAccessToken {
     OAuthAccessToken(
         value: value,
         tokenType: "Bearer",
         expiresAt: nil,
         scopes: [],
         authorizationServer: nil,
-        refreshToken: nil
+        refreshToken: nil,
+        clientID: clientID
     )
 }

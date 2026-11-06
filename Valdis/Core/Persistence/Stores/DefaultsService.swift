@@ -46,6 +46,8 @@ extension DefaultsKey where Value == String {
 
 extension DefaultsKey where Value == [String] {
     static let enabledLocalTools = DefaultsKey<[String]>("enabledLocalTools")
+    /// MCP `serverName`s the user turned off; a missing name means enabled.
+    static let mcpDisabledServers = DefaultsKey<[String]>("mcpDisabledServers")
 }
 
 // Sugar for RawRepresentable enums with String rawValue

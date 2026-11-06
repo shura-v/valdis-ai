@@ -4,8 +4,11 @@ actor MCPToolSourceRuntime {
     private let authorizationRegistry: MCPAuthorizationRegistry
 
     init(webAuthenticationClient: MCPWebAuthenticationClient) {
-        self.authorizationRegistry = MCPAuthorizationRegistry { _ in
-            MCPAuthorizationContext(webAuthenticationClient: webAuthenticationClient)
+        self.authorizationRegistry = MCPAuthorizationRegistry { key in
+            MCPAuthorizationContext(
+                webAuthenticationClient: webAuthenticationClient,
+                tokenStorage: MCPAuthorizationTokenStorage(reference: key.credentialReference)
+            )
         }
     }
 

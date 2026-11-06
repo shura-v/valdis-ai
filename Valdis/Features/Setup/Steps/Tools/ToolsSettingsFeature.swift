@@ -512,11 +512,6 @@ struct ToolsSettingsFeature {
 }
 
 extension ToolsSettingsFeature {
-    enum MCPRuntimeSelection: Hashable, Sendable {
-        case local
-        case server
-    }
-
     enum WebSearchTestStatus: Equatable, Sendable {
         case idle
         case running

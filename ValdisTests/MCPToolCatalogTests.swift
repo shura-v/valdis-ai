@@ -1,0 +1,334 @@
+import Foundation
+import MCP
+import XCTest
+
+@testable import Valdis
+
+final class MCPToolCatalogTests: XCTestCase {
+    func testInspectionsPublishProgressivelyAndIndependently() async {
+        let inspections = MCPInspectionController()
+        let readyTool = makeMCPTool(name: "ready-tool")
+        let failedError = AppError(code: .mcp(.initializationFailed))
+        let catalog = makeCatalog(
+            config: configResult([
+                makeMCPDescriptor(serverName: "ready"),
+                makeMCPDescriptor(serverName: "stalled")
+            ]),
+            sourceClient: .test(inspect: { try await inspections.inspect($0) })
+        )
+
+        await catalog.setRuntimeSelection(.local)
+        await inspections.waitUntilStarted(["ready", "stalled"])
+        await inspections.resolve(
+            serverName: "ready",
+            result: .success(.ready(tools: [readyTool], access: .public))
+        )
+        let progressive = await waitForSnapshot(catalog) {
+            $0.rows.first?.state == .ready(tools: [readyTool], access: .public)
+        }
+
+        XCTAssertEqual(
+            progressive?.rows.map(\.state),
+            [.ready(tools: [readyTool], access: .public), .loading]
+        )
+
+        await inspections.resolve(serverName: "stalled", result: .failure(failedError))
+        let final = await waitForSnapshot(catalog) {
+            $0.rows.last?.state == .failed(failedError)
+        }
+
+        XCTAssertEqual(
+            final?.rows.map(\.state),
+            [.ready(tools: [readyTool], access: .public), .failed(failedError)]
+        )
+    }
+
+    func testConfigFailureClearsRowsWithoutReconcilingAuthorization() async {
+        let descriptor = makeMCPDescriptor(serverName: "existing")
+        let error = AppError(code: .mcp(.invalidJSON))
+        let config = configResult([descriptor])
+        let spy = MCPToolSourceClient.TestSpy()
+        let catalog = makeCatalog(config: config, sourceClient: spy.client)
+        await catalog.setRuntimeSelection(.local)
+        _ = await waitForSnapshot(catalog) {
+            $0.rows.first?.state == .ready(tools: [], access: .public)
+        }
+
+        config.set(.failure(error))
+        await catalog.reload()
+        let snapshot = await currentSnapshot(catalog)
+
+        XCTAssertEqual(
+            snapshot,
+            MCPToolCatalogSnapshot(configFileURL: configFileURL, configError: error, rows: [])
+        )
+        let invocations = await spy.recordedInvocations()
+        XCTAssertEqual(
+            invocations,
+            [.reconcileAuthorization([descriptor]), .inspect(descriptor)]
+        )
+    }
+
+    func testReloadReplacesRowsAndRejectsStaleSourceResult() async {
+        let shared = makeMCPDescriptor(serverName: "shared")
+        let removed = makeMCPDescriptor(serverName: "removed")
+        let added = makeMCPDescriptor(serverName: "added")
+        let newFileURL = URL(fileURLWithPath: "/tmp/new-mcp.json")
+        let sharedTool = makeMCPTool(name: "shared-tool")
+        let addedTool = makeMCPTool(name: "added-tool")
+        let config = configResult([shared, removed])
+        let inspections = MCPInspectionController()
+        let catalog = makeCatalog(
+            config: config,
+            sourceClient: .test(inspect: { try await inspections.inspect($0) })
+        )
+        await catalog.setRuntimeSelection(.local)
+        await inspections.waitUntilStarted(["shared", "removed"])
+
+        config.set(.success(makeMCPConfigSnapshot(fileURL: newFileURL, descriptors: [added, shared])))
+        await catalog.reload()
+        await inspections.waitUntilStarted(["added": 1, "shared": 2])
+        // The first reload's inspections finish after their rows were replaced.
+        await inspections.resolve(serverName: "removed", result: .success(.authorizationRequired))
+        await inspections.resolve(serverName: "shared", result: .success(.authorizationRequired))
+        await inspections.resolve(
+            serverName: "shared",
+            result: .success(.ready(tools: [sharedTool], access: .public))
+        )
+        await inspections.resolve(
+            serverName: "added",
+            result: .success(.ready(tools: [addedTool], access: .public))
+        )
+        let final = await waitForSnapshot(catalog) { snapshot in
+            snapshot.rows.allSatisfy { row in
+                if case .ready = row.state { return true }
+                return false
+            }
+        }
+
+        XCTAssertEqual(final?.configFileURL, newFileURL)
+        XCTAssertEqual(final?.rows.map(\.serverName), ["added", "shared"])
+        XCTAssertEqual(
+            final?.rows.map(\.state),
+            [
+                .ready(tools: [addedTool], access: .public),
+                .ready(tools: [sharedTool], access: .public)
+            ]
+        )
+    }
+
+    func testServerRuntimeCancelsInspectionsWithoutReconcilingAuthorization() async {
+        let descriptor = makeMCPDescriptor(serverName: "source")
+        let cancelled = expectation(description: "Inspection cancelled")
+        let spy = MCPToolSourceClient.TestSpy(
+            implementation: .test(inspect: { _ in
+                do {
+                    try await Task.sleep(for: .seconds(60))
+                } catch {
+                    cancelled.fulfill()
+                    throw error
+                }
+                return .authorizationRequired
+            })
+        )
+        let catalog = makeCatalog(config: configResult([descriptor]), sourceClient: spy.client)
+        await catalog.setRuntimeSelection(.local)
+
+        await catalog.setRuntimeSelection(.server)
+        await fulfillment(of: [cancelled], timeout: 5)
+        await catalog.reload()
+
+        let snapshot = await currentSnapshot(catalog)
+        XCTAssertEqual(snapshot.configFileURL, configFileURL)
+        XCTAssertEqual(snapshot.rows.map(\.serverName), ["source"])
+        let invocations = await spy.recordedInvocations()
+        XCTAssertEqual(
+            invocations,
+            [.reconcileAuthorization([descriptor]), .inspect(descriptor)]
+        )
+    }
+
+    func testReturningToLocalRuntimeReloadsAndReinspects() async {
+        let descriptor = makeMCPDescriptor(serverName: "authorized")
+        let tool = makeMCPTool(name: "authorized-tool")
+        let ready = MCPToolSourceRowState.ready(tools: [tool], access: .signedIn)
+        let spy = MCPToolSourceClient.TestSpy(
+            implementation: .test(inspect: { _ in .ready(tools: [tool], access: .signedIn) })
+        )
+        let catalog = makeCatalog(config: configResult([descriptor]), sourceClient: spy.client)
+        await catalog.setRuntimeSelection(.local)
+        _ = await waitForSnapshot(catalog) { $0.rows.first?.state == ready }
+
+        await catalog.setRuntimeSelection(.server)
+        let serverSnapshot = await currentSnapshot(catalog)
+        await catalog.setRuntimeSelection(.local)
+        let localSnapshot = await waitForSnapshot(catalog) { $0.rows.first?.state == ready }
+
+        XCTAssertEqual(serverSnapshot.rows.map(\.state), [ready])
+        XCTAssertNotNil(localSnapshot)
+        let invocations = await spy.recordedInvocations()
+        XCTAssertEqual(
+            invocations,
+            [
+                .reconcileAuthorization([descriptor]),
+                .inspect(descriptor),
+                .reconcileAuthorization([descriptor]),
+                .inspect(descriptor)
+            ]
+        )
+    }
+
+    func testAuthorizationActionsAreScopedToSelectedSource() async {
+        let first = makeMCPDescriptor(serverName: "first")
+        let second = makeMCPDescriptor(serverName: "second")
+        let tool = makeMCPTool(name: "authorized-tool")
+        let spy = MCPToolSourceClient.TestSpy(
+            implementation: .test(
+                inspect: { _ in .authorizationRequired },
+                signIn: { _ in .ready(tools: [tool], access: .signedIn) }
+            )
+        )
+        let catalog = makeCatalog(config: configResult([first, second]), sourceClient: spy.client)
+        await catalog.setRuntimeSelection(.local)
+        _ = await waitForSnapshot(catalog) {
+            $0.rows.map(\.state) == [.notAuthorized, .notAuthorized]
+        }
+
+        await catalog.signIn(serverName: "first")
+        let signedIn = await waitForSnapshot(catalog) {
+            $0.rows.first?.state == .ready(tools: [tool], access: .signedIn)
+        }
+        await catalog.signOut(serverName: "first")
+        let signedOut = await waitForSnapshot(catalog) {
+            $0.rows.first?.state == .notAuthorized
+        }
+
+        XCTAssertEqual(signedIn?.rows.last?.state, .notAuthorized)
+        XCTAssertEqual(signedOut?.rows.last?.state, .notAuthorized)
+        let invocations = await spy.recordedInvocations()
+        XCTAssertEqual(
+            Array(invocations.dropFirst(3)),
+            [.signIn(first), .signOut(first), .inspect(first)]
+        )
+    }
+
+    func testDisabledSourceStaysDisabledAfterRelaunchWithoutInspection() async {
+        let disabled = makeMCPDescriptor(serverName: "off")
+        let enabled = makeMCPDescriptor(serverName: "on")
+        let spy = MCPToolSourceClient.TestSpy()
+        let catalog = makeCatalog(
+            config: configResult([disabled, enabled]),
+            sourceClient: spy.client,
+            disabledServers: LockedValue(["off"])
+        )
+
+        await catalog.setRuntimeSelection(.local)
+        let snapshot = await waitForSnapshot(catalog) {
+            $0.rows.last?.state == .ready(tools: [], access: .public)
+        }
+
+        XCTAssertEqual(
+            snapshot?.rows.map(\.state),
+            [.disabled, .ready(tools: [], access: .public)]
+        )
+        let invocations = await spy.recordedInvocations()
+        XCTAssertEqual(
+            invocations,
+            [.reconcileAuthorization([disabled, enabled]), .inspect(enabled)]
+        )
+    }
+
+    func testDisablingKeepsAuthorizationAndEnablingReinspects() async {
+        let descriptor = makeMCPDescriptor(serverName: "source")
+        let ready = MCPToolSourceRowState.ready(tools: [], access: .signedIn)
+        let disabledServers = LockedValue<[String]?>(nil)
+        let spy = MCPToolSourceClient.TestSpy(
+            implementation: .test(inspect: { _ in .ready(tools: [], access: .signedIn) })
+        )
+        let catalog = makeCatalog(
+            config: configResult([descriptor]),
+            sourceClient: spy.client,
+            disabledServers: disabledServers
+        )
+        await catalog.setRuntimeSelection(.local)
+        _ = await waitForSnapshot(catalog) { $0.rows.first?.state == ready }
+
+        await catalog.setEnabled(serverName: "source", false)
+        let disabledSnapshot = await currentSnapshot(catalog)
+        let storedAfterDisable = disabledServers.get()
+        await catalog.setEnabled(serverName: "source", true)
+        let enabledSnapshot = await waitForSnapshot(catalog) { $0.rows.first?.state == ready }
+
+        XCTAssertEqual(disabledSnapshot.rows.map(\.state), [.disabled])
+        XCTAssertEqual(storedAfterDisable, ["source"])
+        XCTAssertNotNil(enabledSnapshot)
+        XCTAssertNil(disabledServers.get())
+        let invocations = await spy.recordedInvocations()
+        XCTAssertEqual(
+            invocations,
+            [.reconcileAuthorization([descriptor]), .inspect(descriptor), .inspect(descriptor)]
+        )
+    }
+}
+
+private let configFileURL = URL(fileURLWithPath: "/tmp/mcp.json")
+
+private func configResult(
+    _ descriptors: [MCPToolSourceDescriptor]
+) -> LockedValue<Result<MCPConfigFileSnapshot, AppError>> {
+    LockedValue(.success(makeMCPConfigSnapshot(fileURL: configFileURL, descriptors: descriptors)))
+}
+
+private func makeCatalog(
+    config: LockedValue<Result<MCPConfigFileSnapshot, AppError>>,
+    sourceClient: MCPToolSourceClient,
+    disabledServers: LockedValue<[String]?> = LockedValue(nil)
+) -> MCPToolCatalog {
+    var defaults = DefaultsClient.testValue
+    defaults.getStringArray = { _ in disabledServers.get() }
+    defaults.setStringArray = { value, _ in disabledServers.set(value) }
+    return MCPToolCatalog(
+        configFileClient: MCPConfigFileClient(
+            reload: { try config.get().get() },
+            openInDefaultEditor: {}
+        ),
+        sourceClient: sourceClient,
+        defaults: defaults
+    )
+}
+
+private func currentSnapshot(_ catalog: MCPToolCatalog) async -> MCPToolCatalogSnapshot {
+    for await snapshot in await catalog.snapshots() {
+        return snapshot
+    }
+    return MCPToolCatalogSnapshot()
+}
+
+/// Returns the first published snapshot matching `predicate`, failing after a timeout.
+private func waitForSnapshot(
+    _ catalog: MCPToolCatalog,
+    file: StaticString = #filePath,
+    line: UInt = #line,
+    where predicate: @escaping @Sendable (MCPToolCatalogSnapshot) -> Bool
+) async -> MCPToolCatalogSnapshot? {
+    let snapshots = await catalog.snapshots()
+    let match = await withTaskGroup(of: MCPToolCatalogSnapshot?.self) { group in
+        group.addTask {
+            for await snapshot in snapshots where predicate(snapshot) {
+                return snapshot
+            }
+            return nil
+        }
+        group.addTask {
+            try? await Task.sleep(for: .seconds(5))
+            return nil
+        }
+        let first = await group.next() ?? nil
+        group.cancelAll()
+        return first
+    }
+    if match == nil {
+        XCTFail("Timed out waiting for an MCP catalog snapshot", file: file, line: line)
+    }
+    return match
+}

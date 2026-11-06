@@ -78,6 +78,12 @@ struct MCPServerRowView: View {
                 title: "Error",
                 tint: .red
             )
+        case .disabled:
+            statusImage(
+                "pause.circle",
+                title: "Disabled",
+                tint: .secondary
+            )
         case .loading:
             ProgressView()
                 .controlSize(.small)
@@ -89,6 +95,8 @@ struct MCPServerRowView: View {
 
     private var statusDescription: String {
         switch row.state {
+        case .disabled:
+            return "Disabled"
         case .loading:
             return "Inspecting…"
         case let .ready(tools, access):
