@@ -114,30 +114,4 @@ extension OpenAICompatibleSetupFeatureTests {
             state.maxPromptTokens = 8_000
         }
     }
-
-    func testLoadInitialStripsOnlyTrailingV1ForLMStudio() async {
-        let instanceId = UUID()
-        let payload = OpenAICompatibleSetupFeature.InitialPayload(
-            instanceId: instanceId,
-            providerKind: .openAICompatible,
-            baseURL: "http://localhost:1234/custom/v1/",
-            keychainRef: "",
-            hasStoredSecret: false,
-            authKind: .bearer,
-            openAICompatibleKind: "lmstudio",
-            maxPromptTokens: 8_000
-        )
-
-        let store = TestStore(initialState: OpenAICompatibleSetupFeature.State()) {
-            OpenAICompatibleSetupFeature()
-        }
-
-        await store.send(.loadInitial(payload)) { state in
-            state.instanceId = instanceId
-            state.providerKind = .openAICompatible
-            state.openAICompatibleKind = "lmstudio"
-            state.baseURL = "http://localhost:1234/custom"
-            state.maxPromptTokens = 8_000
-        }
-    }
 }

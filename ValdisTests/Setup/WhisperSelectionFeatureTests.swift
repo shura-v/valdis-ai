@@ -568,17 +568,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         await store.send(.sessionStateUpdated(sessionState)) { state in
             state.sessionState = sessionState
-        }
-
-        await store.receive(
-            .response(
-                .failed(
-                    instanceId,
-                    .init(message: failure.displayMessage)
-                )
-            )
-        ) { state in
-            state.errorMessage = "An error occurred while downloading."
+            state.healthErrorMessage = failure.displayMessage
             state.isLoadingSupport = false
         }
     }

@@ -16,7 +16,6 @@ struct LocalMessageRequest: Sendable, Equatable {
     var languageCode: String?
     var voiceGenderHint: TTSVoiceGender?
     var globalSystemPrompt: String?
-    var toolsEnabled: Bool
     var tools: [ToolDefinitionDTO]
     var useServerTools: Bool
     var realtimeClientID: UUID?
@@ -36,7 +35,6 @@ struct LocalMessageRequest: Sendable, Equatable {
         languageCode: String? = nil,
         voiceGenderHint: TTSVoiceGender? = nil,
         globalSystemPrompt: String? = nil,
-        toolsEnabled: Bool = false,
         tools: [ToolDefinitionDTO] = [],
         useServerTools: Bool = false,
         realtimeClientID: UUID? = nil,
@@ -55,7 +53,6 @@ struct LocalMessageRequest: Sendable, Equatable {
         self.languageCode = languageCode
         self.voiceGenderHint = voiceGenderHint
         self.globalSystemPrompt = globalSystemPrompt
-        self.toolsEnabled = toolsEnabled
         self.tools = tools
         self.useServerTools = useServerTools
         self.realtimeClientID = realtimeClientID

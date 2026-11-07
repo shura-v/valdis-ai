@@ -348,7 +348,6 @@ extension LocalMessageFacetTests {
         let provider = makeProviderSnapshot()
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.tools.\(UUID().uuidString)")
-        defaults.set(true, forKey: .useTools)
         defaults.set(["nearby_places"], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
@@ -397,7 +396,6 @@ extension LocalMessageFacetTests {
             replyTo: messageID,
             requestID: UUID(),
             responseID: UUID(),
-            toolsEnabled: true,
             tools: [clientTool],
             useServerTools: true
         )
@@ -419,7 +417,6 @@ extension LocalMessageFacetTests {
         let provider = makeProviderSnapshot()
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.realtimeDeviceOnly.\(UUID().uuidString)")
-        defaults.set(true, forKey: .useTools)
         defaults.set([CurrentDateTimeTool.id], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
@@ -457,7 +454,6 @@ extension LocalMessageFacetTests {
             replyTo: messageID,
             requestID: UUID(),
             responseID: UUID(),
-            toolsEnabled: true,
             tools: [],
             useServerTools: true
         )
@@ -479,7 +475,6 @@ extension LocalMessageFacetTests {
         let provider = makeProviderSnapshot()
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.realtimeNonDevice.\(UUID().uuidString)")
-        defaults.set(true, forKey: .useTools)
         defaults.set(["weather"], forKey: .enabledLocalTools)
 
         let serverWeatherTool = makeCustomToolDefinition(id: "weather", name: "weather", enabled: true)
@@ -518,7 +513,6 @@ extension LocalMessageFacetTests {
             replyTo: messageID,
             requestID: UUID(),
             responseID: UUID(),
-            toolsEnabled: true,
             tools: [],
             useServerTools: true
         )
@@ -528,6 +522,68 @@ extension LocalMessageFacetTests {
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
         XCTAssertEqual(recorded[0].tools.map(\.name), ["weather"])
+    }
+
+    func testStartResponseExcludesRealtimeServerToolWhenUseServerToolsDisabled() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let runtimeStore = ConversationRuntimeStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
+        let defaults = UserDefaultsService(
+            suiteName: "LocalMessageFacetTests.serverToolsDisabled.\(UUID().uuidString)"
+        )
+        defaults.set(["weather"], forKey: .enabledLocalTools)
+
+        let serverWeatherTool = makeCustomToolDefinition(id: "weather", name: "weather", enabled: true)
+        let clientCalendarTool = makeCustomToolDefinition(id: "calendar", name: "calendar", enabled: true)
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            runtimeStore: runtimeStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session),
+            toolCatalog: .testSnapshot([serverWeatherTool]),
+            defaults: defaults
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        try await facet.ingest(
+            LocalMessageRequest(
+                session: session,
+                conversationID: conversationID,
+                items: [.init(text: "Hello", id: messageID)],
+                model: nil,
+                params: nil,
+                source: .realtime
+            )
+        )
+
+        try await facet.startResponse(
+            LocalMessageRequest(
+                session: session,
+                conversationID: conversationID,
+                items: [],
+                model: "llama",
+                params: nil,
+                source: .realtime,
+                replyTo: messageID,
+                requestID: UUID(),
+                responseID: UUID(),
+                tools: [clientCalendarTool],
+                useServerTools: false
+            )
+        )
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded[0].tools, [clientCalendarTool])
     }
 
     func testStartResponseIncludesDeviceOnlyToolForLocalFlow() async throws {
@@ -540,7 +596,6 @@ extension LocalMessageFacetTests {
         let provider = makeProviderSnapshot()
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.localDeviceOnly.\(UUID().uuidString)")
-        defaults.set(true, forKey: .useTools)
         defaults.set([CurrentDateTimeTool.id], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
@@ -597,7 +652,6 @@ extension LocalMessageFacetTests {
         let provider = makeProviderSnapshot()
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.disabledClientDateTime.\(UUID().uuidString)")
-        defaults.set(true, forKey: .useTools)
         defaults.set(["nearby_places", "current_date_time"], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
@@ -658,7 +712,6 @@ extension LocalMessageFacetTests {
             replyTo: messageID,
             requestID: UUID(),
             responseID: UUID(),
-            toolsEnabled: true,
             tools: [disabledDateTimeTool, clientTool],
             useServerTools: true
         )
@@ -681,7 +734,6 @@ extension LocalMessageFacetTests {
         let provider = makeProviderSnapshot()
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.locationDenied.\(UUID().uuidString)")
-        defaults.set(true, forKey: .useTools)
         defaults.set(["nearby_places"], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
@@ -736,77 +788,6 @@ extension LocalMessageFacetTests {
         XCTAssertFalse(recorded[0].tools.contains(where: { $0.name == NearbyPlacesTool.name }))
     }
 
-    func testStartResponseSuppressesOnlyServerToolsWhenHostToolsDisabled() async throws {
-        let storage = try Valdis.Storage.makeInMemoryTestStorage()
-        let conversationRepo = storage.conversations
-        let messageRepo = storage.messages
-        let eventEmitter = TestEventEmitter()
-        let runner = InferenceRunnerStub()
-        let runtimeStore = ConversationRuntimeStore()
-        let provider = makeProviderSnapshot()
-        let session = makeSessionState(provider: provider)
-        let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.hostToolsDisabled.\(UUID().uuidString)")
-        defaults.set(false, forKey: .useTools)
-        defaults.set(["nearby_places"], forKey: .enabledLocalTools)
-
-        let facet = LocalMessageFacet(
-            conversationRepo: conversationRepo,
-            messageRepo: messageRepo,
-            inferenceRunner: runner,
-            eventEmitter: eventEmitter,
-            runtimeStore: runtimeStore,
-            dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session),
-            defaults: defaults,
-            locationAuthorization: .testValue
-        )
-
-        let conversationID = UUID()
-        let messageID = UUID()
-        let ingestRequest = LocalMessageRequest(
-            session: session,
-            conversationID: conversationID,
-            items: [.init(text: "Hello", id: messageID)],
-            model: nil,
-            params: nil,
-            source: .realtime
-        )
-        try await facet.ingest(ingestRequest)
-
-        let clientTool = ToolDefinitionDTO(
-            id: "weather",
-            name: "weather",
-            display_name: "Weather",
-            description: "Returns the current weather.",
-            input_schema: .object([
-                "type": .string("object"),
-                "properties": .object([:]),
-                "additionalProperties": .bool(false)
-            ]),
-            enabled: true
-        )
-        let startRequest = LocalMessageRequest(
-            session: session,
-            conversationID: conversationID,
-            items: [],
-            model: "llama",
-            params: nil,
-            source: .realtime,
-            replyTo: messageID,
-            requestID: UUID(),
-            responseID: UUID(),
-            toolsEnabled: true,
-            tools: [clientTool],
-            useServerTools: true
-        )
-
-        try await facet.startResponse(startRequest)
-
-        let recorded = await runner.recordedRequests()
-        XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded[0].tools, [clientTool])
-    }
-
     func testStartResponseClearsStatefulSessionWhenToolCatalogChanges() async throws {
         final class DummyStatefulSession: StatefulSession, @unchecked Sendable {}
 
@@ -819,7 +800,6 @@ extension LocalMessageFacetTests {
         let provider = makeProviderSnapshot()
         let session = makeSessionState(provider: provider)
         let defaults = UserDefaultsService(suiteName: "LocalMessageFacetTests.toolRefresh.\(UUID().uuidString)")
-        defaults.set(true, forKey: .useTools)
         defaults.set(["nearby_places"], forKey: .enabledLocalTools)
 
         let facet = LocalMessageFacet(
