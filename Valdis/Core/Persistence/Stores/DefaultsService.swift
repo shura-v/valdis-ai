@@ -24,7 +24,6 @@ extension DefaultsKey where Value == Bool {
     static let isAvatarSurfaceActive = DefaultsKey<Bool>("isAvatarSurfaceActive")
     static let isDebugLoggingEnabled = DefaultsKey<Bool>("isDebugLoggingEnabled")
     static let useMacInferenceSettingsForServerBacked = DefaultsKey<Bool>("useMacInferenceSettingsForServerBacked")
-    static let useTools = DefaultsKey<Bool>("useTools")
     static let useServerTools = DefaultsKey<Bool>("useServerTools")
     static let webSearchEnabled = DefaultsKey<Bool>("webSearchEnabled")
 }
@@ -47,6 +46,8 @@ extension DefaultsKey where Value == String {
 
 extension DefaultsKey where Value == [String] {
     static let enabledLocalTools = DefaultsKey<[String]>("enabledLocalTools")
+    /// MCP `serverName`s the user turned off; a missing name means enabled.
+    static let mcpDisabledServers = DefaultsKey<[String]>("mcpDisabledServers")
 }
 
 // Sugar for RawRepresentable enums with String rawValue

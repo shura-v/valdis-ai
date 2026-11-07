@@ -3,7 +3,6 @@ import Foundation
 actor ClientHub {
     struct Connection {
         var subscribedConversationId: UUID?
-        var toolsEnabled: Bool
         var clientTools: [ToolDefinitionDTO]
         var useServerTools: Bool
     }
@@ -15,7 +14,6 @@ actor ClientHub {
         let clientId = UUID()
         connections[clientId] = Connection(
             subscribedConversationId: nil,
-            toolsEnabled: false,
             clientTools: [],
             useServerTools: false
         )
@@ -86,30 +84,26 @@ actor ClientHub {
 
     func updateClientTools(
         clientId: UUID,
-        toolsEnabled: Bool,
         tools: [ToolDefinitionDTO],
         useServerTools: Bool
     ) {
         guard var connection = connections[clientId] else { return }
-        connection.toolsEnabled = toolsEnabled
         connection.clientTools = tools
         connection.useServerTools = useServerTools
         connections[clientId] = connection
     }
 
-    func clientToolsSnapshot(for clientId: UUID) -> (toolsEnabled: Bool, tools: [ToolDefinitionDTO], useServerTools: Bool)? {
+    func clientToolsSnapshot(for clientId: UUID) -> (tools: [ToolDefinitionDTO], useServerTools: Bool)? {
         guard let connection = connections[clientId] else { return nil }
-        return (connection.toolsEnabled, connection.clientTools, connection.useServerTools)
+        return (connection.clientTools, connection.useServerTools)
     }
 
     static func mergeToolCatalog(
-        clientToolsEnabled: Bool,
         clientTools: [ToolDefinitionDTO],
         includeServerLocalTools: Bool,
         serverLocalTools: [ToolDefinitionDTO] = [],
         mcpTools: [ToolDefinitionDTO] = []
     ) -> [ToolDefinitionDTO] {
-        guard clientToolsEnabled else { return [] }
         let clientKnownNames = Set(clientTools.map(\.name))
         var mergedTools = clientTools.filter(\.enabled)
         var appendedNames = Set(mergedTools.map(\.name))

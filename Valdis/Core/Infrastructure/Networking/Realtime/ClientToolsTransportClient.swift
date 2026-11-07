@@ -22,7 +22,6 @@ struct ClientToolExecutionTransportContext: Sendable {
 }
 
 struct ClientToolsAdvertisedSnapshotPayload: Equatable, Sendable {
-    let toolsEnabled: Bool
     let useServerTools: Bool
     let tools: [ToolDefinitionDTO]
 }
@@ -64,7 +63,6 @@ extension ClientToolsTransportClient {
 
                 let event = ClientToolsUpdatedEvent(
                     request_id: UUID(),
-                    tools_enabled: snapshot.toolsEnabled,
                     use_server_tools: snapshot.useServerTools,
                     tools: snapshot.tools
                 )

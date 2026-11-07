@@ -5,14 +5,12 @@ import Foundation
 struct ToolsSettingsFeature {
     @ObservableState
     struct State: Equatable {
-        var useTools: Bool = true
         var enabledLocalToolIDs: Set<String> = []
         var useServerTools: Bool = false
         var webSearchEnabled = false
         var hasLoadedSettings = false
         var locationAuthorizationStatus: LocationAuthorizationStatus = .denied
-        var mcpConfigFileURL: URL?
-        var mcpConfigError: AppError?
+        var mcpCatalog = MCPToolCatalogSnapshot()
         var webSearchProviderKind: WebSearchProviderKind = .searxng
         var webSearchSearXNGBaseURL = ""
         var webSearchSearXNGAuthMode: SearXNGAuthMode = .none
@@ -68,7 +66,6 @@ struct ToolsSettingsFeature {
     }
 
     struct AppSettingsSnapshot: Equatable, Sendable {
-        var useTools: Bool
         var enabledLocalTools: [String]
         var useServerTools: Bool
         var webSearchEnabled: Bool
@@ -78,7 +75,6 @@ struct ToolsSettingsFeature {
     enum Action: Equatable {
         case task
         case appSettingsChanged(AppSettingsSnapshot)
-        case setUseTools(Bool)
         case setLocalToolEnabled(String, Bool)
         case setUseServerTools(Bool)
         case setWebSearchEnabled(Bool)
@@ -96,8 +92,11 @@ struct ToolsSettingsFeature {
         case webSearchSecretOperationResponse(WebSearchSecretOperation, Result<Bool, AppError>)
         case testWebSearch
         case webSearchTestResponse(Result<Int, AppError>)
+        case mcpCatalogChanged(MCPToolCatalogSnapshot)
         case reloadMCPConfig
-        case reloadMCPConfigResponse(Result<MCPConfigFileSnapshot, AppError>)
+        case setMCPToolSourceEnabled(serverName: String, isEnabled: Bool)
+        case signInMCPToolSource(serverName: String)
+        case signOutMCPToolSource(serverName: String)
         case editMCPConfig
         case editMCPConfigSucceeded
         case editMCPConfigFailed(AppError)
@@ -114,6 +113,8 @@ struct ToolsSettingsFeature {
     private var locationAuthorization
     @Dependency(\.mcpConfigFileClient)
     private var mcpConfigFileClient
+    @Dependency(\.mcpToolCatalogClient)
+    private var mcpToolCatalogClient
     @Dependency(\.webSearchClient)
     private var webSearchClient
     @Dependency(\.clientToolCatalogInvalidation)
@@ -122,6 +123,7 @@ struct ToolsSettingsFeature {
     private enum CancelID: Hashable {
         case locationAuthorizationObservation
         case webSearchTest
+        case mcpCatalogObservation
     }
 
     var body: some ReducerOf<Self> {
@@ -135,24 +137,21 @@ struct ToolsSettingsFeature {
                         }
                     }
                     .cancellable(id: CancelID.locationAuthorizationObservation, cancelInFlight: true),
-                    .send(.loadWebSearchSettings),
-                    .send(.reloadMCPConfig)
+                    .run { [mcpToolCatalogClient] send in
+                        for await snapshot in await mcpToolCatalogClient.rows() {
+                            await send(.mcpCatalogChanged(snapshot))
+                        }
+                    }
+                    .cancellable(id: CancelID.mcpCatalogObservation, cancelInFlight: true),
+                    .send(.loadWebSearchSettings)
                 )
 
             case let .appSettingsChanged(snapshot):
-                state.useTools = snapshot.useTools
                 state.enabledLocalToolIDs = Set(snapshot.enabledLocalTools)
                 state.useServerTools = snapshot.useServerTools
                 state.webSearchEnabled = snapshot.webSearchEnabled
                 state.hasLoadedSettings = true
                 return .none
-
-            case let .setUseTools(value):
-                guard state.useTools != value else { return .none }
-                state.useTools = value
-                return .run { [appSettingsClient] _ in
-                    await appSettingsClient.setUseTools(value)
-                }
 
             case let .setLocalToolEnabled(id, isEnabled):
                 let shouldRequestLocationAuthorization = (
@@ -371,24 +370,29 @@ struct ToolsSettingsFeature {
                 state.webSearchTestStatus = .failure(error)
                 return .none
 
+            case let .mcpCatalogChanged(snapshot):
+                state.mcpCatalog = snapshot
+                return .none
+
             case .reloadMCPConfig:
-                return .run { [mcpConfigFileClient] send in
-                    do {
-                        let snapshot = try await mcpConfigFileClient.reload()
-                        await send(.reloadMCPConfigResponse(.success(snapshot)))
-                    } catch {
-                        await send(.reloadMCPConfigResponse(.failure(AppError.from(error))))
-                    }
+                return .run { [mcpToolCatalogClient] _ in
+                    await mcpToolCatalogClient.reload()
                 }
 
-            case let .reloadMCPConfigResponse(.success(snapshot)):
-                state.mcpConfigFileURL = snapshot.fileURL
-                state.mcpConfigError = nil
-                return .none
+            case let .setMCPToolSourceEnabled(serverName, isEnabled):
+                return .run { [mcpToolCatalogClient] _ in
+                    await mcpToolCatalogClient.setEnabled(serverName, isEnabled)
+                }
 
-            case let .reloadMCPConfigResponse(.failure(error)):
-                state.mcpConfigError = error
-                return .none
+            case let .signInMCPToolSource(serverName):
+                return .run { [mcpToolCatalogClient] _ in
+                    await mcpToolCatalogClient.signIn(serverName)
+                }
+
+            case let .signOutMCPToolSource(serverName):
+                return .run { [mcpToolCatalogClient] _ in
+                    await mcpToolCatalogClient.signOut(serverName)
+                }
 
             case .editMCPConfig:
                 return .run { [mcpConfigFileClient] send in
@@ -404,7 +408,7 @@ struct ToolsSettingsFeature {
                 return .none
 
             case let .editMCPConfigFailed(error):
-                state.mcpConfigError = error
+                state.mcpCatalog.configError = error
                 return .none
             }
         }

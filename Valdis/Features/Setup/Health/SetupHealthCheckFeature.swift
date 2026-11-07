@@ -32,7 +32,6 @@ struct SetupHealthCheckFeature {
         var items: IdentifiedArrayOf<Item> = Self.makeDefaultItems()
         var toolsItem: Item? = Self.makeDefaultToolsItem()
         var didAnnounceSuccess = false
-        var useTools = true
         var enabledLocalToolIDs: Set<String> = []
         var locationAuthorizationStatus: LocationAuthorizationStatus = .denied
 
@@ -91,7 +90,6 @@ struct SetupHealthCheckFeature {
         case start
         case cancel
         case snapshotUpdated(SetupAggregator.Snapshot)
-        case useToolsChanged(Bool)
         case enabledLocalToolsChanged([String])
         case locationAuthorizationChanged(LocationAuthorizationStatus)
         case delegate(DelegateAction)
@@ -109,7 +107,6 @@ struct SetupHealthCheckFeature {
     enum CancelID: Hashable {
         case snapshotObservation
         case successDelay
-        case useToolsObservation
         case enabledLocalToolsObservation
         case locationAuthorizationObservation
     }
@@ -132,13 +129,6 @@ struct SetupHealthCheckFeature {
                     }
                     .cancellable(id: CancelID.snapshotObservation, cancelInFlight: true),
                     .run { [defaults] send in
-                        for await value in defaults.observeBool(.useTools) {
-                            guard Task.isCancelled == false else { break }
-                            await send(.useToolsChanged(value ?? true))
-                        }
-                    }
-                    .cancellable(id: CancelID.useToolsObservation, cancelInFlight: true),
-                    .run { [defaults] send in
                         for await value in defaults.observeStringArray(.enabledLocalTools) {
                             guard Task.isCancelled == false else { break }
                             await send(.enabledLocalToolsChanged(value ?? []))
@@ -159,7 +149,6 @@ struct SetupHealthCheckFeature {
                 return .merge(
                     .cancel(id: CancelID.successDelay),
                     .cancel(id: CancelID.snapshotObservation),
-                    .cancel(id: CancelID.useToolsObservation),
                     .cancel(id: CancelID.enabledLocalToolsObservation),
                     .cancel(id: CancelID.locationAuthorizationObservation),
                     .run { [setupAggregator] _ in await setupAggregator.stop() }
@@ -167,11 +156,6 @@ struct SetupHealthCheckFeature {
 
             case let .snapshotUpdated(snapshot):
                 return update(&state, with: snapshot)
-
-            case let .useToolsChanged(value):
-                state.useTools = value
-                refreshToolsItem(&state)
-                return updateSuccessStateIfNeeded(&state)
 
             case let .enabledLocalToolsChanged(ids):
                 state.enabledLocalToolIDs = Set(ids)
@@ -236,10 +220,7 @@ private extension SetupHealthCheckFeature {
         let detail: String
         let status: SetupHealthStatus
 
-        if state.useTools == false {
-            state.toolsItem = nil
-            return
-        } else if state.enabledLocalToolIDs.contains(ClientToolRegistry.nearbyPlaces.id) == false {
+        if state.enabledLocalToolIDs.contains(ClientToolRegistry.nearbyPlaces.id) == false {
             detail = "Tools are ready."
             status = .ok
         } else {

@@ -1,10 +1,108 @@
 import ComposableArchitecture
+import Foundation
 import XCTest
 
 @testable import Valdis
 
 @MainActor
 final class ToolsSettingsFeatureTests: XCTestCase {
+    func testTaskPublishesMCPCatalogSnapshots() async {
+        let snapshot = MCPToolCatalogSnapshot(
+            configFileURL: URL(fileURLWithPath: "/tmp/mcp.json"),
+            configError: nil,
+            rows: [
+                makeMCPRow(makeMCPDescriptor(serverName: "docs"), state: .notAuthorized)
+            ]
+        )
+        let store = TestStore(initialState: ToolsSettingsFeature.State()) {
+            ToolsSettingsFeature()
+        } withDependencies: {
+            $0.defaults = .testValue
+            $0.secretsClient = SecretsClient(hasSecret: { _ in false })
+            $0.locationAuthorization = LocationAuthorizationClient(
+                current: { .denied },
+                observe: { AsyncStream { $0.finish() } },
+                requestAuthorization: {}
+            )
+            $0.mcpToolCatalogClient = .test(
+                rows: {
+                    AsyncStream { continuation in
+                        continuation.yield(snapshot)
+                        continuation.finish()
+                    }
+                }
+            )
+        }
+        store.exhaustivity = .off
+
+        await store.send(.task)
+        await store.receive(\.mcpCatalogChanged) {
+            $0.mcpCatalog = snapshot
+        }
+    }
+
+    func testMCPCommandsForwardToCatalog() async {
+        let commands = LockedValue<[String]>([])
+        let store = TestStore(initialState: ToolsSettingsFeature.State()) {
+            ToolsSettingsFeature()
+        } withDependencies: {
+            $0.mcpToolCatalogClient = .test(
+                reload: { commands.withValue { $0.append("reload") } },
+                setEnabled: { name, isEnabled in
+                    commands.withValue { $0.append("setEnabled \(name) \(isEnabled)") }
+                },
+                signIn: { name in commands.withValue { $0.append("signIn \(name)") } },
+                signOut: { name in commands.withValue { $0.append("signOut \(name)") } }
+            )
+        }
+
+        await store.send(.reloadMCPConfig)
+        await store.finish()
+        await store.send(.setMCPToolSourceEnabled(serverName: "docs", isEnabled: false))
+        await store.finish()
+        await store.send(.signInMCPToolSource(serverName: "docs"))
+        await store.finish()
+        await store.send(.signOutMCPToolSource(serverName: "docs"))
+        await store.finish()
+
+        XCTAssertEqual(
+            commands.get(),
+            ["reload", "setEnabled docs false", "signIn docs", "signOut docs"]
+        )
+    }
+
+    func testEditMCPConfigFailureShowsConfigError() async {
+        let error = AppError(code: .mcp(.openFailed))
+        let store = TestStore(initialState: ToolsSettingsFeature.State()) {
+            ToolsSettingsFeature()
+        } withDependencies: {
+            $0.mcpConfigFileClient.openInDefaultEditor = { throw error }
+        }
+
+        await store.send(.editMCPConfig)
+        await store.receive(.editMCPConfigFailed(error)) {
+            $0.mcpCatalog.configError = error
+        }
+    }
+
+    func testAppSettingsSnapshotLoadsIndividualToolSettings() async {
+        let store = TestStore(initialState: ToolsSettingsFeature.State()) {
+            ToolsSettingsFeature()
+        }
+        let snapshot = ToolsSettingsFeature.AppSettingsSnapshot(
+            enabledLocalTools: [ClientToolRegistry.currentDateTime.id],
+            useServerTools: true,
+            webSearchEnabled: true
+        )
+
+        await store.send(.appSettingsChanged(snapshot)) {
+            $0.enabledLocalToolIDs = [ClientToolRegistry.currentDateTime.id]
+            $0.useServerTools = true
+            $0.webSearchEnabled = true
+            $0.hasLoadedSettings = true
+        }
+    }
+
     func testEnablingLocationRequestsAuthorization() async {
         let didRequestAuthorization = LockIsolated(false)
         let store = TestStore(initialState: ToolsSettingsFeature.State()) {
@@ -364,4 +462,13 @@ final class ToolsSettingsFeatureTests: XCTestCase {
 
         XCTAssertEqual(invalidationCount.value, 2)
     }
+}
+
+private func makeMCPRow(
+    _ descriptor: MCPToolSourceDescriptor,
+    state: MCPToolSourceRowState
+) -> MCPToolSourceRow {
+    var row = MCPToolSourceRow(inspecting: descriptor, inspectionID: UUID())
+    row.state = state
+    return row
 }

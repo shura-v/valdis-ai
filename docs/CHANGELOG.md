@@ -1,3 +1,64 @@
+## 2026-11-07 21:13 – Document MCP tool execution and archive the change
+- Added the MCP section to `docs/architecture/tools.md`: catalog owner, tool naming, execution path, and Keychain credentials.
+- Archived the OpenSpec change `add-remote-mcp-tool-execution` and synced its specs into `openspec/specs/mcp-tool-execution` and `openspec/specs/mcp-tool-sources`.
+
+## 2026-11-06 10:13 – Persist MCP sign-ins and add the MCP tool catalog
+- MCP OAuth credentials are now stored in the Keychain per source definition and restored after relaunch; Sign out and config changes delete them.
+- Added the Core `MCPToolCatalog` that owns MCP source rows, inspection, and local/server runtime switching independently of Tools setup.
+- Added per-source enable/disable stored in `mcpDisabledServers`; disabled sources show a Disabled state, are not inspected, and keep their authorization.
+- The MCP tool catalog builds model tool definitions named `<serverName>__<toolName>` for ready sources, rejecting invalid or conflicting names while keeping them in the source row.
+- The MCP tool catalog starts at launch and follows the selected LLM provider: a server-backed provider pauses local MCP inspection, any other provider reloads `mcp.json`.
+- The MCP tool catalog can call advertised tools through per-call sessions with the stored sign-in; results reach the model as text with `[type mimeType]` lines for non-text content, and failures name the server and tool.
+- Models now receive MCP tools: the UI catalog lists them after local tools, connected clients get them only with server tools enabled (client tools win on a name conflict), and unknown tool names are routed to the MCP catalog on every inference path.
+- The Tools screen now shows the MCP catalog rows and forwards Reload, Sign in, Sign out, and enable commands to the catalog instead of inspecting sources itself; a test helper race in `SttSessionTests` that could hang the suite is fixed.
+- MCP server rows have an enabled toggle and an expandable tool list that marks tools not offered to the model because of an invalid or conflicting name; an Xcode preview shows sample ready, disabled, sign-in, and failed rows.
+
+## 2026-11-05 01:18 – Remove local stdio MCP sources
+- Removed local stdio MCP servers, executable lookup, and their error codes; `mcp.json` entries with `command` now report an explicit config error.
+- Replaced the MCP plan in `docs/tasks/mcp.md` with the OpenSpec change `add-remote-mcp-tool-execution`.
+
+## 2026-11-04 22:00 – Use OpenAI-compatible base URLs as entered
+- Removed automatic `/v1` stripping, re-adding, and URL normalization for OpenAI-compatible and LM Studio providers; the base URL is used exactly as entered.
+- LM Studio now defaults to `http://localhost:1234/v1` and derives its native `/api/v1/models` endpoint from that `/v1` root, with an explicit error otherwise.
+- Switched WhisperKit to the rebased `add-playback-callback` branch.
+- Updated the OpenAI package to 0.6.0.
+
+## 2026-08-16 02:52 – Simplify MCP tool sources
+- Replaced the aggregate MCP runtime with independent per-source inspection, progressive results, isolated failures, and fresh reload behavior.
+- Added source-scoped OAuth Sign in and Sign out with a shared claimed HTTPS callback on macOS and iOS, including actionable inline errors and detailed diagnostics in Help.
+- Preserved local MCP configuration and authorization while switching between local and server runtimes, with remote-source support on iOS and explicit local-process rejection there.
+
+## 2026-08-16 00:14 – Prepare shared MCP OAuth callback architecture
+- Added the shared `valdis.app` associated domains required for the claimed HTTPS OAuth callback on macOS and iOS.
+- Finalized the MCP source plan around typed inspection results, source-scoped SDK authorizers, stale-result rejection, and transient local/server runtime switching.
+
+## 2026-08-04 16:27 – Inspect MCP servers in Tools setup
+- Added parallel MCP server inspection with incremental ready, error, and loading snapshots so a stalled server does not block its peers.
+- Replaced static MCP rows with live `mcp.json` results while keeping sample states in the preview client.
+
+## 2026-08-04 12:05 – Keep TTS test stream iteration actor-isolated
+- Used the actor-aware async iterator API in TTS session tests for Swift 6.4 concurrency checking.
+
+## 2026-08-04 12:05 – Add MCP OAuth authorization coordinator
+- Added explicit MCP sign-in through the default browser with a one-time loopback callback.
+- Kept OAuth tokens in memory and invalidated retired token storage after sign-out to block late SDK writes.
+
+## 2026-08-03 23:12 – Prototype MCP server status rows
+- Added a compact static MCP row prototype with ready, error, and loading indicators plus server toggle placement.
+- Added inline AppError guidance for the error-row layout while snapshot-driven live rows remain a separate task step.
+
+## 2026-08-03 21:20 – Keep TTS playback lifecycle ordered
+- Prevented late playback-start events from reopening TTS after stopping has begun.
+- Made TTS owner-transition coverage deterministic with bounded event-stream acknowledgments.
+
+## 2026-08-03 20:44 – Add remote MCP literal headers
+- Added SDK `HTTPClientTransport` construction for remote MCP servers with literal `mcp.json` headers.
+- Preserved SDK-owned HTTP and MCP headers while supporting static `Authorization`, `X-API-Key`, and other custom values.
+
+## 2026-08-03 20:16 – Add local MCP stdio process bridge
+- Added bounded local MCP process launch and teardown with a minimal environment and literal `mcp.json` overrides.
+- Connected subprocess pipes to the Swift SDK `StdioTransport` and covered stdio round-trip plus forced termination.
+
 ## 2026-07-31 20:06 – Add selected Whisper model health
 - Added provider-owned selected-model health checks that preserve ready local Whisper models without requiring a remote catalog.
 - Separated Whisper catalog refresh from transcription readiness, restored STT immediately after provisioning, and surface unavailable models without allowing downloads.

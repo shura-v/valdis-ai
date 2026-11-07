@@ -188,7 +188,7 @@ The runtime catalog is built in a simple order:
 
 1. `remoteClient`
 2. local tools for the current runtime, if allowed by the request context
-3. `mcp`, when that mode is active
+3. `mcp`, when that mode is active (see [MCP](#mcp))
 
 Important rules:
 
@@ -196,6 +196,49 @@ Important rules:
 - client tools win on name conflicts;
 - if the client explicitly advertises a known tool as disabled, the host must not silently reintroduce a server-local tool with the same runtime name;
 - admission for inbound distributed execution uses the advertised snapshot, not raw settings.
+
+## MCP
+
+MCP tools come only from remote HTTP sources listed in `mcp.json`; an entry with `command` reports an explicit config error.
+
+### Catalog Owner
+
+`MCPToolCatalog` (actor) owns MCP source rows for the local runtime, independent of Tools setup:
+
+- `reload()` rereads `mcp.json`, reconciles stored authorization, and inspects every enabled source;
+- the per-source enabled preference is stored in `mcpDisabledServers` (`[String]` of disabled server names); new sources are enabled, disabled sources are not inspected and keep their authorization;
+- every inspection gets a fresh row-owned `inspectionID`, so results from replaced or cancelled work are dropped;
+- runtime selection follows the selected LLM provider (`MCPRuntimeSelectionDriver`): `.server` pauses local inspection and keeps rows, `.local` reloads `mcp.json`;
+- Tools setup only renders catalog rows and forwards Reload, Sign in, Sign out, and enable commands.
+
+### Naming
+
+Tools of ready sources are advertised as `<serverName>__<toolName>`. Invalid or conflicting names are not advertised but stay visible in the source row.
+
+`advertisedTools()` returns nothing under a server runtime. In `LocalMessageFacet.runtimeToolCatalog`:
+
+- UI requests get enabled local tools followed by MCP tools;
+- realtime requests get MCP tools only with server tools enabled; client tools win on a name conflict.
+
+### Execution Path
+
+1. `ToolExecutorClient.live` resolves registry tools first; an unknown name goes to `MCPToolCatalog.call(_:)`.
+2. The catalog finds the advertised entry; `nil` means the name belongs to no MCP source (unknown tool). A name with a known `<serverName>__` prefix whose source is disabled, not ready, or server-owned fails with `.mcp(.toolUnavailable)`.
+3. `MCPToolSourceOperation.call` opens a per-call session with the stored sign-in, sends `tools/call`, and disconnects on success, failure, and cancellation.
+4. Content becomes text, with `[type mimeType]` lines for non-text content. `isError == true` is a recoverable outcome with `.mcp(.toolCallReturnedError)`.
+5. Failures carry `server` and `tool` details; `.mcp(.authorizationRequired)` also moves the row to Not authorized.
+
+### Credentials
+
+OAuth credentials are stored in the Keychain per source definition by `MCPAuthorizationTokenStorage` (SDK `TokenStorage` over `SecretRepo`) and restored after relaunch. `MCPAuthorizationRegistry` owns per-source authorization contexts; Sign out and config changes invalidate them and delete the stored credentials.
+
+Current code anchors:
+
+- [MCPToolCatalog.swift](/Users/super/git/valdis-swift/Valdis/Core/Infrastructure/MCP/MCPToolCatalog.swift)
+- [MCPToolSourceOperation.swift](/Users/super/git/valdis-swift/Valdis/Core/Infrastructure/MCP/MCPToolSourceOperation.swift)
+- [MCPAuthorizationRegistry.swift](/Users/super/git/valdis-swift/Valdis/Core/Infrastructure/MCP/MCPAuthorizationRegistry.swift)
+- [MCPAuthorizationTokenStorage.swift](/Users/super/git/valdis-swift/Valdis/Core/Infrastructure/MCP/MCPAuthorizationTokenStorage.swift)
+- [ToolExecutorClient+Live.swift](/Users/super/git/valdis-swift/Valdis/Core/v2/Tools/ToolExecutorClient+Live.swift)
 
 ## Error Contract
 

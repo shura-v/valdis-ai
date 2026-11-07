@@ -194,10 +194,15 @@ struct RealValdisApp: App {
             }
             let runtimeStore = ConversationRuntimeStore()
 
+            // Runs host tools for every inference path; names outside the registry go to MCP sources.
+            let toolExecutor = ToolExecutorClient.live(
+                mcpToolCatalog: DependencyValues().mcpToolCatalogClient
+            )
             let llmCapabilityFactory = LlmCapabilityFactory.live(
                 storageAttachments: storageClient.attachments,
                 conversations: ConversationsClient.live(storageClient: storageClient),
                 transportFactory: transportFactory,
+                toolExecutor: toolExecutor,
                 appleLanguageResolver: languageResolver,
                 runtimeStore: runtimeStore,
                 attachmentBinaryResolver: .live(storageAttachments: storageClient.attachments),
@@ -250,6 +255,12 @@ struct RealValdisApp: App {
             }
             Task {
                 await clientToolsSessionCoordinator.start()
+            }
+            Task {
+                await MCPRuntimeSelectionDriver.run(
+                    capabilitySessions: capabilitySessionsClient,
+                    toolCatalog: DependencyValues().mcpToolCatalogClient
+                )
             }
             let inferenceSessionsClient = InferenceSessionsClient.live(
                 capabilitySessions: capabilitySessionsClient,
@@ -377,7 +388,7 @@ struct RealValdisApp: App {
                 titleGenerator: conversationTitleGeneratorActor,
                 statefulPromptAssembler: statefulPromptAssembler,
                 defaultSummarizer: defaultSummarizer,
-                toolExecutor: .live(),
+                toolExecutor: toolExecutor,
                 clientToolExecutionBroker: clientToolExecutionBroker,
                 toolExecutionStatusTracker: toolExecutionStatusTracker
             )
@@ -391,7 +402,8 @@ struct RealValdisApp: App {
                 dateProvider: .live,
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient,
-                titleGenerator: conversationTitleGeneratorActor
+                titleGenerator: conversationTitleGeneratorActor,
+                mcpToolCatalog: DependencyValues().mcpToolCatalogClient
             )
 
             let messagesClient = MessagesClient.live(repo: storage.messages)

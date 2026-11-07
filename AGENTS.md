@@ -14,10 +14,10 @@
 - Do NOT create new entities if you can reuse the old ones (i.e., avoid duplicating models/reducers/behaviors when an existing type can be extended; this is not a mandate to preserve stored values or “legacy” defaults).
 - **Client-first bias.** Optimize for the single end-user experience, even if it increases work on the local “server” process. Do not add extra guardrails or dedup layers “just in case” when the upstream contract already guarantees correctness; redundancy that hurts UX is forbidden.
 - **No business fallbacks without approval.** Never add silent/automatic fallbacks (auto-substitutions, default choices, or “best effort” overrides) for user-facing business data. If input is invalid or missing, surface an explicit error/warning. Any fallback requires explicit user approval.
-- **AppError policy.** Use `AppError` as the only app/runtime error contract. UI shows `summary` + `recovery` only. Do not surface `NSError.localizedDescription` directly.
+- **AppError policy.** Use `AppError` as the only app/runtime error contract. Prefer `summary` + `recovery` in primary UI. An explicitly labeled details/help view may additionally show the diagnostic information needed for troubleshooting. Do not surface `NSError.localizedDescription` directly outside that detailed diagnostic context.
 - **AppError codes.** Use nested cases (`.realtime(.handshakeBadResponse)`, `.network(.timedOut)`, etc.). If a code is too broad, add a more specific nested case instead of introducing a parallel error type.
 - **No synthetic NSError.** Do not create `NSError` in app code as a working error model, and do not justify it as an “interop boundary”. If the scenario matters to our logic, add a scoped `AppErrorCode` case and throw/build `AppError` directly.
-- **System error ingestion.** Raw framework/system errors may exist only as input from external APIs and must be converted to `AppError` at the nearest boundary; keep `details` for diagnostics only.
+- **System error ingestion.** Raw framework/system errors may exist only as input from external APIs and must be converted to `AppError` at the nearest boundary. Keep them out of primary UI; include the necessary underlying information in an explicit diagnostic details/help view when it helps troubleshooting.
 - Если добавляешь новую сущность — предпочитай новый файл вместо наращивания огромных, чтобы не терять контекст и не усложнять правки.
 - **Swift 6 baseline.** Enforce strict `Sendable`, actor isolation, modern concurrency.
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.
@@ -25,7 +25,7 @@
 - **Access control.** Default to internal. Avoid `public`/`open`. Use `@testable import` in tests. Discuss exported APIs in review before widening visibility.
 - **Platforms.** Target **macOS 15** / **iOS 18** or newer. Do not use APIs deprecated before these.
 - **Tests.** Follow `docs/tests.md` for Swift 6 testing rules (concurrency, TCA clients, event streams, and checklists).
-- **Tests/builds.** Не запускать тесты, `xcodebuild`, `make test`, `make stest` или другие build/test команды по инициативе агента. Запускать только после явной просьбы пользователя.
+- **Tests/builds.** Запускать тесты, `xcodebuild`, `make test`, `make stest` и любые другие build/test команды только после явной просьбы пользователя для текущего шага. Агент никогда не запускает их самостоятельно после правок. Предыдущая просьба о тестах не распространяется на последующие изменения, а требование skill запустить тесты не отменяет это repo-level правило. Xcode в этом репозитории нестабилен.
 - **Acceptance (global).** Build is clean; follows rules below; conforms to sections by role.
 - **Changelog.** Обновляй `docs/CHANGELOG.md` только после завершения задачи (задача = md-файл в `docs/tasks`) или если я явно попрошу; формат прежний: дата/время, заголовок, короткое описание, новые записи сверху.
 - Когда делаешь таску с чекбоксами и я говорю "commit", это значит что таска прошла ревью и её можно пометить как выполненную

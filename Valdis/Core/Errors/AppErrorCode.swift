@@ -161,10 +161,22 @@ enum AppErrorCode: Equatable, Sendable {
         case missingServers = "missing_servers"
         case invalidServersValue = "invalid_servers_value"
         case invalidServerEntry = "invalid_server_entry"
-        case missingCommand = "missing_command"
-        case invalidCommandValue = "invalid_command_value"
-        case invalidArgsValue = "invalid_args_value"
-        case invalidEnvValue = "invalid_env_value"
+        case missingTransport = "missing_transport"
+        case commandNotSupported = "command_not_supported"
+        case invalidURLValue = "invalid_url_value"
+        case invalidHeadersValue = "invalid_headers_value"
+        case authorizationNotPrepared = "authorization_not_prepared"
+        case authorizationSessionStartFailed = "authorization_session_start_failed"
+        case authorizationCancelled = "authorization_cancelled"
+        case authorizationCallbackMissing = "authorization_callback_missing"
+        case authorizationCallbackMismatch = "authorization_callback_mismatch"
+        case initializationFailed = "initialization_failed"
+        case toolsListFailed = "tools_list_failed"
+        case authorizationRequired = "authorization_required"
+        case toolUnavailable = "tool_unavailable"
+        case toolArgumentsInvalid = "tool_arguments_invalid"
+        case toolCallReturnedError = "tool_call_returned_error"
+        case toolCallFailed = "tool_call_failed"
     }
 
     enum Storage: String, Sendable {
@@ -537,14 +549,38 @@ extension AppErrorCode {
             return "mcpServers must be a JSON object."
         case .mcp(.invalidServerEntry):
             return "Each MCP server must be a JSON object."
-        case .mcp(.missingCommand):
-            return "Each MCP server must define a command."
-        case .mcp(.invalidCommandValue):
-            return "Each MCP server command must be a non-empty string."
-        case .mcp(.invalidArgsValue):
-            return "Each MCP server args value must be an array of strings."
-        case .mcp(.invalidEnvValue):
-            return "Each MCP server env value must be a JSON object of strings."
+        case .mcp(.missingTransport):
+            return "Each MCP server must define a URL."
+        case .mcp(.commandNotSupported):
+            return "Local MCP servers with a command aren't supported. Use a remote server URL."
+        case .mcp(.invalidURLValue):
+            return "Each remote MCP server URL must be a valid HTTP or HTTPS URL."
+        case .mcp(.invalidHeadersValue):
+            return "Each MCP server headers value must be a JSON object of strings."
+        case .mcp(.authorizationNotPrepared):
+            return "MCP authorization wasn't started."
+        case .mcp(.authorizationSessionStartFailed):
+            return "Couldn't start MCP authorization."
+        case .mcp(.authorizationCancelled):
+            return "MCP authorization was cancelled."
+        case .mcp(.authorizationCallbackMissing):
+            return "MCP authorization returned no callback URL."
+        case .mcp(.authorizationCallbackMismatch):
+            return "MCP authorization returned an unexpected callback."
+        case .mcp(.initializationFailed):
+            return "Couldn't connect to the MCP server."
+        case .mcp(.toolsListFailed):
+            return "Couldn't load tools from the MCP server."
+        case .mcp(.authorizationRequired):
+            return "The MCP server requires sign-in."
+        case .mcp(.toolUnavailable):
+            return "The MCP tool isn't available."
+        case .mcp(.toolArgumentsInvalid):
+            return "The MCP tool received invalid arguments."
+        case .mcp(.toolCallReturnedError):
+            return "The MCP tool reported an error."
+        case .mcp(.toolCallFailed):
+            return "Couldn't call the MCP tool."
         case .storage(.conversationListFailed):
             return "Couldn't load the conversation list."
         case .storage(.conversationRenameFailed):
@@ -657,14 +693,32 @@ extension AppErrorCode {
             switch self {
             case .mcp(.unsupportedPlatform):
                 return "Use the desktop app to edit this file."
+            case .mcp(.authorizationNotPrepared):
+                return "Press Sign in and try again."
+            case .mcp(.authorizationSessionStartFailed):
+                return "Press Reload and try again."
+            case .mcp(.authorizationCancelled),
+                .mcp(.authorizationCallbackMissing),
+                .mcp(.authorizationCallbackMismatch):
+                return "Press Sign in and try again."
+            case .mcp(.initializationFailed), .mcp(.toolsListFailed):
+                return "Check the server configuration and try again."
+            case .mcp(.authorizationRequired):
+                return "Sign in to the MCP server in Tools setup and try again."
+            case .mcp(.toolUnavailable):
+                return "Enable the MCP server in Tools setup, press Reload, and try again."
+            case .mcp(.toolArgumentsInvalid), .mcp(.toolCallReturnedError):
+                return "Try again with a different request."
+            case .mcp(.toolCallFailed):
+                return "Check the MCP server connection and try again."
             case .mcp(.openFailed):
                 return "Open the file manually from Application Support and try again."
             case .mcp(.readFailed), .mcp(.writeFailed):
                 return "Check file permissions and try again."
             case .mcp(.invalidEncoding), .mcp(.invalidJSON), .mcp(.invalidRootObject),
                  .mcp(.missingServers), .mcp(.invalidServersValue), .mcp(.invalidServerEntry),
-                 .mcp(.missingCommand), .mcp(.invalidCommandValue), .mcp(.invalidArgsValue),
-                 .mcp(.invalidEnvValue):
+                 .mcp(.missingTransport), .mcp(.commandNotSupported),
+                 .mcp(.invalidURLValue), .mcp(.invalidHeadersValue):
                 return "Fix the file contents and press Reload."
             default:
                 return "Try again."

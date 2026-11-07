@@ -22,6 +22,7 @@ struct HelpButton<Content: View>: View {
     var accessibilityLabel: String = "Help"
     var sheetHeight: CGFloat = 180
     var systemImage: String = "questionmark.circle.fill"
+    var imageScale: Image.Scale = .medium
     @ViewBuilder var content: () -> Content
 
     @State private var isShowing = false
@@ -58,6 +59,7 @@ struct HelpButton<Content: View>: View {
     @ViewBuilder
     private var helpIcon: some View {
         Image(systemName: systemImage)
+            .imageScale(imageScale)
             .foregroundStyle(.secondary)
     }
 

@@ -124,7 +124,6 @@ final class RealtimeRoutesTests: XCTestCase {
         )
         let toolsEvent = ClientToolsUpdatedEvent(
             request_id: UUID(),
-            tools_enabled: true,
             use_server_tools: false,
             tools: [expectedNearbyPlacesTool(enabled: true)]
         )
@@ -389,7 +388,6 @@ final class RealtimeRoutesTests: XCTestCase {
         let clientId = await system.routes.clientHub.register()
         let event = ClientToolsUpdatedEvent(
             request_id: UUID(),
-            tools_enabled: true,
             use_server_tools: true,
             tools: [expectedNearbyPlacesTool(enabled: true)]
         )
@@ -397,9 +395,25 @@ final class RealtimeRoutesTests: XCTestCase {
         await system.routes.handleClientToolsUpdated(event, clientId: clientId)
 
         let snapshot = await system.routes.clientHub.clientToolsSnapshot(for: clientId)
-        XCTAssertEqual(snapshot?.toolsEnabled, true)
         XCTAssertEqual(snapshot?.tools, [expectedNearbyPlacesTool(enabled: true)])
         XCTAssertEqual(snapshot?.useServerTools, true)
+    }
+
+    func testClientToolsUpdatedPayloadContainsIndividualSettingsOnly() throws {
+        let event = ClientToolsUpdatedEvent(
+            request_id: UUID(),
+            use_server_tools: true,
+            tools: [expectedNearbyPlacesTool(enabled: true)]
+        )
+
+        let envelope = try RealtimeEventEnvelope(event)
+        let payload = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: envelope.payload) as? [String: Any]
+        )
+
+        XCTAssertNil(payload["tools_enabled"])
+        XCTAssertEqual(payload["use_server_tools"] as? Bool, true)
+        XCTAssertEqual((payload["tools"] as? [[String: Any]])?.count, 1)
     }
 
     func testUnregisterConnectionClearsClientToolsSnapshot() async throws {
@@ -407,7 +421,6 @@ final class RealtimeRoutesTests: XCTestCase {
         let clientId = await system.routes.clientHub.register()
         let event = ClientToolsUpdatedEvent(
             request_id: UUID(),
-            tools_enabled: false,
             use_server_tools: false,
             tools: [expectedNearbyPlacesTool(enabled: false)]
         )

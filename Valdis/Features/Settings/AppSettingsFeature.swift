@@ -17,7 +17,6 @@ struct AppSettingsFeature {
         var activeConversationId: UUID?
         var languageCode: String
         var globalSystemPrompt: String
-        var useTools: Bool
         var enabledLocalTools: [String]
         var useServerTools: Bool
         var webSearchEnabled: Bool
@@ -34,7 +33,6 @@ struct AppSettingsFeature {
             activeConversationId: UUID? = nil,
             languageCode: String = AppSettingsFeature.defaultLanguageCode(),
             globalSystemPrompt: String = "",
-            useTools: Bool = true,
             enabledLocalTools: [String] = [],
             useServerTools: Bool = false,
             webSearchEnabled: Bool = false
@@ -50,7 +48,6 @@ struct AppSettingsFeature {
             self.activeConversationId = activeConversationId
             self.languageCode = languageCode
             self.globalSystemPrompt = globalSystemPrompt
-            self.useTools = useTools
             self.enabledLocalTools = enabledLocalTools
             self.useServerTools = useServerTools
             self.webSearchEnabled = webSearchEnabled
@@ -76,7 +73,6 @@ struct AppSettingsFeature {
                 activeConversationId: defaults.get(UUID.self, forKey: .activeConversationId),
                 languageCode: resolvedLanguage,
                 globalSystemPrompt: defaults.get(String.self, forKey: .globalSystemPrompt) ?? "",
-                useTools: defaults.get(Bool.self, forKey: .useTools) ?? true,
                 enabledLocalTools: defaults.get([String].self, forKey: .enabledLocalTools) ?? [],
                 useServerTools: defaults.get(Bool.self, forKey: .useServerTools) ?? false,
                 webSearchEnabled: defaults.get(Bool.self, forKey: .webSearchEnabled) ?? false
@@ -98,7 +94,6 @@ struct AppSettingsFeature {
         case setActiveConversationId(UUID?)
         case setLanguageCode(String)
         case setGlobalSystemPrompt(String)
-        case setUseTools(Bool)
         case setEnabledLocalTools([String])
         case setUseServerTools(Bool)
         case setWebSearchEnabled(Bool)
@@ -112,7 +107,6 @@ struct AppSettingsFeature {
         case defaultsActiveConversationChanged(UUID?)
         case defaultsLanguageChanged(String?)
         case defaultsGlobalSystemPromptChanged(String?)
-        case defaultsUseToolsChanged(Bool?)
         case defaultsEnabledLocalToolsChanged([String]?)
         case defaultsUseServerToolsChanged(Bool?)
         case defaultsWebSearchEnabledChanged(Bool?)
@@ -154,7 +148,6 @@ struct AppSettingsFeature {
                             activeConversationId: defaults.getUUID(.activeConversationId),
                             languageCode: resolvedLanguage,
                             globalSystemPrompt: defaults.getString(.globalSystemPrompt) ?? "",
-                            useTools: defaults.getBool(.useTools) ?? true,
                             enabledLocalTools: defaults.getStringArray(.enabledLocalTools) ?? [],
                             useServerTools: defaults.getBool(.useServerTools) ?? false,
                             webSearchEnabled: defaults.getBool(.webSearchEnabled) ?? false
@@ -238,13 +231,6 @@ struct AppSettingsFeature {
                 state.globalSystemPrompt = value
                 return .run { [defaults] _ in
                     defaults.setString(value, .globalSystemPrompt)
-                }
-
-            case let .setUseTools(value):
-                guard state.useTools != value else { return .none }
-                state.useTools = value
-                return .run { [defaults] _ in
-                    defaults.setBool(value, .useTools)
                 }
 
             case let .setEnabledLocalTools(ids):
@@ -338,13 +324,6 @@ struct AppSettingsFeature {
                 }
                 return .none
 
-            case let .defaultsUseToolsChanged(value):
-                let resolved = value ?? true
-                if state.useTools != resolved {
-                    state.useTools = resolved
-                }
-                return .none
-
             case let .defaultsEnabledLocalToolsChanged(value):
                 let resolved = value ?? []
                 if state.enabledLocalTools != resolved {
@@ -382,7 +361,6 @@ extension AppSettingsFeature {
         defaults.remove(.activeConversationId)
         defaults.remove(.languageCode)
         defaults.remove(.globalSystemPrompt)
-        defaults.remove(.useTools)
         defaults.remove(.enabledLocalTools)
         defaults.remove(.useServerTools)
         defaults.remove(.webSearchEnabled)
@@ -457,11 +435,6 @@ private extension AppSettingsFeature {
             .run { [defaults] send in
                 for await value in defaults.observeString(.globalSystemPrompt) {
                     await send(.defaultsGlobalSystemPromptChanged(value))
-                }
-            },
-            .run { [defaults] send in
-                for await value in defaults.observeBool(.useTools) {
-                    await send(.defaultsUseToolsChanged(value))
                 }
             },
             .run { [defaults] send in

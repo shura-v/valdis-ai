@@ -292,12 +292,19 @@ final class SttSessionTests: XCTestCase {
         )
         actor SubscriptionReadyBox {
             private var continuation: CheckedContinuation<Void, Never>?
+            private var isReady = false
 
             func install(_ continuation: CheckedContinuation<Void, Never>) {
-                self.continuation = continuation
+                // resume() may run before install(); without the flag that wake-up is lost.
+                if isReady {
+                    continuation.resume()
+                } else {
+                    self.continuation = continuation
+                }
             }
 
             func resume() {
+                isReady = true
                 continuation?.resume()
                 continuation = nil
             }
