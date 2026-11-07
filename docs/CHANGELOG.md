@@ -1,3 +1,7 @@
+## 2026-11-07 21:13 – Document MCP tool execution and archive the change
+- Added the MCP section to `docs/architecture/tools.md`: catalog owner, tool naming, execution path, and Keychain credentials.
+- Archived the OpenSpec change `add-remote-mcp-tool-execution` and synced its specs into `openspec/specs/mcp-tool-execution` and `openspec/specs/mcp-tool-sources`.
+
 ## 2026-11-06 10:13 – Persist MCP sign-ins and add the MCP tool catalog
 - MCP OAuth credentials are now stored in the Keychain per source definition and restored after relaunch; Sign out and config changes delete them.
 - Added the Core `MCPToolCatalog` that owns MCP source rows, inspection, and local/server runtime switching independently of Tools setup.
