@@ -29,5 +29,5 @@
 
 ## 6. Docs and cleanup
 
-- [ ] 6.1 Update the MCP section of `docs/architecture/tools.md` (catalog owner, naming, execution path, Keychain credentials). Verify: `tools.md` has no stdio references.
-- [ ] 6.2 Run `openspec validate add-remote-mcp-tool-execution --strict`, then ask the user to run `make test` and a manual check against one public and one OAuth remote server: tools are listed, called from chat, and still signed in after relaunch.
+- [x] 6.1 Update the MCP section of `docs/architecture/tools.md` (catalog owner, naming, execution path, Keychain credentials). Verify: `tools.md` has no stdio references.
+- [x] 6.2 Run `openspec validate add-remote-mcp-tool-execution --strict`, then ask the user to run `make test` and a manual check against one public and one OAuth remote server: tools are listed, called from chat, and still signed in after relaunch.
