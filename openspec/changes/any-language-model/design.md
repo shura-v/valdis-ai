@@ -157,6 +157,16 @@ Xcode run `/tmp/valdis-alm-step22-final.YIwVtN/Step22.xcresult`: **15 passed / 0
 
 Параллельные поручения 2.5 и 3.1 запускались в двух managed worktree, но оба child завершились до работы: отсутствует required child extension `billion-context/dist/agent/pi-native.js`. Изменений/результатов для интеграции нет; workflow `cd5c1eda-f71c-4dc6-94c7-4cb24fd79c77` failed, worktree очищены. Эти пункты остаются открытыми; другой execution mode не использовался. Основной независимый участок 2.2–2.4 выполняется родителем.
 
+### Новый blocker 2.3: partial JSON parser в завершённых tool calls
+
+До переноса prompt/tools/images добавлены два минимальных reproducer-теста `ValdisTests/v2/HttpLlmToolArgumentsTests.swift`. Внешний HTTP body — корректный полный JSON; только строка `arguments` усечена: `{"city":"Paris"`. И completions, и responses возвращают успешный `call_1` с arguments `{"city":"Paris"}`. Tool не исполняется, дополнительного HTTP-запроса нет, но требуемый `AppError` отсутствует.
+
+Причина в SDK `Sources/AnyLanguageModel/Models/OpenAILanguageModel.swift:2263–2265`: `toGeneratedContent(_:)` вызывает `GeneratedContent(json:)`. В `Sources/AnyLanguageModel/GeneratedContent.swift:179–196` этот публичный initializer намеренно завершает partial JSON через `JSONCompleter` и, если это не удаётся, превращает вход в string. Это допустимый контракт partial-content API, но full-response tool path не должен его использовать вместо strict JSON decoding. App не получает исходную строку после этого преобразования, поэтому проверка уже исправленного transcript не выявит повреждение.
+
+Xcode run `/tmp/valdis-alm-step23-arguments.ncGkon/Step23.xcresult`, `tests.log` / `summary.json` рядом: **15 passed / 2 failed / 0 skipped / 0 expected failures**, exit 65 за 24.3 s, runtime warnings отсутствуют. Обе ошибки: `Truncated full-response tool arguments must fail, not become ["{\\"city\\":\\"Paris\\"}"]`. Прежние SDK contract и generation tests проходят. Fixture failures не подавлены.
+
+По stop-правилу пользовательского поручения 2.3 не отмечен выполненным; следующие зависимые работы остановлены. Требуется отдельное разрешение дополнить SDK patch строгим декодированием завершённых tool arguments, сохранив partial initializer для его штатных потребителей. Новый app-level parser/repair, streaming workaround, fallback и дополнительный SDK patch не добавлялись. Рабочая фабрика/schema/UI и пользовательский store по-прежнему не переключались.
+
 ## Состояние этапа 1
 
 Подготовлен в ветке `experiment/any-language-model`:

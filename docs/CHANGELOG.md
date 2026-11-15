@@ -1,3 +1,7 @@
+## 2026-11-16 01:22 – Reproduce malformed tool-argument repair in the SDK
+- Added two full-response fixtures showing that Chat Completions and Responses silently complete truncated tool arguments instead of returning an error.
+- Fifteen existing tests pass and both new fixtures fail without suppression. Transcript integration remains blocked pending a separately approved strict-decoding SDK patch.
+
 ## 2026-11-16 01:14 – Add non-streaming HTTP generation and optional authentication
 - Added full-response generation for all three API types, a common 600-second transport timeout and optional API-specific authentication without anonymous retries.
 - Preserve typed JSON/thinking extensions while rejecting overrides of managed request fields; fifteen focused Xcode tests pass, including credential, protocol and malformed-response cases.
