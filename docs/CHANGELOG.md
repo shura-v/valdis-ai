@@ -1,3 +1,7 @@
+## 2026-11-16 00:49 – Pass the non-streaming SDK compatibility gate
+- Saved the approved AnyLanguageModel 1.3.0 patch for stopped-round leading text and lossless Responses reasoning replay; verified clean-source patch application.
+- All five unchanged public-API contract tests pass through Xcode. Runtime cutover remains ahead; durable delivery of the patched dependency is required before final acceptance.
+
 ## 2026-11-16 00:25 – Verify external tool-result continuation contracts
 - Added public-API Responses reasoning replay and Anthropic signed-thinking replay fixtures with two real tool outputs and no new user prompt.
 - Anthropic continuation passes; Responses drops the required reasoning item. The full Xcode gate runs five tests with one pass and four unsuppressed failures; SDK patch/fork approval is required before runtime work.
