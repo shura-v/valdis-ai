@@ -194,6 +194,8 @@ xcodebuild test -project Valdis.xcodeproj -scheme Valdis \
 
 В остальных assertions failures нет: SDK не исполнял tools и не отправлял лишних запросов; call IDs/arguments и реальные outputs проверены без synthetic output/дополнительного user prompt. Это подтверждение конкретных fixture-сценариев, а не совместимости с живыми endpoints.
 
+Для отдельного коммита пункта 1.2 fixtures разделены по checklist: сначала сохранены три stop-сценария и общий transport/tool helper. Их отдельный Xcode прогон `/tmp/valdis-alm-step12.TE4hKJ/Step12.xcresult` завершился с **exit 65 за 20.1 s, 0 passed / 3 failed** исключительно на той же потере leading text. Компиляция/линковка прошли; `summary.json` в той же директории фиксирует 0 skipped/expected failures/runtime warnings. Продолжение Responses/Anthropic добавляется отдельным пунктом 1.3.
+
 Gate 1.4 **не пройден**: для сохранения согласованных leading text и Responses reasoning требуется отдельное решение о SDK patch/upstream/fork. Пользовательская команда пройти все пункты разрешает обычное исполнение плана, но не отменяет его явное stop-правило. Пункты 1.2/1.3 фиксируют воспроизводимые SDK нарушения; успешной приёмкой обязательного контракта это не считается. Runtime, brand removal и миграция не начинались.
 
 ### Разрешённый resolution и попытка запуска тестов
