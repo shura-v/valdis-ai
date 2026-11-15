@@ -1,3 +1,8 @@
+## 2026-11-16 00:16 – Pin AnyLanguageModel for the HTTP compatibility gate
+- Added exact AnyLanguageModel 1.3.0 with the AsyncHTTPClient trait to the app target; hosted tests use the app's dependencies without duplicate product linkage.
+- Recorded the API-based HTTP migration plan and preserved current runtime, platform minimums, and Swift language mode.
+- Resolved JSONSchema 1.3.1, EventSource 1.6.0, and swift-syntax 602.0.0; retained the user-resolved Vapor 4.122.3 pin. The app and compatibility fixtures build without SDK patches.
+
 ## 2026-11-07 21:13 – Document MCP tool execution and archive the change
 - Added the MCP section to `docs/architecture/tools.md`: catalog owner, tool naming, execution path, and Keychain credentials.
 - Archived the OpenSpec change `add-remote-mcp-tool-execution` and synced its specs into `openspec/specs/mcp-tool-execution` and `openspec/specs/mcp-tool-sources`.
