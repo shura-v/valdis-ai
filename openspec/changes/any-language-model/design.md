@@ -155,11 +155,36 @@ Swift 6.3 — compiler/toolchain; `SWIFT_VERSION = 6.0` остаётся Swift 6
 
 Тесты вызывают только публичный API SDK и переносят возвращённые entries без чтения приватных metadata. Внешний tool loop представлен добавлением реальных outputs к сохранённому transcript; продолжение не добавляет user prompt. Для Anthropic допускаются как объединённые, так и отдельные user messages с tool results: проверяются сами outputs/signatures, а не способ упаковки сообщений.
 
-### Текущее состояние после исправления hosted-test интеграции
+### Пройденный gate с отдельно согласованным SDK patch
+
+Пользователь разрешил минимальное исправление двух воспроизведённых non-streaming дефектов. Patch [AnyLanguageModel-1.3.0-nonstream-tool-continuation.patch](../../../patches/AnyLanguageModel-1.3.0-nonstream-tool-continuation.patch) применяется к точному revision `194d948d2dac46d19db69795b64ba46c8e33061a` (1.3.0), затрагивает четыре source files и не меняет package manifest:
+
+- String-результат `respond + stop` сохраняет leading text для Chat Completions, Responses и Anthropic; остальные stopped-content types сохраняют прежний контракт.
+- Responses reasoning сохраняется в публичных `Transcript.Reasoning` entries и возвращается библиотекой только в Responses на исходный host. Opaque item хранится JSON-строкой, чтобы не терять integer precision при преобразовании через `GeneratedContent`.
+- App/fixtures переносят публичные entries целиком, не читают внутренние metadata keys и не используют streaming. Публичные signatures thinking Anthropic сохраняются прежним SDK-путём.
+
+Неизменённые пять tests прошли через Xcode: **exit 0, 20.3 s, 5 passed / 0 failed / 0 skipped / 0 expected failures / 0 runtime warnings**. Bundle — `/tmp/valdis-alm-stage1-sdkpatch.Ay4rNZ/Stage1.xcresult`, полный лог `tests.log` и `summary.json` в той же директории. Есть прежние deprecated-default `LogHandler.log(event:)` warnings в двух соседних test helpers и AppIntents metadata warning; новых Swift 6 concurrency diagnostics нет. Живые endpoints и точный compiler 6.3 не проверялись, фактический compiler — Swift 6.4.2.
+
+Patch проверен на чистых файлах SDK из `git archive HEAD`: `git apply --check`, применение и `cmp` всех четырёх результатов с используемым checkout прошли в `/tmp/valdis-alm-patch-replay.lM4xTG/`. Исходные read-only permissions SDK восстановлены. Для явного повторного применения после resolution:
+
+```sh
+SDK="<resolved AnyLanguageModel checkout>"
+PATCH="$PWD/patches/AnyLanguageModel-1.3.0-nonstream-tool-continuation.patch"
+test "$(git -C "$SDK" rev-parse HEAD)" = 194d948d2dac46d19db69795b64ba46c8e33061a
+git -C "$SDK" apply --check "$PATCH"
+# Разрешить владельцу запись только четырёх файлов из patch, применить его,
+# затем вернуть их прежний read-only режим.
+git -C "$SDK" apply "$PATCH"
+git -C "$SDK" apply --reverse --check "$PATCH"
+```
+
+Это воспроизводимый compatibility experiment, а не законченный механизм доставки dependency: `Package.resolved` не включает source diff, а очистка DerivedData удаляет применённую копию. До финальной приёмки общего runtime необходимо закрепить patched dependency в воспроизводимом локальном решении; публикация fork не разрешена. **Gate 1.4 пройден с согласованным patch; можно переходить к группе 2.** Пользовательский store не открывался и не мигрировал.
+
+### История исправления hosted-test интеграции
 
 Первоначальное подключение SDK одновременно к `Valdis` и `ValdisTests` было ошибкой интеграции агента. Оно переводило общие SwiftPM products в `EventSourcedynamic-product` / `AnyLanguageModeldynamic-product`, где и возникали описанные ниже ошибки линковки. Существующий app binary содержал нужные символы статически; успешную сборку приложения нельзя было приравнивать к результату fixtures. Пользователь удалил дублирующую зависимость тестового target; сейчас его Frameworks build phase пуст, package products подключены только к `Valdis`.
 
-Сборка текущей hosted-test конфигурации **прошла без патчей SDK**. `patches/EventSource-1.6.0-NIOHTTP1.patch` сохранён как исторический эксперимент; сейчас он не применяется. Checkouts EventSource и AnyLanguageModel чистые, дополнительных manifest/source patches нет. Ошибки сборки прошлых запусков не являются текущим blocker.
+До поведенческого patch hosted-test конфигурация **собиралась без патчей SDK**. `patches/EventSource-1.6.0-NIOHTTP1.patch` сохранён как исторический эксперимент и сейчас не применяется. На том этапе оба checkouts были чистыми; последующий согласованный source patch AnyLanguageModel описан выше. Ошибки прежней линковки устранены исправлением target ownership.
 
 После удаления дублирующей зависимости Xcode дошёл до компиляции fixtures. В пользовательском запуске от **2026-11-15 23:56:15** (`.dia` от **23:57:27**) были ошибки прямого доступа к HTTPTypes и соответствия `HTTPTransport`. По отдельному разрешению исправлены только:
 
@@ -168,7 +193,7 @@ Swift 6.3 — compiler/toolchain; `SWIFT_VERSION = 6.0` остаётся Swift 6
 
 Исправленные файлы датированы **2026-11-16 00:02:02 / 00:02:07**, то есть позже compiler diagnostics. Первоначальная проверка через computer use показывала старый неуспешный запуск **Tests — Did not run**. Затем пользователь явно разрешил пройти весь checklist автономно, включая предусмотренные build/test gates, с отдельным коммитом после каждого выполненного пункта.
 
-В текущем lockfile также сохранён Vapor **4.122.0 → 4.122.3** после пользовательского resolution. Ниже записан актуальный завершённый прогон, затем — история запусков на прежней target-конфигурации. Группа 2 не начиналась: новый blocker относится к публичному non-streaming контракту SDK, а не к линковке.
+В lockfile сохранён Vapor **4.122.0 → 4.122.3** после пользовательского resolution. Ниже записаны завершённые прогоны до поведенческого patch, затем — прежние попытки сборки. На момент этих failures группа 2 не начиналась: blocker относился к публичному non-streaming контракту SDK, а не к линковке.
 
 ### Завершённый hosted-test прогон после исправлений
 
@@ -196,7 +221,7 @@ xcodebuild test -project Valdis.xcodeproj -scheme Valdis \
 
 Для отдельного коммита пункта 1.2 fixtures разделены по checklist: сначала сохранены три stop-сценария и общий transport/tool helper. Их отдельный Xcode прогон `/tmp/valdis-alm-step12.TE4hKJ/Step12.xcresult` завершился с **exit 65 за 20.1 s, 0 passed / 3 failed** исключительно на той же потере leading text. Компиляция/линковка прошли; `summary.json` в той же директории фиксирует 0 skipped/expected failures/runtime warnings. Продолжение Responses/Anthropic добавлено отдельным пунктом 1.3. После добавления выполнен полный повтор пяти tests: `/tmp/valdis-alm-step13.a3AhhQ/Step13.xcresult`, лог `tests.log` и `summary.json` в той же директории. **Exit 65 за 20.7 s, 1 passed / 4 failed**, те же четыре failures и отсутствие skipped/expected failures/runtime warnings. Финальные исходники fixtures побайтно совпадают с первым завершённым пяти-тестовым прогоном; разделение сделано только для отдельных коммитов 1.2 и 1.3.
 
-Gate 1.4 **не пройден**: для сохранения согласованных leading text и Responses reasoning требуется отдельное решение о SDK patch/upstream/fork. Пользовательская команда пройти все пункты разрешает обычное исполнение плана, но не отменяет его явное stop-правило. Пункты 1.2/1.3 фиксируют воспроизводимые SDK нарушения; успешной приёмкой обязательного контракта это не считается. Runtime, brand removal и миграция не начинались.
+На этом этапе gate 1.4 **не был пройден**. Сначала сохранены reproducer и результаты без ослабления контракта; затем получено отдельное разрешение на минимальный SDK patch. Его реализация и успешный повтор исходных пяти tests описаны выше.
 
 ### Разрешённый resolution и попытка запуска тестов
 
@@ -263,4 +288,4 @@ Read-only проверка SDK 1.3.0 подтверждает прямые impor
 
 Предварительные выводы по исходникам 1.3.0 (`194d948d2dac46d19db69795b64ba46c8e33061a`) подтверждены завершённым hosted-test прогоном выше: `Shared/StoppedResponse.swift` возвращает пустой String без публичного leading-text entry, а raw Responses reasoning остаётся в локальном `inFlightMessages` и не попадает в публичный transcript. Anthropic signed-thinking replay прошёл как положительный контроль.
 
-`XCTExpectFailure`, streaming workaround, private-metadata обход и правки поведения AnyLanguageModel не добавлены. Исторический EventSource patch не применяется. Живые endpoints и точный toolchain 6.3 не проверялись; фактический запуск выполнен Swift 6.4.2. Runtime, настройки и пользовательский store не переключались. Этап 1 не принят; группа 2 закрыта до отдельного решения по подтверждённым SDK blockers.
+`XCTExpectFailure`, streaming workaround и app-level private-metadata обход не добавлены. По отдельному разрешению применён сохранённый поведенческий patch AnyLanguageModel; первоначальные fixtures проходят. Исторический EventSource patch не применяется. Живые endpoints и точный toolchain 6.3 не проверялись; фактический запуск выполнен Swift 6.4.2. Runtime, настройки и пользовательский store не переключались. Этап 1 принят для продолжения; долговечная интеграция patched dependency остаётся условием финальной приёмки.
