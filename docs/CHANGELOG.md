@@ -1,3 +1,7 @@
+## 2026-11-16 00:25 – Verify external tool-result continuation contracts
+- Added public-API Responses reasoning replay and Anthropic signed-thinking replay fixtures with two real tool outputs and no new user prompt.
+- Anthropic continuation passes; Responses drops the required reasoning item. The full Xcode gate runs five tests with one pass and four unsuppressed failures; SDK patch/fork approval is required before runtime work.
+
 ## 2026-11-16 00:22 – Reproduce stopped-round text loss through the public SDK
 - Added full-JSON Chat Completions, Responses, and Anthropic fixtures with two tool calls and a finite recording transport; the SDK performs no tool execution or automatic continuation.
 - Xcode builds and runs all three fixtures; each exposes missing public leading text in AnyLanguageModel 1.3.0. Failures remain visible and block the runtime cutover.
