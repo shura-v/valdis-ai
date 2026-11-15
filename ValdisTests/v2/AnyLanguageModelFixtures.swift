@@ -96,6 +96,17 @@ enum AnyLanguageModelFixtureAPI {
             """#
         }
     }
+
+    var finalResponse: String {
+        switch self {
+        case .completions:
+            return #"{"id":"chat_2","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"Paris is warmer."}}]}"#
+        case .responses:
+            return #"{"id":"resp_2","status":"completed","output":[{"type":"message","id":"msg_2","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Paris is warmer.","annotations":[]}]}]}"#
+        case .anthropic:
+            return #"{"id":"msg_2","type":"message","role":"assistant","model":"fixture-model","content":[{"type":"text","text":"Paris is warmer."}],"stop_reason":"end_turn","usage":{"input_tokens":40,"output_tokens":10}}"#
+        }
+    }
 }
 
 struct AnyLanguageModelFixtureTransport: HTTPTransport {
