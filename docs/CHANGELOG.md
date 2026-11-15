@@ -1,3 +1,7 @@
+## 2026-11-16 01:14 – Add non-streaming HTTP generation and optional authentication
+- Added full-response generation for all three API types, a common 600-second transport timeout and optional API-specific authentication without anonymous retries.
+- Preserve typed JSON/thinking extensions while rejecting overrides of managed request fields; fifteen focused Xcode tests pass, including credential, protocol and malformed-response cases.
+
 ## 2026-11-16 00:58 – Prepare API-based HTTP runtime configuration
 - Added explicit completions, responses, and anthropic API types with mandatory HTTP(S) Base URL and API-only SDK model selection.
 - Prepared the common HTTP provider kind without factory/schema cutover or new presets; all nine focused Xcode tests pass.

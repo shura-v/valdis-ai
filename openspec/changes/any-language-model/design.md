@@ -151,6 +151,12 @@ Swift 6.3 — compiler/toolchain; `SWIFT_VERSION = 6.0` остаётся Swift 6
 
 Xcode run `/tmp/valdis-alm-step21-final.tajNtu/Step21.xcresult`: **9 passed / 0 failed / 0 skipped**, exit 0 за 16.5 s. Это пять SDK contract tests и четыре проверки нового API-based configuration/model selection, включая отказ invalid Base URL без default endpoint. Два предыдущих запуска были прерваны сообщениями пользователя; отдельный compile run выявил и позволил обновить два exhaustive test switches. Живые endpoints и пользовательский store не использовались.
 
+Пункт 2.2: `HttpLlmCapability.respond` выполняет один full-JSON шаг через свежий SDK transcript и stop delegate; `HttpLlmTransport` задаёт единый timeout 600 s и auth только по API type. Пустой credential ref не читает Keychain и не создаёт пустые auth headers; отсутствующий/недоступный настроенный secret даёт `credentialUnavailable`. HTTP 401/403 возвращаются без anonymous retry. Generation extensions декодируются в SDK JSONValue, сохраняют Int выше 2^53, null/bool/arrays и protocol-native thinking; model/context/tools/stream/основные params переопределять нельзя. Используются существующие LLMParams defaults; явные значения не округляются и не ограничиваются по model name.
+
+Xcode run `/tmp/valdis-alm-step22-final.YIwVtN/Step22.xcresult`: **15 passed / 0 failed / 0 skipped / 0 expected failures**, exit 0 за 25.1 s, runtime warnings отсутствуют. Покрыты prefix/trailing slash всех API, optional/normalized keys, явные params, typed extensions, invalid input и управляющие поля, 401/403/Keychain отказ, invalid JSON и неожиданный SSE. Рабочие factory/schema/UI и пользовательский store не переключались. Первый полный build также показал существующий concurrency warning в `MCPServerRowView.swift:81` и прежние LogHandler/maxTokens deprecations вне нового HTTP-кода; финальный incremental build не добавил новых diagnostics. Живые endpoints и точный Swift 6.3 не проверялись.
+
+Параллельные поручения 2.5 и 3.1 запускались в двух managed worktree, но оба child завершились до работы: отсутствует required child extension `billion-context/dist/agent/pi-native.js`. Изменений/результатов для интеграции нет; workflow `cd5c1eda-f71c-4dc6-94c7-4cb24fd79c77` failed, worktree очищены. Эти пункты остаются открытыми; другой execution mode не использовался. Основной независимый участок 2.2–2.4 выполняется родителем.
+
 ## Состояние этапа 1
 
 Подготовлен в ветке `experiment/any-language-model`:
