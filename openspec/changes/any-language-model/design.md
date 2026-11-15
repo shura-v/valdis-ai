@@ -145,6 +145,12 @@ Swift 6.3 — compiler/toolchain; `SWIFT_VERSION = 6.0` остаётся Swift 6
 4. Переключить фабрику и удалить старые adapters/SDK/brand rules после соответствующих проверок. Старый путь допустим только как временно ещё не заменённый код этапа, без runtime fallback; в конечном результате его нет.
 5. Итоговая сборка и tests — через Xcode в рамках явного разрешения пользователя пройти все checklist gates. После каждого выполненного пункта — актуальные чекбоксы/changelog и отдельный Conventional Commit. Автоматического downgrade store нет; возврат старой версии после миграции требует восстановления согласованной backup и отдельного решения. Архивирование и публикация не разрешены текущей командой.
 
+## Состояние этапа 2
+
+Пункт 2.1: добавлены `LlmAPIType`, подготовленный `ProviderKind.http` и `HttpLlmCapability.Configuration` с обязательным HTTP(S) адресом. SDK model выбирается только по API type. Обновлены общие exhaustive switches и два test helpers; прежние non-HTTP ветви сохранены. Новые подключения не создаются, рабочая фабрика и schema не переключены. Реализация capability methods/events относится к 2.2–2.4, временные заглушки этих методов не добавлялись.
+
+Xcode run `/tmp/valdis-alm-step21-final.tajNtu/Step21.xcresult`: **9 passed / 0 failed / 0 skipped**, exit 0 за 16.5 s. Это пять SDK contract tests и четыре проверки нового API-based configuration/model selection, включая отказ invalid Base URL без default endpoint. Два предыдущих запуска были прерваны сообщениями пользователя; отдельный compile run выявил и позволил обновить два exhaustive test switches. Живые endpoints и пользовательский store не использовались.
+
 ## Состояние этапа 1
 
 Подготовлен в ветке `experiment/any-language-model`:

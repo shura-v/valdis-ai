@@ -1,3 +1,7 @@
+## 2026-11-16 00:58 – Prepare API-based HTTP runtime configuration
+- Added explicit completions, responses, and anthropic API types with mandatory HTTP(S) Base URL and API-only SDK model selection.
+- Prepared the common HTTP provider kind without factory/schema cutover or new presets; all nine focused Xcode tests pass.
+
 ## 2026-11-16 00:49 – Pass the non-streaming SDK compatibility gate
 - Saved the approved AnyLanguageModel 1.3.0 patch for stopped-round leading text and lossless Responses reasoning replay; verified clean-source patch application.
 - All five unchanged public-API contract tests pass through Xcode. Runtime cutover remains ahead; durable delivery of the patched dependency is required before final acceptance.

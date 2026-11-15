@@ -141,7 +141,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         switch kind {
         case .serverBacked:
             return .remote
-        case .ollama, .openAICompatible, .anthropic, .apple, .whisper, .ttsKit:
+        case .http, .ollama, .openAICompatible, .anthropic, .apple, .whisper, .ttsKit:
             return .local
         }
     }
@@ -154,7 +154,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
             return ProviderDefaults.LLM.OpenAICompatible.isLocalKind(
                 params.openAICompatibleKind ?? ""
             ) == false
-        case .anthropic:
+        case .http, .anthropic:
             return true
         case .ollama, .serverBacked, .apple, .whisper, .ttsKit:
             return false
@@ -165,7 +165,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
 
     var subtitle: String {
         switch kind {
-        case .ollama, .openAICompatible, .serverBacked:
+        case .http, .ollama, .openAICompatible, .serverBacked:
             return baseURL.nonEmpty ?? "No endpoint configured"
         default:
             return kind.rawValue.capitalized
@@ -189,7 +189,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
                 return false
             case .openAICompatible:
                 return params.openAICompatibleKind?.lowercased() == "lmstudio"
-            case .serverBacked, .ollama, .apple, .whisper, .ttsKit:
+            case .http, .serverBacked, .ollama, .apple, .whisper, .ttsKit:
                 return true
             }
         #else
