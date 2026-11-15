@@ -113,6 +113,7 @@ struct AnyLanguageModelFixtureTransport: HTTPTransport {
     struct Request: Sendable {
         let http: HTTPRequest
         let body: Data?
+        let timeout: Duration?
     }
 
     private struct State: Sendable {
@@ -121,9 +122,13 @@ struct AnyLanguageModelFixtureTransport: HTTPTransport {
     }
 
     private let state: LockedValue<State>
+    private let status: HTTPResponse.Status
+    private let contentType: String
 
-    init(responses: [String]) {
+    init(responses: [String], status: HTTPResponse.Status = .ok, contentType: String = "application/json") {
         state = LockedValue(State(responses: responses.map { Data($0.utf8) }))
+        self.status = status
+        self.contentType = contentType
     }
 
     var requests: [Request] { state.get().requests }
@@ -135,7 +140,7 @@ struct AnyLanguageModelFixtureTransport: HTTPTransport {
         responseHandler: @concurrent (HTTPResponse, HTTPResponseBody) async throws -> Return
     ) async throws -> Return {
         let data = state.withValue { state -> Data? in
-            state.requests.append(Request(http: request, body: body))
+            state.requests.append(Request(http: request, body: body, timeout: timeout))
             guard !state.responses.isEmpty else { return nil }
             return state.responses.removeFirst()
         }
@@ -150,7 +155,7 @@ struct AnyLanguageModelFixtureTransport: HTTPTransport {
             continuation.finish()
         })
         return try await responseHandler(
-            HTTPResponse(status: .ok, headerFields: [.contentType: "application/json"]),
+            HTTPResponse(status: status, headerFields: [.contentType: contentType]),
             responseBody
         )
     }
