@@ -1,3 +1,7 @@
+## 2026-11-16 00:22 – Reproduce stopped-round text loss through the public SDK
+- Added full-JSON Chat Completions, Responses, and Anthropic fixtures with two tool calls and a finite recording transport; the SDK performs no tool execution or automatic continuation.
+- Xcode builds and runs all three fixtures; each exposes missing public leading text in AnyLanguageModel 1.3.0. Failures remain visible and block the runtime cutover.
+
 ## 2026-11-16 00:16 – Pin AnyLanguageModel for the HTTP compatibility gate
 - Added exact AnyLanguageModel 1.3.0 with the AsyncHTTPClient trait to the app target; hosted tests use the app's dependencies without duplicate product linkage.
 - Recorded the API-based HTTP migration plan and preserved current runtime, platform minimums, and Swift language mode.
