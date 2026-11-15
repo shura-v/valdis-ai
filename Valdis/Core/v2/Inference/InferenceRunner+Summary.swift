@@ -29,7 +29,7 @@ extension InferenceRunner {
                 inferenceId: inferenceId,
                 currentState: currentState
             )
-        case .ollama, .openAICompatible, .anthropic:
+        case .http, .ollama, .openAICompatible, .anthropic:
             guard await shouldProactivelySummarizeStateless(request: request) else {
                 return nil
             }
@@ -373,7 +373,7 @@ extension InferenceRunner {
                 responseId: responseId,
                 inferenceId: inferenceId
             )
-        case .ollama, .openAICompatible, .anthropic:
+        case .http, .ollama, .openAICompatible, .anthropic:
             return await handleStatelessProactiveSummary(
                 request: request,
                 requestId: requestId,
@@ -484,7 +484,7 @@ extension InferenceRunner {
 
         let logProviderFallback = provider.kind != .apple
         switch provider.kind {
-        case .apple, .ollama, .openAICompatible, .anthropic:
+        case .http, .apple, .ollama, .openAICompatible, .anthropic:
             return await summarizeWithProviderSession(
                 request: request,
                 provider: provider,

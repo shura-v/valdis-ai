@@ -73,7 +73,7 @@ actor SelectionBootstrapper {
             case .openAICompatible:
                 // handled below per-kind seeds
                 break
-            case .anthropic:
+            case .http, .anthropic:
                 break
             case .apple:
                 let appleId = await storage.providerInstances.create(

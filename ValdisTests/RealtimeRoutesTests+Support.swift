@@ -307,7 +307,7 @@ final class SelectionHarness {
             return ProviderDefaults.LLM.Anthropic.baseURL
         case .serverBacked:
             return "https://example.invalid"
-        case .apple, .whisper, .ttsKit:
+        case .http, .apple, .whisper, .ttsKit:
             return "http://localhost"
         }
     }
@@ -520,7 +520,7 @@ private func defaultBaseURL(for kind: ProviderKind) -> String {
     switch kind {
     case .serverBacked:
         return "https://example.invalid"
-    case .ollama, .openAICompatible, .anthropic, .apple, .whisper, .ttsKit:
+    case .http, .ollama, .openAICompatible, .anthropic, .apple, .whisper, .ttsKit:
         return "http://localhost"
     }
 }
