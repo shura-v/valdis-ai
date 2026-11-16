@@ -20,6 +20,7 @@
 - **System error ingestion.** Raw framework/system errors may exist only as input from external APIs and must be converted to `AppError` at the nearest boundary. Keep them out of primary UI; include the necessary underlying information in an explicit diagnostic details/help view when it helps troubleshooting.
 - Если добавляешь новую сущность — предпочитай новый файл вместо наращивания огромных, чтобы не терять контекст и не усложнять правки.
 - **Swift 6 baseline.** Enforce strict `Sendable`, actor isolation, modern concurrency.
+- **Dependency integrity.** Полный запрет на патчи сторонних библиотек: не изменять их source/manifests в SwiftPM checkout или cache, не применять сохранённые патчи/build hooks и не подменять dependency модифицированным fork/vendor copy. Использовать неизменённый upstream; несовместимость сначала разбирать на границе интеграции, не исправлять правкой библиотеки.
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.
 - **Review stale code.** During review, look for APIs, fields, reducers, or helpers that are no longer referenced after the change. Call them out explicitly in the review comment (e.g. "this looks unused now — can we remove it or mark it deprecated?"). Prefer removal over keeping dead code.
 - **Access control.** Default to internal. Avoid `public`/`open`. Use `@testable import` in tests. Discuss exported APIs in review before widening visibility.

@@ -1,3 +1,8 @@
+## 2026-11-16 11:53 – Restore unmodified dependencies and reopen the SDK gate
+- Reverted the local AnyLanguageModel source changes, verified clean upstream 1.3.0 and removed both stored dependency patch files and reapplication instructions.
+- Prohibit dependency patches in AGENTS.md and reopen gate 1.4: earlier passing results used a modified SDK. Preserve application work and reproducer tests; investigate the public API integration before continuing.
+- No builds or tests were run after rollback; runtime, schema, UI and user data remain unchanged.
+
 ## 2026-11-16 01:22 – Reproduce malformed tool-argument repair in the SDK
 - Added two full-response fixtures showing that Chat Completions and Responses silently complete truncated tool arguments instead of returning an error.
 - Fifteen existing tests pass and both new fixtures fail without suppression. Transcript integration remains blocked pending a separately approved strict-decoding SDK patch.
