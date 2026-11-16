@@ -1,3 +1,7 @@
+## 2026-11-16 13:05 – Require documentation-first SDK integration
+- Treat the unmodified AnyLanguageModel public API as the source of truth; consult documentation and examples in the user's local clone, verify them against the pinned version and record evidence before integration decisions.
+- Align all four OpenSpec artifacts with the unconditional dependency patch ban; mark the earlier respond/stop approach as an unaccepted hypothesis and require documentation review before gate 1.4.
+
 ## 2026-11-16 11:53 – Restore unmodified dependencies and reopen the SDK gate
 - Reverted the local AnyLanguageModel source changes, verified clean upstream 1.3.0 and removed both stored dependency patch files and reapplication instructions.
 - Prohibit dependency patches in AGENTS.md and reopen gate 1.4: earlier passing results used a modified SDK. Preserve application work and reproducer tests; investigate the public API integration before continuing.

@@ -6,6 +6,23 @@
 
 ## ADDED Requirements
 
+### Requirement: Integration follows the unmodified SDK's documented contracts
+The integration SHALL treat the unmodified SDK's documented public contracts as authoritative. Before SDK decisions, implementation or blocker reports, consult version-matched documentation and examples in `/Users/super/git/AnyLanguageModel` and record evidence in design. Library patches SHALL NOT be used.
+
+#### Scenario: Select an SDK API
+- **WHEN** an integration decision concerns generation, tool execution, continuation or content decoding
+- **THEN** the relevant SDK documentation and examples are checked against the pinned version before implementation
+- **AND** design identifies the version, source paths/examples and documented behavior supporting that decision
+
+#### Scenario: An application assumption differs from documented SDK behavior
+- **WHEN** a local fixture or proposed adapter expects behavior different from the SDK's documented contract
+- **THEN** the developer first re-examines the application integration and API selection without modifying the SDK
+- **AND** any unresolved application requirement is raised for agreement rather than silently weakened or treated as authorization for a library patch
+
+#### Scenario: A library modification is proposed
+- **WHEN** a proposal would change SDK source or manifests, use a patched fork/vendor copy or apply a build-time dependency patch
+- **THEN** it is rejected, including after documentation review; the library remains unmodified
+
 ### Requirement: HTTP connections are configured by API type
 The application SHALL configure HTTP LLM connections with optional `Alias`, optional secure `API Key`, required `API Type` and required `Base URL`. API Type SHALL offer `completions`, `responses` and `anthropic`, without a server-brand selector or automatic brand detection. Base URL SHALL be an absolute HTTP or HTTPS address with a host.
 
