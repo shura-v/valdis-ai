@@ -4,7 +4,7 @@
 
 Пользователь установил полный запрет на патчи сторонних библиотек и потребовал откатить применённую правку. AnyLanguageModel возвращён к неизменённому upstream **1.3.0**, revision `194d948d2dac46d19db69795b64ba46c8e33061a`: reverse apply выполнен после побайтной проверки соответствия сохранённому patch, `git status`, обычный и staged diff чистые, read-only permissions четырёх файлов восстановлены. EventSource checkout также чистый. Оба сохранённых dependency patch-файла удалены; инструкции повторного применения ниже сняты.
 
-**Gate 1.4 не принят.** Результаты 5/5 и 15/15 ниже — история испытаний модифицированного SDK, не подтверждение неизменённого upstream. После отката сборки/tests не запускались. Реализация 2.1–2.2 и reproducer-тесты сохранены; новые runtime/UI/schema не активированы, пользовательский store не менялся. Текущее поручение ограничено откатом и анализом; новый способ интеграции не реализуется. Исторические разрешения на патчи утратили силу. Публичный контракт `.stop`, место SDK в tool loop и partial JSON требуют пересмотра подхода; требования приложения автоматически не ослабляются.
+**Gate 1.4 не принят.** Результаты 5/5 и 15/15 ниже — история испытаний модифицированного SDK, не подтверждение неизменённого upstream. После отката сборки/tests не запускались. Реализация 2.1–2.2 и reproducer-тесты сохранены; новые runtime/UI/schema не активированы, пользовательский store не менялся. Текущий шаг — закрепить documentation-first и разобрать интеграцию по публичным контрактам неизменённого SDK; новый способ интеграции не реализуется. Исторические разрешения на патчи утратили силу. Публичный контракт `.stop`, место SDK в tool loop и partial JSON требуют пересмотра подхода; требования приложения автоматически не ослабляются.
 
 ## Context
 
@@ -26,6 +26,19 @@
 **Non-Goals:** SSE/token streaming, native model management, vendor detection, второй persistent transcript, SDK-owned tool loop, собственный agent framework, универсальный обход приватных SDK metadata. Advanced UI для произвольного JSON/thinking и новые механизмы загрузки моделей не добавляются: расширяемость проверяется на generation-входе.
 
 ## Decisions
+
+### 0. Неизменённый SDK — источник истины; сначала документация и примеры
+
+Локальный read-only источник для изучения библиотеки — `/Users/super/git/AnyLanguageModel`. Её документированные публичные контракты определяют поведение SDK; наша интеграция адаптируется к ним. Полный запрет на патчи сохраняется без исключений: изучение документации не открывает путь к изменению source/manifests, patched fork/vendor copies или build-time patching.
+
+Перед любым решением, реализацией либо объявлением SDK blocker:
+
+1. Определить подключённые версию/revision из `Package.resolved`; сверить документацию и примеры с этой версией. HEAD пользовательского клона не считать автоматически равным pin и не переключать/изменять clone ради проверки. Сейчас pin — 1.3.0 / `194d948d2dac46d19db69795b64ba46c8e33061a`; clone HEAD — `8b0d698`, поэтому version alignment проверяется явно.
+2. Сначала прочитать соответствующие разделы `README.md` и приведённые там примеры; затем публичные API contracts и релевантные upstream examples/tests. Для tool loop точки входа — `README.md` (tool execution/delegates/stopping), `Sources/AnyLanguageModel/ToolExecution.swift`, `Tests/AnyLanguageModelTests/ToolExecutionDelegateTests.swift` и `Tests/AnyLanguageModelTests/StoppedToolCallReplayTests.swift`. Одного поиска по исходникам или собственного failing fixture недостаточно.
+3. До реализации записать здесь проверенные version/revision, пути/имена примеров, ожидаемую семантику публичного API и выбранный способ интеграции. В частности, сверить `.stop`, `.provideOutput`, lifecycle/continuation и partial JSON с их штатным назначением; не требовать от одного API поведения другого.
+4. При несовпадении сначала пересмотреть предположение или способ использования SDK в приложении. Непокрытый контракт приложения явно вынести на согласование; не менять библиотеку, не объявлять её документированное поведение дефектом и не ослаблять требования автоматически.
+
+Прежний вариант `respond + stop` в разделах 4–5 ниже — **непринятая интеграционная гипотеза**, а не предписание менять SDK. Документация прямо описывает пустой результат `.stop`, даже если до tool calls был текст. Самостоятельно созданные fixtures не переопределяют этот контракт. Выбор публичного пути продолжения требует описанной сверки до возобновления реализации; `.provideOutput` остаётся кандидатом, а не уже принятой интеграцией.
 
 ### 1. Общий HTTP kind и отдельный API type
 
@@ -167,7 +180,7 @@ Xcode run `/tmp/valdis-alm-step22-final.YIwVtN/Step22.xcresult`: **15 passed / 0
 
 До переноса prompt/tools/images добавлены два минимальных reproducer-теста `ValdisTests/v2/HttpLlmToolArgumentsTests.swift`. Внешний HTTP body — корректный полный JSON; только строка `arguments` усечена: `{"city":"Paris"`. И completions, и responses возвращают успешный `call_1` с arguments `{"city":"Paris"}`. Tool не исполняется, дополнительного HTTP-запроса нет, но требуемый `AppError` отсутствует.
 
-Причина в SDK `Sources/AnyLanguageModel/Models/OpenAILanguageModel.swift:2263–2265`: `toGeneratedContent(_:)` вызывает `GeneratedContent(json:)`. В `Sources/AnyLanguageModel/GeneratedContent.swift:179–196` этот публичный initializer намеренно завершает partial JSON через `JSONCompleter` и, если это не удаётся, превращает вход в string. Это допустимый контракт partial-content API, но full-response tool path не должен его использовать вместо strict JSON decoding. App не получает исходную строку после этого преобразования, поэтому проверка уже исправленного transcript не выявит повреждение.
+Причина в SDK `Sources/AnyLanguageModel/Models/OpenAILanguageModel.swift:2263–2265`: `toGeneratedContent(_:)` вызывает `GeneratedContent(json:)`. В `Sources/AnyLanguageModel/GeneratedContent.swift:179–196` этот публичный initializer намеренно завершает partial JSON через `JSONCompleter` и, если это не удаётся, превращает вход в string. Это документированный контракт partial-content API. Несовпадение с прежним предположением о strict JSON decoding требует сначала сверить штатный tool path по документации и примерам, а затем согласовать нашу интеграцию; оно не разрешает менять поведение SDK. App не получает исходную строку после этого преобразования, поэтому проверка уже преобразованного transcript не доказывает корректность исходного JSON.
 
 Xcode run `/tmp/valdis-alm-step23-arguments.ncGkon/Step23.xcresult`, `tests.log` / `summary.json` рядом: **15 passed / 2 failed / 0 skipped / 0 expected failures**, exit 65 за 24.3 s, runtime warnings отсутствуют. Обе ошибки: `Truncated full-response tool arguments must fail, not become ["{\\"city\\":\\"Paris\\"}"]`. Прежние SDK contract и generation tests проходят. Fixture failures не подавлены.
 
