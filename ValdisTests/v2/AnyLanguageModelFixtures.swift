@@ -17,7 +17,7 @@ enum AnyLanguageModelFixtureAPI {
         }
     }
 
-    func model(transport: AnyLanguageModelFixtureTransport) throws -> any LanguageModel {
+    func model(transport: any HTTPTransport) throws -> any LanguageModel {
         switch self {
         case .completions, .responses:
             return OpenAILanguageModel(
@@ -97,6 +97,17 @@ enum AnyLanguageModelFixtureAPI {
         }
     }
 
+    var secondToolRound: String {
+        switch self {
+        case .completions:
+            return #"{"id":"chat_next","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"call_3","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Rome\"}"}}]}}]}"#
+        case .responses:
+            return #"{"id":"resp_next","status":"completed","output":[{"type":"function_call","id":"fc_3","status":"completed","call_id":"call_3","name":"get_weather","arguments":"{\"city\":\"Rome\"}"}]}"#
+        case .anthropic:
+            return #"{"id":"msg_next","type":"message","role":"assistant","model":"fixture-model","content":[{"type":"tool_use","id":"call_3","name":"get_weather","input":{"city":"Rome"}}],"stop_reason":"tool_use","usage":{"input_tokens":50,"output_tokens":15}}"#
+        }
+    }
+
     var finalResponse: String {
         switch self {
         case .completions:
@@ -169,22 +180,17 @@ struct AnyLanguageModelFixtureTool: Tool {
 
     init() throws {
         let schema = #"{"type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}"#
-        parameters = try JSONDecoder().decode(GenerationSchema.self, from: Data(schema.utf8))
+        self.init(parameters: try JSONDecoder().decode(GenerationSchema.self, from: Data(schema.utf8)))
+    }
+
+    init(parameters: GenerationSchema) {
+        self.parameters = parameters
     }
 
     func call(arguments: GeneratedContent) async throws -> String {
         executions.withValue { $0 += 1 }
         throw AppError(code: .inference(.invalidRequest), details: .init([
-            "reason": "The SDK must stop before executing a tool"
+            "reason": "Unexpected SDK tool execution in the contract fixture"
         ]))
-    }
-}
-
-struct AnyLanguageModelStopDelegate: ToolExecutionDelegate {
-    func toolCallDecision(
-        for toolCall: Transcript.ToolCall,
-        in session: LanguageModelSession
-    ) async -> ToolExecutionDecision {
-        .stop
     }
 }

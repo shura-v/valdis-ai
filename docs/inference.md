@@ -1,6 +1,21 @@
 # Inference flow (v2)
 
-## Основной флоу
+## Общий HTTP-путь: проверен на fixtures, ещё не включён в рабочую фабрику
+
+Для нового `ProviderKind.http` локальный чат и WebSocket-вход сходятся в `LocalMessageFacet`. `LlmSession` владеет задачей хода, начиная с подготовки контекста; генерацию и раунды инструментов ведёт SDK. При смене провайдера `teardown()` отменяет незавершённые ходы и дожидается их выхода. Финал публикует слой разговора: если публикация уже началась, следующий ход того же разговора переходит в `streaming` только после неё. Вытесненный до публикации ход не меняет состояние нового ответа. Отдельно остаётся [приёмка системной роли Anthropic](tasks/any-language-model-http-turn.md).
+
+`HttpLlmCapability.listModels` использует тот же авторизованный HTTP-транспорт, что и генерация. Пути считаются относительно заданного Base URL, включая его префикс:
+
+| API | Запрос списка | Страницы |
+|---|---|---|
+| `completions`, `responses` | `GET models` | Один ответ `data` |
+| `anthropic` | `GET v1/models` | Пока `has_more`, следующий запрос передаёт `last_id` как `after_id` |
+
+Список сохраняет ID и порядок сервера. При отсутствии метаданных поддержка изображений и инструментов остаётся `.unknown`; для Anthropic явный `capabilities.image_input.supported` задаёт только поддержку изображений. Ошибка HTTP, битый список или некорректный курсор дают `AppError`: приложение не выбирает другую модель и не пробует нативный endpoint. Проверено на тестовом транспорте и in-memory хранилище.
+
+## Действующий путь рабочей фабрики
+
+`LlmCapabilityFactory` по-прежнему создаёт отдельные адаптеры Ollama, OpenAI-compatible и Anthropic; описанный выше общий путь не заменил их в пользовательских подключениях. Apple остаётся на `InferenceRunner`.
 
 - **Entry points**: Server-backed providers never hit `InferenceRunner`. They run remotely and are driven by the server's `LocalMessageFacet`; the client only proxies, while the server owns summarization and emits checkpoints. The client never builds/applies summary locally for server-backed requests.
 - **Runner modes**: `InferenceRunner` decides stateful vs stateless by provider kind (`apple` → stateful, `ollama` → stateless; whisper out of scope).

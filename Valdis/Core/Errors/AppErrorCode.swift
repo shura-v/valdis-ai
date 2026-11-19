@@ -102,6 +102,7 @@ enum AppErrorCode: Equatable, Sendable {
         case cancelled
         case invalidRequest = "invalid_request"
         case modelSelectionMissing = "model_selection_missing"
+        case conversationBeingDeleted = "conversation_being_deleted"
         case targetMessageNotFound = "target_message_not_found"
         case invalidMessageOperation = "invalid_message_operation"
         case messageConversationMismatch = "message_conversation_mismatch"
@@ -459,6 +460,8 @@ extension AppErrorCode {
             return "Request payload is invalid."
         case .inference(.modelSelectionMissing):
             return "No model is selected for this request."
+        case .inference(.conversationBeingDeleted):
+            return "This conversation is being deleted."
         case .inference(.targetMessageNotFound):
             return "The target message could not be found."
         case .inference(.invalidMessageOperation):
@@ -783,6 +786,8 @@ extension AppErrorCode {
             return "Review the request and try again."
         case .inference(.modelSelectionMissing):
             return "Choose a model and try again."
+        case .inference(.conversationBeingDeleted):
+            return "Choose another conversation or start a new one."
         case .inference(.targetMessageNotFound):
             return "Refresh the conversation and try again."
         case .inference(.invalidMessageOperation):

@@ -1,7 +1,154 @@
 import XCTest
 @testable import Valdis
 
+private extension CapabilitySessionRegistry {
+    func exerciseOverlappingEnsureAndReconnect(_ provider: ProviderSnapshot) async throws {
+        // Оба вызова входят с актора реестра. Recovery получает его после первой приостановки обычной проверки.
+        let recovery = Task<Void, Error>(priority: .high) { () async throws -> Void in
+            XCTAssertNotNil(ensureSessionTasks[.llm], "Порядок теста: обычная проверка ещё не завершилась")
+            try await ensureLlmConnection(snapshot: provider, reconnect: true)
+        }
+        try await ensureSession(for: .llm)
+        try await recovery.value
+    }
+}
+
+private struct ShutdownGatedLlmTransport: TransportConnection {
+    let policy = SessionPolicy()
+    let waitForRelease: @Sendable () async -> Void
+
+    func events() -> AsyncStream<RealtimeSessionEvent> {
+        AsyncStream { continuation in
+            continuation.yield(.disconnected(.init(reason: nil, willRetry: false)))
+            continuation.finish()
+        }
+    }
+
+    func provisioningEvents() -> AsyncStream<ProvisionEvent> { AsyncStream { $0.finish() } }
+    func send(_ command: TransportCommand) async throws {}
+    func cancel(id: TransportCancellation) {}
+    func shutdown() async { await waitForRelease() }
+}
+
 extension CapabilitySessionRegistryTests {
+    func testClearingSelectionDuringPersistentLlmReconnectFinishesIdle() async throws {
+        let provider = makeSnapshot(capability: .llm, kind: .serverBacked, baseURL: "wss://fixture.invalid")
+        let state = CapabilitySessionStateRegistry()
+        let providers = ProviderSnapshotStore()
+        let attempts = InvocationRecorder<ProviderSnapshot>()
+        let shuttingDown = expectation(description: "Старая сессия завершает работу транспорта")
+        let release = AsyncStream<Void>.makeStream()
+        let transport = ShutdownGatedLlmTransport {
+            shuttingDown.fulfill()
+            var iterator = release.stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: state,
+            llmFactory: .init { snapshot in
+                await attempts.record(snapshot)
+                return (CapabilityRegistryTestLlmCapability(), transport)
+            },
+            sttFactory: .unsupported, ttsFactory: .unsupported, policy: .init(periodicProbeInterval: nil),
+            providerInstances: .test(store: providers), storageSelections: .noop
+        )
+        try await applySelection(provider, capability: .llm, registry: registry, store: providers)
+        let failed = await awaitState(state, capability: .llm) { $0.phase == .failed }
+        XCTAssertTrue(failed)
+
+        let reconnect = Task<Void, Never> { await registry.ensurePersistentConnections() }
+        await fulfillment(of: [shuttingDown], timeout: 5)
+        let draining = await state.currentState(for: .llm)
+        XCTAssertEqual(draining.phase, .disconnecting)
+        XCTAssertEqual(draining.failure?.reason, .explicitReset)
+        let clear = Task<Void, Error> { try await registry.applySelectionRecord(nil, capability: .llm) }
+        let cleared = await waitUntil(timeout: 3) { await registry.selectedLlmProvider == nil }
+        XCTAssertTrue(cleared)
+        release.continuation.finish()
+        await reconnect.value
+        try await clear.value
+
+        let final = await state.currentState(for: .llm)
+        let session = await registry.sessionForLlm()
+        let calls = await attempts.recordedValues
+        XCTAssertEqual(final.phase, .idle)
+        XCTAssertNil(final.provider)
+        XCTAssertNil(session)
+        XCTAssertEqual(calls, [provider])
+    }
+
+    func testSelectionUsesLatestProviderSettingsAfterOldSessionDrains() async throws {
+        let a = makeProviderSnapshot(kind: .http, baseURL: "https://a.invalid/v1")
+        let b = makeProviderSnapshot(kind: .http, baseURL: "https://b.invalid/v1")
+        var edited = b
+        edited.baseURL = "https://edited.invalid/v1"
+        let latest = edited
+        let state = CapabilitySessionStateRegistry(), created = InvocationRecorder<ProviderSnapshot>()
+        let registry = CapabilitySessionRegistry(sessionRegistry: state, llmFactory: .init { snapshot in
+            await created.record(snapshot)
+            return (HttpLlmCapability(configuration: try .init(apiType: .completions, baseURL: snapshot.baseURL),
+                                      transport: AnyLanguageModelFixtureTransport(responses: [#"{"data":[{"id":"fixture"}]}"#])), nil)
+        }, sttFactory: .unsupported, ttsFactory: .unsupported, policy: .init(periodicProbeInterval: nil))
+        try await registry.ensureLlmConnection(snapshot: a)
+        let active = await registry.sessionForLlm()
+        let session = try XCTUnwrap(active)
+        let publishing = expectation(description: "A is publishing"), release = AsyncStream<Void>.makeStream()
+        let conversation = UUID(), response = UUID()
+        let turn = Task<Void, Error> { () async throws -> Void in
+            try await session.runHttpTurn(conversationID: conversation, responseID: response) { _, _ in
+                .cancelled(.init(conversationID: conversation, responseID: response, updatedAt: .now))
+            } finish: { _ in
+                publishing.fulfill()
+                var gate = release.stream.makeAsyncIterator()
+                _ = await gate.next()
+            }
+        }
+        await fulfillment(of: [publishing], timeout: 5)
+        let select = Task<Void, Error> { try await registry.ensureLlmConnection(snapshot: b) }
+        let draining = await awaitState(state, capability: .llm) { $0.phase == .disconnecting }
+        XCTAssertTrue(draining)
+        let edit = Task<Void, Error> { try await registry.ensureLlmConnection(snapshot: latest) }
+        let observed = await waitUntil(timeout: 3) { await registry.selectedLlmProvider == latest }
+        XCTAssertTrue(observed)
+        let before = await created.recordedValues
+        XCTAssertEqual(before, [a])
+        release.continuation.finish()
+        try await turn.value
+        try await select.value
+        try await edit.value
+        let connected = await awaitState(state, capability: .llm) { $0.phase == .connected && $0.provider == latest }
+        let after = await created.recordedValues
+        XCTAssertTrue(connected)
+        XCTAssertEqual(after, [a, latest])
+    }
+
+    func testReconnectOverlappingOrdinaryEnsureRecoversFailedPersistentConnection() async throws {
+        try await checkOverlappingRecovery(recovered: false)
+    }
+
+    func testOverlappingReconnectLeavesRecoveredPersistentConnectionInPlace() async throws {
+        try await checkOverlappingRecovery(recovered: true)
+    }
+
+    private func checkOverlappingRecovery(recovered: Bool) async throws {
+        let provider = makeProviderSnapshot(kind: .serverBacked, baseURL: "wss://fixture.invalid"), state = CapabilitySessionStateRegistry()
+        let attempts = InvocationRecorder<ProviderSnapshot>()
+        let registry = CapabilitySessionRegistry(sessionRegistry: state, llmFactory: .init { snapshot in
+            await attempts.record(snapshot)
+            return (CapabilityRegistryTestLlmCapability(), InertTransportConnection())
+        }, sttFactory: .unsupported, ttsFactory: .unsupported, policy: .init(periodicProbeInterval: nil))
+        try await registry.ensureLlmConnection(snapshot: provider)
+        let old = await registry.sessionForLlm()
+        XCTAssertNotNil(old)
+        await state.updateState(for: .llm) { $0.phase = .failed }
+        // Контроль: тот же запрос reconnect доходит до реестра после восстановления транспорта.
+        if recovered { await state.updateState(for: .llm) { $0.phase = .connected } }
+        try await registry.exerciseOverlappingEnsureAndReconnect(provider)
+        let current = await registry.sessionForLlm(), calls = await attempts.recordedValues
+        XCTAssertEqual(calls.count, recovered ? 1 : 2, "Число фактических попыток подключения")
+        XCTAssertEqual(old === current, recovered)
+    }
+
     func testRefreshInventoryWhileConnectedRunsHandshake() async throws {
         let capability = CountingLlmCapability()
         let sessionRegistry = CapabilitySessionStateRegistry()

@@ -5,7 +5,8 @@ actor LocalConversationsFacet: LlmConversationsFacet {
     private let conversations: ConversationsClient
     private let conversationDeletion: ConversationDeletionClient
     private let eventEmitter: any RealtimeEventEmitting
-    private let runtimeStore: ConversationRuntimeStore
+    typealias DeletionScope = @Sendable (UUID, @escaping @Sendable () async throws -> Void) async throws -> Void
+    private let withConversationDeletion: DeletionScope
     private let dateProvider: DateProvider
     private let logger: Logger
 
@@ -13,14 +14,14 @@ actor LocalConversationsFacet: LlmConversationsFacet {
         conversations: ConversationsClient,
         conversationDeletion: ConversationDeletionClient = .unimplemented,
         eventEmitter: any RealtimeEventEmitting,
-        runtimeStore: ConversationRuntimeStore,
+        withConversationDeletion: @escaping DeletionScope,
         dateProvider: DateProvider,
         logger: Logger = Logger(label: "Conversations.LocalConversationsFacet")
     ) {
         self.conversations = conversations
         self.conversationDeletion = conversationDeletion
         self.eventEmitter = eventEmitter
-        self.runtimeStore = runtimeStore
+        self.withConversationDeletion = withConversationDeletion
         self.dateProvider = dateProvider
         self.logger = logger
     }
@@ -49,18 +50,19 @@ actor LocalConversationsFacet: LlmConversationsFacet {
             "Local conversation delete requested",
             metadata: ["conversationId": .string(id.uuidString)]
         )
-        await runtimeStore.clearRuntime(conversationId: id)
-        guard let snapshot = try await conversationDeletion.deleteConversation(id) else {
-            logger.warning(
-                "Local conversation delete skipped: not found",
-                metadata: ["conversationId": .string(id.uuidString)]
-            )
-            throw LocalConversationsFacetError.conversationNotFound
+        try await withConversationDeletion(id) { [conversationDeletion, eventEmitter, logger] in
+            guard let snapshot = try await conversationDeletion.deleteConversation(id) else {
+                logger.warning(
+                    "Local conversation delete skipped: not found",
+                    metadata: ["conversationId": .string(id.uuidString)]
+                )
+                throw LocalConversationsFacetError.conversationNotFound
+            }
+            await eventEmitter.sendConversationDeleted(conversationId: snapshot.id)
         }
-        await eventEmitter.sendConversationDeleted(conversationId: snapshot.id)
         logger.info(
             "Local conversation delete completed",
-            metadata: ["conversationId": .string(snapshot.id.uuidString)]
+            metadata: ["conversationId": .string(id.uuidString)]
         )
     }
 

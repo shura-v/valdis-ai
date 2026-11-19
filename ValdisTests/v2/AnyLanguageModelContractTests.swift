@@ -1,180 +1,131 @@
 import AnyLanguageModel
 import Foundation
 import HTTPTypes
+import Logging
 import XCTest
 @testable import Valdis
 
 final class AnyLanguageModelContractTests: XCTestCase {
-    func testCompletionsStopPreservesLeadingTextAndCallsWithoutExecutingTools() async throws {
-        try await assertStoppedRound(.completions)
-    }
+    private typealias JSON = AnyLanguageModel.JSONValue
 
-    func testResponsesStopPreservesLeadingTextAndCallsWithoutExecutingTools() async throws {
-        try await assertStoppedRound(.responses)
-    }
+    func testCompletionsTurn() async throws { try await check(.completions) }
+    func testResponsesTurn() async throws { try await check(.responses) }
+    func testAnthropicTurn() async throws { try await check(.anthropic) }
 
-    func testAnthropicStopPreservesLeadingTextAndCallsWithoutExecutingTools() async throws {
-        try await assertStoppedRound(.anthropic)
-    }
-
-    func testResponsesContinuationPreservesReasoningAndRealToolOutputs() async throws {
-        let body = try await continuationRequest(.responses)
-        let input = try XCTUnwrap(body["input"]?.arrayValue)
-        let reasoning = input.filter { $0.objectValue?["type"] == .string("reasoning") }
-        XCTAssertEqual(reasoning, [.object([
-            "type": .string("reasoning"),
-            "id": .string("rs_1"),
-            "summary": .array([.object([
-                "type": .string("summary_text"), "text": .string("Compare both cities.")
-            ])]),
-            "encrypted_content": .string("opaque-reasoning")
-        ])], "Внешний tool loop должен получить reasoning обратно в следующий запрос")
-
-        let calls = input.filter { $0.objectValue?["type"] == .string("function_call") }
-        XCTAssertEqual(calls.map { $0.objectValue?["call_id"] }, [.string("call_1"), .string("call_2")])
-        for (call, city) in zip(calls, ["Paris", "London"]) {
-            XCTAssertEqual(call.objectValue?["name"], .string("get_weather"))
-            let arguments = try XCTUnwrap(call.objectValue?["arguments"]?.stringValue)
-            XCTAssertEqual(try decodeJSON(arguments), .object(["city": .string(city)]))
-        }
-        let outputs = input.filter { $0.objectValue?["type"] == .string("function_call_output") }
-        XCTAssertEqual(outputs.map { $0.objectValue?["call_id"] }, [.string("call_1"), .string("call_2")])
-        XCTAssertEqual(outputs.map { $0.objectValue?["output"] }, [.string("Paris: 21 C"), .string("London: 12 C")])
-        XCTAssertEqual(input.filter { $0.objectValue?["role"] == .string("user") }.count, 1)
-        XCTAssertEqual(body["store"], .bool(false))
-        XCTAssertNil(body["previous_response_id"], "Fixture проверяет stateless replay полного контекста")
-    }
-
-    func testAnthropicContinuationPreservesSignedThinkingAndRealToolOutputs() async throws {
-        let body = try await continuationRequest(.anthropic)
-        let messages = try XCTUnwrap(body["messages"]?.arrayValue)
-        XCTAssertEqual(messages.first?.objectValue?["role"], .string("user"))
-        let assistants = messages.filter { $0.objectValue?["role"] == .string("assistant") }
-        XCTAssertEqual(assistants.count, 1)
-        let assistant = try XCTUnwrap(assistants.first)
-        let content = try XCTUnwrap(assistant.objectValue?["content"]?.arrayValue)
-        XCTAssertEqual(content.map { $0.objectValue?["type"] }, [
-            .string("thinking"), .string("text"), .string("tool_use"), .string("tool_use")
-        ])
-        XCTAssertEqual(content.first, .object([
-            "type": .string("thinking"),
-            "thinking": .string("Compare both cities."),
-            "signature": .string("opaque-signature")
-        ]))
-        let calls = content.filter { $0.objectValue?["type"] == .string("tool_use") }
-        XCTAssertEqual(calls.map { $0.objectValue?["id"] }, [.string("call_1"), .string("call_2")])
-        XCTAssertEqual(calls.map { $0.objectValue?["input"] }, [
-            .object(["city": .string("Paris")]), .object(["city": .string("London")])
-        ])
-        let userMessages = messages.filter { $0.objectValue?["role"] == .string("user") }
-        let outputs = try userMessages.dropFirst().flatMap { message in
-            try XCTUnwrap(message.objectValue?["content"]?.arrayValue)
-        }
-        XCTAssertEqual(outputs.map { $0.objectValue?["type"] }, [.string("tool_result"), .string("tool_result")])
-        XCTAssertEqual(outputs.map { $0.objectValue?["tool_use_id"] }, [.string("call_1"), .string("call_2")])
-        let resultTexts = outputs.map { output in
-            output.objectValue?["content"]?.arrayValue?.compactMap { $0.objectValue?["text"]?.stringValue }.joined()
-        }
-        XCTAssertEqual(resultTexts, ["Paris: 21 C", "London: 12 C"])
-    }
-
-    private func assertStoppedRound(_ api: AnyLanguageModelFixtureAPI) async throws {
-        let transport = AnyLanguageModelFixtureTransport(responses: [api.toolCallsResponse])
-        let model = try api.model(transport: transport)
-        let tool = try AnyLanguageModelFixtureTool()
-        let response = try await respond(model: model, tool: tool, entries: initialHistory, options: api.options)
-
-        XCTAssertEqual(transport.requests.count, 1, "SDK не должен продолжать генерацию самостоятельно")
-        XCTAssertEqual(tool.executions.get(), 0)
-        try assertRequests(transport, api: api)
-        try assertCalls(response.transcriptEntries)
-        let publicText = response.transcriptEntries.compactMap { entry -> String? in
-            guard case let .response(response) = entry else { return nil }
-            return response.segments.compactMap { segment -> String? in
-                guard case let .text(text) = segment else { return nil }
-                return text.content
-            }.joined()
-        }.joined()
-        // Either public result representation is sufficient; private metadata is not.
-        XCTAssertTrue([response.content, publicText].contains("Checking both cities."),
-                      "Leading text потерян публичным non-streaming respond + stop")
-        XCTAssertFalse(response.transcriptEntries.contains { if case .toolOutput = $0 { true } else { false } })
-    }
-
-    private func continuationRequest(_ api: AnyLanguageModelFixtureAPI) async throws -> [String: AnyLanguageModel.JSONValue] {
-        let transport = AnyLanguageModelFixtureTransport(responses: [api.toolCallsResponse, api.finalResponse])
-        let model = try api.model(transport: transport)
-        let tool = try AnyLanguageModelFixtureTool()
-        let first = try await respond(model: model, tool: tool, entries: initialHistory, options: api.options)
-        XCTAssertEqual(transport.requests.count, 1)
-        try assertCalls(first.transcriptEntries)
-
-        // Preserve SDK entries opaquely, then add results supplied by the app-owned tool loop.
-        let entries = initialHistory + Array(first.transcriptEntries) + [
-            .toolOutput(.init(id: "call_1", toolName: "get_weather", segments: [.text(.init(content: "Paris: 21 C"))])),
-            .toolOutput(.init(id: "call_2", toolName: "get_weather", segments: [.text(.init(content: "London: 12 C"))]))
-        ]
-        let final = try await respond(model: model, tool: tool, entries: entries, options: api.options)
-        XCTAssertEqual(final.content, "Paris is warmer.")
-        XCTAssertEqual(transport.requests.count, 2)
-        XCTAssertEqual(tool.executions.get(), 0)
-        try assertRequests(transport, api: api)
-        let request = try XCTUnwrap(transport.requests.dropFirst().first)
-        let data = try XCTUnwrap(request.body)
-        let rawBody = String(decoding: data, as: UTF8.self)
-        XCTAssertFalse(rawBody.contains("The tool call was not executed."))
-        XCTAssertFalse(rawBody.contains("MUST_NOT_BE_APPENDED"))
-        return try XCTUnwrap(JSONDecoder().decode(AnyLanguageModel.JSONValue.self, from: data).objectValue)
-    }
-
-    private var initialHistory: [Transcript.Entry] {
-        [.prompt(.init(segments: [.text(.init(content: "Compare the weather in Paris and London."))]))]
-    }
-
-    private func respond(
-        model: any LanguageModel,
-        tool: AnyLanguageModelFixtureTool,
-        entries: [Transcript.Entry],
-        options: GenerationOptions
-    ) async throws -> LanguageModelSession.Response<String> {
-        let session = LanguageModelSession(model: model, tools: [tool], transcript: Transcript(entries: entries))
-        session.toolExecutionDelegate = AnyLanguageModelStopDelegate()
-        return try await model.respond(
-            within: session,
-            to: Prompt("MUST_NOT_BE_APPENDED"),
-            generating: String.self,
-            includeSchemaInPrompt: false,
-            options: options
+    func testCompletionsStoresOneFinalMessageAfterTools() async throws {
+        let api = AnyLanguageModelFixtureAPI.completions
+        let upstream = AnyLanguageModelFixtureTransport(responses: [api.toolCallsResponse, api.finalResponse])
+        let storage = try Storage.makeInMemoryTestStorage()
+        let emitter = TestEventEmitter()
+        let handler = InferenceResponseLifecycleHandler(
+            conversationRepo: storage.conversations, messageRepo: storage.messages, eventEmitter: emitter,
+            logger: .init(label: "CompletionsTransportTest"), titleGenerator: nil
         )
+        let conversationID = UUID(), responseID = UUID(), now = Date()
+        try await storage.conversations.upsert(ConversationSnapshot(id: conversationID, title: "Weather", createdAt: now, lastActivityAt: now, state: .streaming))
+        let request = InferenceRequest(session: .init(capability: .llm, provider: nil, phase: .idle), conversationId: conversationID, model: "fixture-model", params: nil, responseID: responseID)
+        let transport = HttpLlmTransport(apiType: .completions, apiKey: "", upstream: upstream)
+        let tool = try AnyLanguageModelFixtureTool()
+        let session = LanguageModelSession(model: try api.model(transport: transport), tools: [tool])
+        let delegate = WeatherDelegate(transport: upstream)
+        session.toolExecutionDelegate = delegate
+        let final = try await session.respond(to: "Compare Paris and London.", options: api.options)
+        let events = await delegate.events
+        XCTAssertEqual(events, ["1:call_1:get_weather:Paris", "1:call_2:get_weather:London"])
+        XCTAssertEqual(upstream.requests.count, 2)
+        XCTAssertEqual(tool.executions.get(), 0)
+
+        await handler.handle(event: .completed(
+            message: .init(conversationID: conversationID, messageID: UUID(), seq: 1, role: .assistant, text: final.content, createdAt: now, updatedAt: now),
+            completion: .init(conversationID: conversationID, responseID: responseID, updatedAt: now)
+        ), request: request, responseId: responseID)
+        let history = try await storage.messages.historySnapshots(conversationId: conversationID)
+        let published = await emitter.createdMessages
+        XCTAssertEqual(history.map(\.text), ["Checking both cities.Paris is warmer."])
+        XCTAssertEqual(published.map(\.text), history.map(\.text))
     }
 
-    private func assertCalls(_ entries: ArraySlice<Transcript.Entry>) throws {
-        let calls = entries.flatMap { entry -> [Transcript.ToolCall] in
-            guard case let .toolCalls(calls) = entry else { return [] }
-            return Array(calls)
-        }
-        XCTAssertEqual(calls.map(\.id), ["call_1", "call_2"])
-        XCTAssertEqual(calls.map(\.toolName), ["get_weather", "get_weather"])
-        for (call, city) in zip(calls, ["Paris", "London"]) {
-            XCTAssertEqual(try decodeJSON(call.arguments.jsonString), .object(["city": .string(city)]))
-        }
-    }
-
-    private func assertRequests(_ transport: AnyLanguageModelFixtureTransport, api: AnyLanguageModelFixtureAPI) throws {
-        for request in transport.requests {
+    private func check(_ api: AnyLanguageModelFixtureAPI) async throws {
+        let transport = AnyLanguageModelFixtureTransport(responses: [api.toolCallsResponse, api.secondToolRound, api.finalResponse])
+        let tool = try AnyLanguageModelFixtureTool()
+        let session = LanguageModelSession(model: try api.model(transport: transport), tools: [tool])
+        let delegate = WeatherDelegate(transport: transport)
+        session.toolExecutionDelegate = delegate
+        let prompt = "Compare the weather in Paris and London."
+        let final = try await session.respond(to: prompt, options: api.options)
+        XCTAssertEqual(final.content, "Checking both cities.Paris is warmer.")
+        XCTAssertEqual(tool.executions.get(), 0)
+        let events = await delegate.events
+        XCTAssertEqual(events, ["1:call_1:get_weather:Paris", "1:call_2:get_weather:London", "2:call_3:get_weather:Rome"])
+        XCTAssertEqual(transport.requests.count, 3)
+        for (index, request) in transport.requests.enumerated() {
             XCTAssertEqual(request.http.method, .post)
             XCTAssertEqual(request.http.path, api.requestPath)
             let data = try XCTUnwrap(request.body)
-            let body = try XCTUnwrap(JSONDecoder().decode(AnyLanguageModel.JSONValue.self, from: data).objectValue)
-            if let stream = body["stream"] {
-                XCTAssertEqual(stream, .bool(false), "Допускается только non-streaming HTTP")
-            }
+            let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+            attachment.name = "HTTP request \(index + 1)"; attachment.lifetime = .keepAlways
+            add(attachment)
+            let body = try XCTUnwrap(JSONDecoder().decode(JSON.self, from: data).objectValue)
             XCTAssertEqual(body["model"], .string("fixture-model"))
-            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("MUST_NOT_BE_APPENDED"))
+            if let stream = body["stream"] { XCTAssertEqual(stream, .bool(false)) }
+            guard index > 0 else { continue }
+            try assertReplay(api, body: body, includesRome: index == 2, prompt: prompt)
         }
     }
 
-    private func decodeJSON(_ text: String) throws -> AnyLanguageModel.JSONValue {
-        try JSONDecoder().decode(AnyLanguageModel.JSONValue.self, from: Data(text.utf8))
+    private func assertReplay(_ api: AnyLanguageModelFixtureAPI, body: [String: JSON], includesRome: Bool, prompt: String) throws {
+        let ids = includesRome ? ["call_1", "call_2", "call_3"] : ["call_1", "call_2"]
+        let values = includesRome ? ["Paris: 21 C", "London: 12 C", "Rome: 25 C"] : ["Paris: 21 C", "London: 12 C"]
+        let messages = try XCTUnwrap(body[api == .responses ? "input" : "messages"]?.arrayValue).compactMap(\.objectValue)
+        let users = messages.filter { $0["role"] == .string("user") }
+        let assistants = messages.filter { $0["role"] == .string("assistant") }
+        // Anthropic sends tool_result blocks under the user role, not as new user prompts.
+        XCTAssertEqual(users.count, api == .anthropic ? (includesRome ? 3 : 2) : 1)
+        let userContent = users.first?["content"]
+        XCTAssertEqual(userContent?.stringValue ?? userContent?.arrayValue?.first?.objectValue?["text"]?.stringValue, prompt)
+        switch api {
+        case .completions:
+            let calls = assistants.flatMap { $0["tool_calls"]?.arrayValue ?? [] }
+            XCTAssertEqual(calls.map { $0.objectValue?["id"]?.stringValue }, ids)
+            XCTAssertEqual(assistants.first?["content"], .string("Checking both cities."))
+            let outputs = messages.filter { $0["role"] == .string("tool") }
+            XCTAssertEqual(outputs.map { $0["tool_call_id"]?.stringValue }, ids)
+            XCTAssertEqual(outputs.map { $0["content"]?.stringValue }, values)
+        case .responses:
+            let items = try XCTUnwrap(JSONDecoder().decode(JSON.self, from: Data(api.toolCallsResponse.utf8)).objectValue?["output"]?.arrayValue)
+            XCTAssertEqual(messages.filter { $0["type"] == .string("reasoning") }.map(JSON.object), [items[0]])
+            XCTAssertEqual(assistants.map(JSON.object), [items[1]])
+            let calls = messages.filter { $0["type"] == .string("function_call") }
+            let outputs = messages.filter { $0["type"] == .string("function_call_output") }
+            XCTAssertEqual(calls.map { $0["call_id"]?.stringValue }, ids)
+            XCTAssertEqual(outputs.map { $0["call_id"]?.stringValue }, ids)
+            XCTAssertEqual(outputs.map { $0["output"]?.stringValue }, values)
+            XCTAssertEqual(body["store"], .bool(false))
+            XCTAssertNil(body["previous_response_id"])
+        case .anthropic:
+            let original = try XCTUnwrap(JSONDecoder().decode(JSON.self, from: Data(api.toolCallsResponse.utf8)).objectValue?["content"])
+            XCTAssertEqual(assistants.first?["content"], original)
+            let calls = assistants.flatMap { $0["content"]?.arrayValue ?? [] }.compactMap(\.objectValue).filter { $0["type"] == .string("tool_use") }
+            XCTAssertEqual(calls.map { $0["id"]?.stringValue }, ids)
+            let outputs = users.dropFirst().flatMap { $0["content"]?.arrayValue ?? [] }.compactMap(\.objectValue)
+            XCTAssertEqual(outputs.map { $0["tool_use_id"]?.stringValue }, ids)
+            XCTAssertEqual(outputs.map { $0["content"]?.arrayValue?.first?.objectValue?["text"]?.stringValue }, values)
+        }
+    }
+}
+
+private actor WeatherDelegate: ToolExecutionDelegate {
+    let transport: AnyLanguageModelFixtureTransport
+    private(set) var events: [String] = []
+
+    init(transport: AnyLanguageModelFixtureTransport) {
+        self.transport = transport
+    }
+
+    func toolCallDecision(for call: Transcript.ToolCall, in session: LanguageModelSession) async -> ToolExecutionDecision {
+        guard let city = try? call.arguments.value(String.self, forProperty: "city"),
+              let degrees = ["Paris": 21, "London": 12, "Rome": 25][city] else { return .stop }
+        events.append("\(transport.requests.count):\(call.id):\(call.toolName):\(city)")
+        return .provideOutput([.text(.init(content: "\(city): \(degrees) C"))])
     }
 }

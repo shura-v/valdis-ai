@@ -20,6 +20,7 @@
 - **System error ingestion.** Raw framework/system errors may exist only as input from external APIs and must be converted to `AppError` at the nearest boundary. Keep them out of primary UI; include the necessary underlying information in an explicit diagnostic details/help view when it helps troubleshooting.
 - Если добавляешь новую сущность — предпочитай новый файл вместо наращивания огромных, чтобы не терять контекст и не усложнять правки.
 - **Swift 6 baseline.** Enforce strict `Sendable`, actor isolation, modern concurrency.
+- **Интеграция SDK.** Строить интеграцию на документированных публичных API закреплённой версии. Сохранять согласованное поведение продукта; прежнее устройство Valdis само по себе не требует совместимости. Если штатный API не выражает продуктовое требование, показать конкретное расхождение и согласовать решение до реализации обхода или изменения требования.
 - **Dependency integrity.** Полный запрет на патчи сторонних библиотек: не изменять их source/manifests в SwiftPM checkout или cache, не применять сохранённые патчи/build hooks и не подменять dependency модифицированным fork/vendor copy. Использовать неизменённый upstream; несовместимость сначала разбирать на границе интеграции, не исправлять правкой библиотеки.
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.
 - **Review stale code.** During review, look for APIs, fields, reducers, or helpers that are no longer referenced after the change. Call them out explicitly in the review comment (e.g. "this looks unused now — can we remove it or mark it deprecated?"). Prefer removal over keeping dead code.
@@ -27,15 +28,14 @@
 - **Platforms.** Target **macOS 15** / **iOS 18** or newer. Do not use APIs deprecated before these.
 - **Tests.** Follow `docs/tests.md` for Swift 6 testing rules (concurrency, TCA clients, event streams, and checklists).
 - **Test dependencies.** Сторонние зависимости подключать только к основному target `Valdis`. `ValdisTests` использует зависимости host-приложения через `Allow Testing Host Application APIs`; не добавлять в тестовый target package/product dependencies и отдельную линковку сторонних frameworks/libraries. Прямой `import` стороннего модуля в тестовом Swift-файле не является основанием для добавления зависимости в target.
-- **Tests/builds.** Запускать тесты, `xcodebuild`, `make test`, `make stest` и любые другие build/test команды только после явной просьбы пользователя для текущего шага. Агент никогда не запускает их самостоятельно после правок. Предыдущая просьба о тестах не распространяется на последующие изменения, а требование skill запустить тесты не отменяет это repo-level правило. Xcode в этом репозитории нестабилен.
+- **Tests/builds.** Агент может самостоятельно запускать и повторять тесты в рамках текущей задачи: после правок — затронутые тесты, для приёмки этапа — согласованный набор. Отдельное подтверждение на каждый прогон не требуется. Это разрешение включает сборку для тестов; отдельные сборки — по просьбе пользователя.
 - **Acceptance (global).** Build is clean; follows rules below; conforms to sections by role.
 - **Changelog.** Обновляй `docs/CHANGELOG.md` только после завершения задачи (задача = md-файл в `docs/tasks`) или если я явно попрошу; формат прежний: дата/время, заголовок, короткое описание, новые записи сверху.
 - Когда делаешь таску с чекбоксами и я говорю "commit", это значит что таска прошла ревью и её можно пометить как выполненную
 - При реализации каждого чекбокса сразу отмечай его выполненным в задаче.
-- **Tests.** Если пользователь явно попросил запустить тесты, запускаем через `xcodebuild` (например, `make test`), а не через `swift test`.
-- **Tests.** Быстрые команды: `make test` (xcodebuild, предпочитаем) и `make stest` (swift test, только если явно попросили).
+- **Tests.** Запускать тесты только через `xcodebuild test` или `make test`, который вызывает `xcodebuild test`.
 - **Tests.** При запуске тестов через агента задавать таймаут минимум 60 секунд.
-- **Tests.** Если пользователь явно попросил `xcodebuild`, запускать вне песочницы: не тратить ход на sandbox-прогон, потому что для этого repo он стабильно упирается в Xcode/SwiftPM caches и permissions.
+- **Tests.** Запускать `xcodebuild` вне песочницы: не тратить ход на sandbox-прогон, потому что для этого repo он стабильно упирается в Xcode/SwiftPM caches и permissions.
 
 ---
 

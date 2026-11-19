@@ -12,13 +12,39 @@ extension CapabilitySessionRegistry {
         return await resolveSession(from: entry)
     }
 
-    func ensureLlmConnection(snapshot: ProviderSnapshot?) async throws {
-        guard let provider = snapshot else {
-            await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: false)
-            return
+    func ensureLlmConnection(snapshot: ProviderSnapshot?, reconnect: Bool = false) async throws {
+        selectedLlmProvider = snapshot
+        if reconnect { pendingLlmReconnect = snapshot }
+        if let transition = ensureSessionTasks[.llm] { return try await transition.value }
+        let transition = Task<Void, Error> { () async throws -> Void in
+            defer { ensureSessionTasks[.llm] = nil }
+            var target: ProviderSnapshot?
+            repeat {
+                target = selectedLlmProvider
+                let reset = target != nil && pendingLlmReconnect == target
+                pendingLlmReconnect = nil
+                await applyLlmSelection(target, reconnect: reset)
+                // Concurrent recoveries for the same selection share this attempt.
+                if reset, pendingLlmReconnect == target { pendingLlmReconnect = nil }
+            } while target != selectedLlmProvider || pendingLlmReconnect != nil
         }
-        
-        if let issue = getPreflightIssue(provider: provider) {
+        ensureSessionTasks[.llm] = transition
+        try await transition.value
+    }
+
+    private func applyLlmSelection(_ target: ProviderSnapshot?, reconnect: Bool) async {
+        await llmDrain?.value
+        guard target == selectedLlmProvider else { return }
+        let issue = target.flatMap(getPreflightIssue)
+        if issue == nil, let current = llmConnection, current.snapshot == target {
+            guard reconnect else { return }
+            let state = await sessionStateRegistry.currentState(for: .llm)
+            guard target == selectedLlmProvider, state.phase != .connected else { return }
+        }
+        await teardownLlmConnection(reason: reconnect ? .explicitReset : .selectionChanged, transitioningToNewProvider: target != nil)
+        // Both selection and provider-settings observers can replace the target while the old session drains.
+        guard let provider = target, provider == selectedLlmProvider else { return }
+        if let issue {
             switch issue {
             case .skip(let reason):
                 await skipLlmConnection(provider: provider, reason: reason)
@@ -28,13 +54,10 @@ extension CapabilitySessionRegistry {
             return
         }
 
-        if let current = llmConnection, current.snapshot == provider { return }
-
-        await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
         await createLlmSession(snapshot: provider)
     }
 
-    func createLlmSession(snapshot: ProviderSnapshot) async {
+    private func createLlmSession(snapshot: ProviderSnapshot) async {
         logger.info(
             "Starting LLM connection",
             metadata: [
@@ -95,7 +118,6 @@ extension CapabilitySessionRegistry {
                 "reason": .string(reason)
             ]
         )
-        await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
         emitEvent(.activeProviderChanged(capability: .llm, provider: provider))
         await sessionStateRegistry.updateState(for: .llm) { state in
             state.provider = provider
@@ -117,7 +139,6 @@ extension CapabilitySessionRegistry {
                 "message": .string(failure.displayMessage)
             ]
         )
-        await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
         emitEvent(.activeProviderChanged(capability: .llm, provider: provider))
         await sessionStateRegistry.updateState(for: .llm) { state in
             state.provider = provider
@@ -272,11 +293,11 @@ extension CapabilitySessionRegistry {
 
         guard snapshot.connectionType != .serverBacked else { return }
 
-        stopTransportObserver(for: .llm)
-        llmConnection = nil
-        await session.teardown()
-        await schedulePeriodicProbe(for: .llm, immediate: false)
-
+        guard isCurrentEntry(llmConnection, matching: session, snapshot: snapshot) else { return }
+        await retireLlmConnection { registry, _ in
+            await session.teardown()
+            await registry.schedulePeriodicProbe(for: .llm, immediate: false)
+        }
         try? await ensureSession(for: .llm)
     }
 
@@ -417,20 +438,16 @@ extension CapabilitySessionRegistry {
             return
         }
 
-        stopTransportObserver(for: .llm)
-        llmConnection = nil
-        await session.teardown()
+        guard isCurrentEntry(llmConnection, matching: session, snapshot: snapshot) else { return }
         let rawMessage = rawErrorMessage(from: error)
-        await sessionStateRegistry.updateState(for: .llm) { state in
-            state.phase = .failed
-            state.failure = SessionFailure(
-                reason: .networkLost,
-                message: rawMessage,
-                occurredAt: .now,
-                appError: appError
-            )
+        await retireLlmConnection { registry, _ in
+            await session.teardown()
+            await registry.sessionStateRegistry.updateState(for: .llm) { state in
+                state.phase = .failed
+                state.failure = SessionFailure(reason: .networkLost, message: rawMessage, occurredAt: .now, appError: appError)
+            }
+            await registry.schedulePeriodicProbe(for: .llm, immediate: false)
         }
-        await schedulePeriodicProbe(for: .llm, immediate: false)
     }
 
     func teardownLlmConnection(
@@ -439,9 +456,29 @@ extension CapabilitySessionRegistry {
         failureMessage: String? = nil,
         failureAppError: AppError? = nil
     ) async {
+        await retireLlmConnection { registry, entry in
+            await registry.finishLlmTeardown(entry, reason: reason, transitioningToNewProvider: transitioningToNewProvider,
+                                             failureMessage: failureMessage, failureAppError: failureAppError)
+        }
+    }
+
+    private func retireLlmConnection(
+        _ finish: @escaping @Sendable (isolated CapabilitySessionRegistry, ConnectionEntry<LlmSession>) async -> Void
+    ) async {
+        if let llmDrain { return await llmDrain.value }
         guard let entry = llmConnection else { return }
         stopTransportObserver(for: .llm)
         llmConnection = nil
+        let drain = Task<Void, Never> { () async -> Void in
+            defer { llmDrain = nil }
+            await finish(self, entry)
+        }
+        llmDrain = drain
+        await drain.value
+    }
+
+    private func finishLlmTeardown(_ entry: ConnectionEntry<LlmSession>, reason: SessionDisconnectReason,
+                                   transitioningToNewProvider: Bool, failureMessage: String?, failureAppError: AppError?) async {
         if reason == .networkLost {
             await schedulePeriodicProbe(for: .llm, immediate: false)
         } else if transitioningToNewProvider == false {
@@ -468,7 +505,8 @@ extension CapabilitySessionRegistry {
         } else if let session = try? await entry.sessionTask.value {
             await session.teardown()
         }
-        if transitioningToNewProvider == false {
+        let selectionCleared = selectedLlmProvider == nil && (reason == .selectionChanged || reason == .explicitReset)
+        if !transitioningToNewProvider || selectionCleared {
             await sessionStateRegistry.updateState(for: .llm) { state in
                 state.phase = .idle
                 state.provider = nil

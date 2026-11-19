@@ -72,7 +72,7 @@ final class OverflowRetryTests: XCTestCase {
             params: nil
         )
 
-        let systemPrompts = await runner.makeSystemPrompts(
+        let systemPrompts = await runner.promptContext.makeSystemPrompts(
             request: request,
             provider: provider,
             mode: .text,
@@ -83,7 +83,7 @@ final class OverflowRetryTests: XCTestCase {
             PromptChunk(role: .system, content: "APPLE_TEXT_PROMPT")
         ])
 
-        let instructions = await runner.makeInstructions(
+        let instructions = runner.promptContext.makeInstructions(
             systemPrompts: systemPrompts ?? [],
             summaryText: "SUMMARY_NEW"
         )
@@ -134,7 +134,7 @@ final class OverflowRetryTests: XCTestCase {
             params: nil
         )
 
-        let systemPrompts = await runner.makeSystemPrompts(
+        let systemPrompts = await runner.promptContext.makeSystemPrompts(
             request: request,
             provider: provider,
             mode: .text,
@@ -184,7 +184,7 @@ final class OverflowRetryTests: XCTestCase {
             tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
         )
 
-        let systemPrompts = await runner.makeSystemPrompts(
+        let systemPrompts = await runner.promptContext.makeSystemPrompts(
             request: request,
             provider: provider,
             mode: .text,
@@ -232,7 +232,7 @@ final class OverflowRetryTests: XCTestCase {
             state: .idle
         )
 
-        await runner.persistSummaryCheckpoint(
+        await runner.promptContext.persistSummaryCheckpoint(
             conversationId: conversationId,
             text: "  SUMMARY  "
         )

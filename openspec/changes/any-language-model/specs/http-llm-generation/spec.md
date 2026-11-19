@@ -19,6 +19,12 @@ The integration SHALL treat the unmodified SDK's documented public contracts as 
 - **THEN** the developer first re-examines the application integration and API selection without modifying the SDK
 - **AND** any unresolved application requirement is raised for agreement rather than silently weakened or treated as authorization for a library patch
 
+#### Scenario: A legacy tool schema differs from the SDK representation
+- **WHEN** Valdis advertises a tool to AnyLanguageModel
+- **THEN** it registers the tool through `LanguageModelSession` using the SDK's `Tool` and `GenerationSchema` APIs; the SDK encodes the provider request
+- **AND** it SHALL NOT inject `tools` through `extraBody` or rewrite the HTTP body to reproduce a legacy representation
+- **AND** if the SDK cannot express a required schema constraint, the mismatch SHALL be raised explicitly rather than silently dropping the constraint
+
 #### Scenario: A library modification is proposed
 - **WHEN** a proposal would change SDK source or manifests, use a patched fork/vendor copy or apply a build-time dependency patch
 - **THEN** it is rejected, including after documentation review; the library remains unmodified
@@ -65,7 +71,12 @@ Requests SHALL preserve the configured Base URL path prefix and selected model i
 - **AND** trailing slashes do not duplicate separators or version segments
 
 ### Requirement: Generation receives complete non-streaming responses
-Each generation step SHALL request and process one complete JSON response without SSE, token streaming or a streaming workaround. Tool continuation SHALL be a separate non-streaming request after application tool results arrive. Internal application events SHALL NOT cause partial model output to be treated as a completed response.
+Local chat and WebSocket-originated chat SHALL use the same host-side HTTP generation path without `InferenceRunner`. One SDK `respond` SHALL drive the entire turn, including separate non-streaming HTTP requests for tool rounds. Each request SHALL process one complete JSON response without SSE or token streaming. Realtime commands and events SHALL keep their existing wire contract; Apple/on-device generation SHALL keep its existing runner path.
+
+#### Scenario: Realtime chat needs a client tool
+- **WHEN** the host receives a chat request over WebSocket and its HTTP provider requests a tool on the connected client
+- **THEN** Valdis delivers the call to that client and returns its actual result to the same SDK turn
+- **AND** the SDK continues on the host and the client receives the chat events and one final answer, without initiating another inference turn
 
 #### Scenario: Complete response
 - **WHEN** the endpoint returns a valid full response
@@ -160,16 +171,21 @@ Every new response SHALL use the application's prepared instructions, history, s
 - **THEN** the request preserves their message association and includes each selected image once
 
 ### Requirement: The application owns tool execution
-Generation SHALL return tool calls with their original identifiers, names and JSON arguments to the application's tool executor. The generation library SHALL NOT execute client, local or MCP tools or request the next round before application tool results are supplied. Leading assistant text SHALL be retained.
+Generation SHALL return tool calls with their original identifiers, names and JSON arguments to the application's tool executor. Valdis SHALL execute local, client and MCP tools under its existing policies. The SDK SHALL continue the turn only when Valdis supplies the actual results via `.provideOutput`; it SHALL NOT invoke the tools a second time. On completion, the application SHALL persist one assistant message with the full answer, including any assistant text from tool rounds exactly once.
 
 #### Scenario: Multiple tools follow assistant text
 - **WHEN** a full response contains leading text followed by two tool calls
-- **THEN** the text and both calls are delivered in their original order
-- **AND** the library performs no tool side effect or continuation request
+- **THEN** the application receives both calls in their original order
+- **AND** each call executes once in the application; the SDK sends no continuation request until both results are available
+
+#### Scenario: Two tool calls share an identifier in one response
+- **WHEN** two tool calls in the same response have the same provider call ID
+- **THEN** Valdis reports an `AppError` before executing either call and sends no continuation request
+- **AND** for Responses the identifier of a `function_call` is its `call_id`, independent of its output item `id`
 
 #### Scenario: Tool arguments are invalid
-- **WHEN** a model returns invalid tool arguments
-- **THEN** generation fails explicitly without executing the tool using substituted empty arguments
+- **WHEN** a complete response contains malformed or truncated tool arguments, even if the SDK could repair them
+- **THEN** Valdis reports an `AppError` before executing any tool from that response and no continuation request is sent
 
 ### Requirement: Tool continuation preserves round context
 Continuation SHALL send previous calls and real application outputs exactly once, preserving identifiers, leading text and protocol-required reasoning metadata. It SHALL add no synthetic user message or fabricated tool output. Continuation state SHALL belong only to the active response and endpoint.
@@ -194,9 +210,52 @@ Transport, HTTP and decoding failures SHALL use the application's error contract
 - **WHEN** an endpoint returns truncated JSON, an error envelope or a response missing required result data
 - **THEN** the application receives an explicit failure rather than a fabricated assistant message
 
-#### Scenario: Cancel before tool continuation
-- **WHEN** a response is cancelled while waiting for a tool result
-- **THEN** no continuation request or completed assistant message is produced and response-scoped state is released
+#### Scenario: Fatal tool failure versus recoverable result
+- **WHEN** the first of two calls fails fatally under the application's tool policy
+- **THEN** Valdis reports failure, does not start the second tool and sends no continuation or successful terminal event
+- **AND** a recoverable tool error, when the policy defines it as an output, is returned to the model under the original call ID instead
+
+### Requirement: HTTP turn lifecycle
+The same host-side rules SHALL apply to local and WebSocket requests. The conversation SHALL decide whether to admit a turn, when to read its history and whether its final answer may be published. These decisions belong to the conversation across provider changes. The registry SHALL own connection selection and phase; each `LlmSession` SHALL own the work bound to its connection. The SDK session drives generation and tool rounds for one admitted turn.
+
+#### Scenario: Stop while an admitted turn is waiting for its session
+- **WHEN** the conversation receives Stop before turn A obtains its session
+- **THEN** a later session or acquisition error for A produces no generation request, assistant message or conversation error
+- **AND** a new turn admitted after Stop can proceed independently of A
+
+#### Scenario: A replacement obtains its session before the earlier turn
+- **WHEN** turn A is waiting for its session and the conversation accepts replacement B
+- **THEN** a late session or acquisition error for A cannot send a generation request, cancel B or publish an error for B
+
+#### Scenario: Stop or replace a turn before publication starts
+- **WHEN** Stop cancels turn A, or turn B replaces A, during preparation, generation or a tool wait
+- **THEN** A releases its work without saving a final answer, starting another tool or sending another HTTP request
+- **AND** a late result for A cannot publish an event or change the state of B
+
+#### Scenario: A new turn arrives during final publication
+- **WHEN** the conversation has accepted A's final answer for publication and B arrives, even before the first storage write for A
+- **THEN** A's successful publication saves one answer, emits one creation event and finishes its terminal state update before B enters `streaming`
+- **AND** B reads the committed history after publication; its outgoing prompt reflects A's saved answer under the normal context policy
+
+#### Scenario: Edit a question while its answer is being published
+- **WHEN** the user edits a question after its original answer was accepted for publication but before it was saved
+- **THEN** the edit waits for that conversation's publication before updating the question and marking later messages deleted
+- **AND** the next prompt contains the edited question and excludes the answer to the original text
+
+#### Scenario: Delete a conversation with active or waiting turns
+- **WHEN** deletion of a conversation starts
+- **THEN** that conversation closes admission before waiting for any turn or publication; queued turns and running turns that have not started publication are cancelled
+- **AND** deletion waits for any already accepted publication to finish before removing the messages
+- **AND** a turn arriving during deletion is rejected, even if it uses a newly connected provider; it is not queued for later and sends no generation request or assistant message
+
+#### Scenario: Switch connections while a turn is in flight
+- **WHEN** the user changes provider, including editing the new provider's settings while the old connection is closing
+- **THEN** the retiring session accepts no new work, cancels unfinished generation and waits for its work, including accepted publication, to finish before the registry connects the latest selection
+- **AND** a late tool result from the retired connection cannot continue a turn on either connection
+
+#### Scenario: Reconnect overlaps an ordinary connection check
+- **WHEN** recovery requests a reconnect for a persistent LLM connection while an ordinary check for the same selection is already running
+- **THEN** after the check, the registry uses the current selection and phase: it reconnects the still-selected provider if recovery is still needed, and leaves an already recovered connection in place
 
 ### Requirement: Existing HTTP connections migrate without losing identity
 Migration SHALL map existing Anthropic connections to `anthropic` and other HTTP LLM connections to `completions`. It SHALL preserve IDs, aliases, credential references and values, selected connections/models, model parameters and conversation data. URL conversion SHALL retain the previous effective endpoint's host and prefix while adapting its protocol path.

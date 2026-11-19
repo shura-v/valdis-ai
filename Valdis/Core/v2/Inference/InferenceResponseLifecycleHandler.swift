@@ -2,6 +2,8 @@ import Foundation
 import Logging
 
 protocol InferenceResponseLifecycleHandling: Sendable {
+    var ephemeralStateStore: any InferenceResponseEphemeralStateStoring { get }
+
     func consume(
         events: AsyncStream<InferenceEvent>,
         request: InferenceRequest,
@@ -51,6 +53,8 @@ struct InferenceResponseLifecycleHandler: InferenceResponseLifecycleHandling, Se
                 responseId: responseId
             )
         }
+        // A superseded stream finishes without a terminal conversation event.
+        await ephemeralStateStore.clear(responseID: responseId)
     }
 
     func handle(

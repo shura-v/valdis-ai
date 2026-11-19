@@ -416,7 +416,7 @@ func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem {
         conversations: conversationsClient,
         conversationDeletion: conversationDeletionClient,
         eventEmitter: eventEmitter,
-        runtimeStore: runtimeStore,
+        withConversationDeletion: localFacetActor.withConversationDeletion,
         dateProvider: .live
     )
 

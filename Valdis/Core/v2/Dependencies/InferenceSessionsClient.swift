@@ -53,29 +53,6 @@ extension InferenceSessionsClient {
         observeStream(capability, replayCurrent)
     }
 
-    func withActiveSession(
-        capability: Capability,
-        _ body: @Sendable @escaping (SessionState) async throws -> Void
-    ) async throws {
-        try await withSession(capability) { _, state in
-            try await body(state)
-        }
-    }
-
-    func withActiveSession<R: Sendable>(
-        capability: Capability,
-        _ body: @Sendable @escaping (SessionState) async throws -> R
-    ) async throws -> R {
-        let box = InferenceSessionResultBox<R>()
-        try await withSession(capability) { _, state in
-            await box.run {
-                try await body(state)
-            }
-        }
-        let fallbackState = await current(capability)
-        return try await box.resolve(capability: capability, fallbackState: fallbackState)
-    }
-
     func withActiveLlmSession(
         capability: Capability,
         _ body: @Sendable @escaping (LlmSession) async throws -> Void

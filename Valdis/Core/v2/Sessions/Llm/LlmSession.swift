@@ -9,6 +9,15 @@ actor LlmSession {
     private let conversationsFacet: LlmConversationsFacet?
     private let conversationQueue: ConversationOperationQueue?
     private let sharedTransport: (any TransportConnection)?
+    private struct HttpTurn {
+        enum Phase { case running, superseded, publishing }
+        let conversationID: UUID
+        let responseID: UUID
+        let task: Task<Void, Never>
+        var phase = Phase.running
+    }
+    private var httpTurns: [UUID: HttpTurn] = [:]
+    private var isTornDown = false
 
     init(
         snapshot: ProviderSnapshot,
@@ -56,7 +65,15 @@ actor LlmSession {
     }
 
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        try await capability.createResponseEvents(request)
+        guard capability is HttpLlmCapability else { return try await capability.createResponseEvents(request) }
+        let (stream, events) = AsyncStream<InferenceEvent>.makeStream()
+        defer { events.finish() }
+        try await runHttpTurn(conversationID: request.conversationID, responseID: request.responseID) { http, _ in
+            try await http.complete(request, executeTool: nil)
+        } finish: { event in
+            if let event { events.yield(event) }
+        }
+        return stream
     }
 
     func continueResponseEventsAfterToolResults(
@@ -78,8 +95,20 @@ actor LlmSession {
         try await capability.resumeResponseEvents(request)
     }
 
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        try await capability.cancelResponse(cancellation)
+    func cancelResponse(_ cancellation: LlmResponseCancellation, waitForPublication: Bool = false) async throws {
+        if capability is HttpLlmCapability {
+            for turn in httpTurns.values where turn.conversationID == cancellation.conversationID && turn.responseID == cancellation.responseID && turn.phase == .running {
+                turn.task.cancel()
+            }
+            // A queued replacement may already own the response ID while its predecessor is still publishing.
+            if waitForPublication, let publication = httpTurns.values.first(where: {
+                $0.conversationID == cancellation.conversationID && $0.phase == .publishing
+            })?.task {
+                await publication.value
+            }
+        } else {
+            try await capability.cancelResponse(cancellation)
+        }
     }
 
     func summarize(
@@ -193,7 +222,21 @@ actor LlmSession {
         return result
     }
 
+    func discardHttpTurns(for conversationID: UUID) async {
+        let turns = httpTurns.filter { $0.value.conversationID == conversationID }
+        for (id, turn) in turns where turn.phase != .publishing {
+            httpTurns[id]?.phase = .superseded
+            turn.task.cancel()
+        }
+        // A committed publication must finish before its persisted messages are deleted.
+        for turn in turns.values { await turn.task.value }
+    }
+
     func teardown() async {
+        isTornDown = true
+        let turns = Array(httpTurns.values)
+        for turn in turns where turn.phase != .publishing { turn.task.cancel() }
+        for turn in turns { await turn.task.value }
         if let transport = sharedTransport {
             await transport.shutdown()
         }
@@ -209,3 +252,59 @@ actor LlmSession {
 }
 
 extension LlmSession: LlmSummarizer {}
+
+extension LlmSession {
+    func runHttpTurn(
+        conversationID: UUID, responseID: UUID, now: @escaping @Sendable () -> Date = { Date() },
+        generate: @escaping @Sendable (HttpLlmCapability, UUID) async throws -> InferenceEvent,
+        finish: @escaping @Sendable (InferenceEvent?) async -> Void
+    ) async throws {
+        guard !isTornDown else { throw CancellationError() }
+        guard let http = capability as? HttpLlmCapability else { throw AppError(code: .provider(.capabilityUnavailable)) }
+        let inferenceID = UUID()
+        var publication: Task<Void, Never>?
+        for (id, turn) in httpTurns where turn.conversationID == conversationID {
+            switch turn.phase {
+            case .running:
+                httpTurns[id]?.phase = .superseded
+                turn.task.cancel()
+            case .publishing: publication = turn.task
+            case .superseded: break
+            }
+        }
+        let task = Task<Void, Never> { [publication] () async -> Void in
+            defer { httpTurns[inferenceID] = nil }
+            // Once a terminal event is committed, finish publishing it before the next turn enters streaming.
+            await publication?.value
+            guard let turn = httpTurns[inferenceID], turn.phase == .running else { return }
+            let store = http.runtimeStore
+            await store.setActive(conversationId: conversationID, inferenceId: inferenceID, responseID: responseID, task: turn.task)
+            func cancelled() -> InferenceEvent {
+                .cancelled(.init(conversationID: conversationID, responseID: responseID, updatedAt: now()))
+            }
+            let terminal: InferenceEvent
+            do {
+                try Task.checkCancellation()
+                terminal = try await generate(http, inferenceID)
+            } catch {
+                let error = AppError.from(error)
+                if Task.isCancelled || error.code == .inference(.cancelled) {
+                    terminal = cancelled()
+                } else {
+                    var details = error.details?.entries ?? [:]
+                    details["app_error_code"] = error.code.stableCode
+                    terminal = .failed(.init(conversationID: conversationID, responseID: responseID, error: .init(message: error.userFacingMessage, details: details), updatedAt: now()))
+                }
+            }
+            if await store.matches(conversationId: conversationID, inferenceId: inferenceID), httpTurns[inferenceID]?.phase == .running {
+                httpTurns[inferenceID]?.phase = .publishing
+                await finish(Task.isCancelled ? cancelled() : terminal)
+            } else {
+                await finish(nil)
+            }
+            await store.clear(conversationId: conversationID, inferenceId: inferenceID)
+        }
+        httpTurns[inferenceID] = HttpTurn(conversationID: conversationID, responseID: responseID, task: task)
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+    }
+}

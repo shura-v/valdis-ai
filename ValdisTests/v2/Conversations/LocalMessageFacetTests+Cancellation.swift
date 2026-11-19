@@ -3,6 +3,33 @@ import Vapor
 @testable import Valdis
 
 extension LocalMessageFacetTests {
+    func testStoppedTurnIgnoresLateSessionAcquisitionFailure() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage(), id = UUID()
+        try await storage.conversations.create(id: id, createdAt: Date(), state: .idle)
+        let waiting = expectation(description: "Ход ждёт подключения")
+        let release = AsyncStream<Void>.makeStream()
+        defer { release.continuation.finish() }
+        let facet = LocalMessageFacet(
+            conversationRepo: storage.conversations, messageRepo: storage.messages, inferenceRunner: InferenceRunnerStub(),
+            eventEmitter: TestEventEmitter(), runtimeStore: ConversationRuntimeStore(), dateProvider: .live,
+            inferenceSessions: .init(withSession: { _, _ in
+                waiting.fulfill()
+                var gate = release.stream.makeAsyncIterator()
+                _ = await gate.next()
+                throw AppError(code: .provider(.sessionUnavailable))
+            })
+        )
+        let turn = Task<Void, Error> { () async throws -> Void in
+            try await facet.startResponse(.init(conversationID: id, items: [], model: "fixture", params: nil, source: .ui))
+        }
+        await fulfillment(of: [waiting], timeout: 3)
+        await facet.cancelActiveInference(conversationId: id)
+        release.continuation.finish()
+        try await turn.value
+        let conversation = try await storage.conversations.snapshot(id)
+        XCTAssertEqual(conversation?.state, .idle)
+    }
+
     func testNewUserMessageCancelsActiveInference() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
