@@ -35,7 +35,8 @@ actor ConversationRuntimeStore {
     func setActive(
         conversationId: UUID,
         inferenceId: UUID,
-        responseID: UUID? = nil
+        responseID: UUID? = nil,
+        task: Task<Void, Never>? = nil
     ) {
         var context = contexts[conversationId] ?? Context()
         // Ensure we don't leak a previously running Task when starting a new inference.
@@ -43,7 +44,7 @@ actor ConversationRuntimeStore {
         context.inferenceId = inferenceId
         context.responseID = responseID
         context.skipTools = false
-        context.task = nil
+        context.task = task
         contexts[conversationId] = context
     }
 
@@ -58,8 +59,8 @@ actor ConversationRuntimeStore {
         return true
     }
 
-    func cancelInference(conversationId: UUID) {
-        guard var context = contexts[conversationId] else { return }
+    func cancelInference(conversationId: UUID, responseID: UUID? = nil) {
+        guard var context = contexts[conversationId], responseID == nil || responseID == context.responseID else { return }
         context.task?.cancel()
         context.task = nil
         updateContext(conversationId: conversationId, context: context)

@@ -110,6 +110,8 @@ actor CapabilitySessionRegistry {
     var observers: [UUID: AsyncStream<CapabilitySessionRegistryEvent>.Continuation] = [:]
     let sessionStateRegistry: CapabilitySessionStateRegistry
     var llmConnection: ConnectionEntry<LlmSession>?
+    var llmDrain: Task<Void, Never>?
+    var pendingLlmReconnect: ProviderSnapshot?
     var sttConnection: ConnectionEntry<SttSession>?
     var ttsConnection: ConnectionEntry<TtsSession>?
     var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]

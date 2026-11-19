@@ -560,7 +560,7 @@ extension InferenceRunner {
         guard let config = promptConfigResolver(request.session.provider, request.params) else {
             return nil
         }
-        let language = await resolvedPromptLanguage(for: request)
+        let language = await promptContext.resolvedPromptLanguage(for: request)
         return await promptOrchestrator.makeEnvelope(
             mode: mode,
             language: language,
@@ -570,13 +570,6 @@ extension InferenceRunner {
             config: config,
             provider: request.session.provider
         )
-    }
-
-    func resolvedPromptLanguage(for request: InferenceRequest) async -> String {
-        if let languageCode = request.languageCode?.nonEmpty {
-            return languageCode
-        }
-        return await languageResolver()
     }
 
     func promptAssemblyMode(for session: SessionState) -> PromptAssemblyMode {

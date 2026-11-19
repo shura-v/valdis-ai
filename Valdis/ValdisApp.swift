@@ -397,6 +397,8 @@ struct RealValdisApp: App {
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
                 inferenceRunner: inferenceRunner,
+                promptContext: inferenceRunner.promptContext,
+                toolExecution: .init(executor: toolExecutor, broker: clientToolExecutionBroker, tracker: toolExecutionStatusTracker),
                 eventEmitter: eventEmitter,
                 runtimeStore: runtimeStore,
                 dateProvider: .live,
@@ -423,7 +425,7 @@ struct RealValdisApp: App {
                 conversations: conversationsClient,
                 conversationDeletion: conversationDeletionClient,
                 eventEmitter: eventEmitter,
-                runtimeStore: runtimeStore,
+                withConversationDeletion: localMessageFacetActor.withConversationDeletion,
                 dateProvider: .live
             )
             let conversationCommands = ConversationCommandsClient.live(

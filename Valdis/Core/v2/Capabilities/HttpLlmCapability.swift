@@ -23,38 +23,48 @@ actor HttpLlmCapability {
     nonisolated let configuration: Configuration
     private let keychain: KeychainClient
     private let transport: any HTTPTransport
+    let runtimeStore: ConversationRuntimeStore
+    let attachmentBinaryResolver: AttachmentBinaryResolver
 
     init(
         configuration: Configuration,
         keychain: KeychainClient = .live,
-        transport: any HTTPTransport = makeDefaultTransport()
+        transport: any HTTPTransport = makeDefaultTransport(),
+        runtimeStore: ConversationRuntimeStore = ConversationRuntimeStore(),
+        attachmentBinaryResolver: AttachmentBinaryResolver = .init { _ in throw AttachmentBinaryResolverError.attachmentsRootUnavailable.appError }
     ) {
         self.configuration = configuration
         self.keychain = keychain
         self.transport = transport
+        self.runtimeStore = runtimeStore
+        self.attachmentBinaryResolver = attachmentBinaryResolver
     }
 
     func respond(
         modelID: String,
-        transcript: Transcript,
+        to envelope: PromptEnvelope,
         tools: [any Tool] = [],
+        executeTool: HttpLlmToolDelegate.Execute? = nil,
         params: LLMParams? = nil,
         extensions: Data? = nil
-    ) async throws -> LanguageModelSession.Response<String> {
+    ) async throws -> String {
         do {
             try Task.checkCancellation()
             let options = try generationOptions(params: params, extensions: extensions)
             let transport = try authorizedTransport()
             let model = try languageModel(modelID: modelID, apiKey: transport.apiKey, transport: transport)
-            let session = LanguageModelSession(model: model, tools: tools, transcript: transcript)
-            session.toolExecutionDelegate = StopBeforeToolExecution()
-            return try await model.respond(
-                within: session,
-                to: Prompt(""),
-                generating: String.self,
-                includeSchemaInPrompt: false,
-                options: options
-            )
+            guard tools.isEmpty || executeTool != nil else {
+                throw AppError(code: .inference(.toolExecutionUnavailable))
+            }
+            let turn = try await prepare(envelope)
+            try Task.checkCancellation()
+            let session = LanguageModelSession(model: model, tools: tools, transcript: turn.history)
+            let delegate = HttpLlmToolDelegate(names: Set(tools.map(\.name)), execute: executeTool)
+            session.toolExecutionDelegate = delegate
+            let response = try await session.respond(to: turn.text, images: turn.images, options: options)
+            if let error = await delegate.stopReason { throw error }
+            try Task.checkCancellation()
+            return response.content
         } catch let error as HTTPTransportError {
             let code: AppErrorCode = error.kind == .decodingError
                 ? .inference(.decodingFailure) : .provider(.invalidResponse)
@@ -99,8 +109,8 @@ actor HttpLlmCapability {
             }
         }
         let controlledFields: Set<String> = [
-            "model", "stream", "messages", "input", "instructions", "tools", "tool_choice",
-            "parallel_tool_calls", "previous_response_id", "conversation", "temperature",
+            "model", "stream", "messages", "input", "instructions", "system", "prompt", "store",
+            "tools", "tool_choice", "functions", "function_call", "mcp_servers", "parallel_tool_calls", "previous_response_id", "conversation", "temperature",
             "max_tokens", "max_completion_tokens", "max_output_tokens", "n"
         ]
         if let field = body.keys.sorted().first(where: controlledFields.contains) {
@@ -109,6 +119,15 @@ actor HttpLlmCapability {
         var options = GenerationOptions(temperature: temperature, maximumResponseTokens: outputTokens)
         switch configuration.apiType {
         case .completions, .responses:
+            if configuration.apiType == .responses {
+                // Stateless continuation must request encrypted reasoning to replay it.
+                guard let include = (body["include"] ?? .array([])).arrayValue,
+                      include.allSatisfy({ $0.stringValue != nil }) else {
+                    throw AppError(code: .inference(.invalidRequest), details: .init(["field": "include"]))
+                }
+                let reasoning = AnyLanguageModel.JSONValue.string("reasoning.encrypted_content")
+                if !include.contains(reasoning) { body["include"] = .array(include + [reasoning]) }
+            }
             options[custom: OpenAILanguageModel.self] = .init(
                 store: configuration.apiType == .responses ? false : nil,
                 extraBody: body
@@ -117,12 +136,6 @@ actor HttpLlmCapability {
             options[custom: AnthropicLanguageModel.self] = .init(extraBody: body)
         }
         return options
-    }
-
-    private struct StopBeforeToolExecution: ToolExecutionDelegate {
-        func toolCallDecision(for toolCall: Transcript.ToolCall, in session: LanguageModelSession) async -> ToolExecutionDecision {
-            .stop
-        }
     }
 
     nonisolated func languageModel(

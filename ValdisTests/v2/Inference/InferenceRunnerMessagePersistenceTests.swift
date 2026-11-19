@@ -152,6 +152,26 @@ final class InferenceRunnerMessagePersistenceTests: XCTestCase {
         XCTAssertNil(clearedState)
     }
 
+    func testSupersededStreamReleasesOnlyItsOwnEphemeralState() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let states = InferenceResponseEphemeralStateStore()
+        let handler = InferenceResponseLifecycleHandler(
+            conversationRepo: storage.conversations, messageRepo: storage.messages, eventEmitter: CapturingEventEmitter(),
+            logger: .init(label: "InferenceRunnerMessagePersistenceTests"), titleGenerator: nil, ephemeralStateStore: states
+        )
+        let conversation = UUID(), old = UUID(), current = UUID()
+        let request = InferenceRequest(session: makeSessionState(provider: makeProviderSnapshot()), conversationId: conversation, model: "model", params: nil)
+        await states.applyTextDelta(.init(conversationID: conversation, responseID: current, text: "current", updatedAt: Date()))
+        let stream = AsyncStream<InferenceEvent> { events in
+            events.yield(.toolCall(.init(conversationID: conversation, responseID: old, toolCallID: UUID(), toolName: "weather", phase: .started, updatedAt: Date())))
+            events.finish()
+        }
+        await handler.consume(events: stream, request: request, responseId: old)
+        let released = await states.snapshot(responseID: old), retained = await states.snapshot(responseID: current)
+        XCTAssertNil(released)
+        XCTAssertEqual(retained?.accumulatedText, "current")
+    }
+
     func testLifecycleHandlerConsumesIntermediateEventsInOrderBeforeTerminalCompletion() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let eventEmitter = CapturingEventEmitter()

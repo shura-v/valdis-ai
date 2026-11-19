@@ -27,4 +27,4 @@ Testing
   - `LlmCapabilityFactory` instantiates `OpenAICompatibleLlmCapability` for the new snapshot,
   - setup submits and saves the bearer key/params (`OpenAICompatibleSetupFeature`),
   - chat completions succeed with patched headers (optional middleware expectations if behavior differs).
-Run `swift test` after wiring. Keep Apple Intelligence-dependent tests skip-aware as in `AppleFoundationLlmCapabilityTests`.
+Run `make test` after wiring. Keep Apple Intelligence-dependent tests skip-aware as in `AppleFoundationLlmCapabilityTests`.

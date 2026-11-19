@@ -41,7 +41,17 @@ struct HttpLlmTransport: HTTPTransport {
             guard contentType.hasPrefix("text/event-stream") == false else {
                 throw AppError(code: .provider(.invalidResponse), details: .init(["content_type": contentType]))
             }
-            return try await responseHandler(response, body)
+            guard request.method == .post else {
+                return try await responseHandler(response, body)
+            }
+            let data = try await body.collect()
+            try Task.checkCancellation()
+            try HttpLlmResponseValidation.validate(in: data, apiType: apiType)
+            let checkedBody = HTTPResponseBody(AsyncStream<Data> { continuation in
+                continuation.yield(data)
+                continuation.finish()
+            })
+            return try await responseHandler(response, checkedBody)
         }
     }
 }

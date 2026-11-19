@@ -122,7 +122,7 @@ final class LlmSessionTests: XCTestCase {
             conversations: conversationsClient,
             conversationDeletion: conversationDeletionClient,
             eventEmitter: NoopEventEmitter(),
-            runtimeStore: ConversationRuntimeStore(),
+            withConversationDeletion: { _, delete in try await delete() },
             dateProvider: .live
         )
         let commands = ConversationCommandsClient.live(
@@ -159,7 +159,7 @@ final class LlmSessionTests: XCTestCase {
             conversations: conversationsClient,
             conversationDeletion: conversationDeletionClient,
             eventEmitter: NoopEventEmitter(),
-            runtimeStore: ConversationRuntimeStore(),
+            withConversationDeletion: { _, delete in try await delete() },
             dateProvider: .live
         )
 

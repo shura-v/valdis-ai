@@ -65,7 +65,7 @@ extension InferenceRunner {
                         && snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedSummary
                 }
                 if alreadyPersisted == false {
-                    await persistSummaryCheckpoint(
+                    await promptContext.persistSummaryCheckpoint(
                         conversationId: request.conversationId,
                         text: trimmedSummary
                     )

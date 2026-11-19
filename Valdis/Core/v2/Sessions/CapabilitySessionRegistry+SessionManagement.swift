@@ -175,6 +175,12 @@ extension CapabilitySessionRegistry {
     }
 
     internal func ensureSession(for capability: Capability) async throws {
+        let connect: @Sendable () async throws -> Void
+        switch capability {
+        case .llm: return try await ensureLlmConnection(snapshot: selectedLlmProvider)
+        case .stt: connect = { try await self.ensureSttConnection(snapshot: self.selectedSttProvider) }
+        case .tts: connect = { try await self.ensureTtsConnection(snapshot: self.selectedTtsProvider) }
+        }
         let selectionAtStart = selectedProvider(for: capability)
         if ensureSessionTasks[capability] != nil,
             ensureSessionSelections[capability] != selectionAtStart
@@ -198,16 +204,7 @@ extension CapabilitySessionRegistry {
             return
         }
 
-        let task = Task<Void, Error> {
-            switch capability {
-            case .llm:
-                try await self.ensureLlmConnection(snapshot: self.selectedLlmProvider)
-            case .stt:
-                try await self.ensureSttConnection(snapshot: self.selectedSttProvider)
-            case .tts:
-                try await self.ensureTtsConnection(snapshot: self.selectedTtsProvider)
-            }
-        }
+        let task = Task<Void, Error> { try await connect() }
 
         ensureSessionTasks[capability] = task
         ensureSessionSelections[capability] = selectionAtStart
@@ -251,8 +248,8 @@ extension CapabilitySessionRegistry {
     ) async {
         switch capability {
         case .llm:
-            await teardownLlmConnection(reason: .explicitReset, transitioningToNewProvider: true)
-            await createLlmSession(snapshot: provider)
+            guard provider == selectedLlmProvider else { return }
+            try? await ensureLlmConnection(snapshot: provider, reconnect: true)
         case .stt:
             await teardownSttConnection(reason: .explicitReset, transitioningToNewProvider: true)
             await startSttConnection(snapshot: provider)

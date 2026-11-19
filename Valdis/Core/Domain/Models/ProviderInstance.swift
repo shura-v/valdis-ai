@@ -154,9 +154,9 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
             return ProviderDefaults.LLM.OpenAICompatible.isLocalKind(
                 params.openAICompatibleKind ?? ""
             ) == false
-        case .http, .anthropic:
+        case .anthropic:
             return true
-        case .ollama, .serverBacked, .apple, .whisper, .ttsKit:
+        case .http, .ollama, .serverBacked, .apple, .whisper, .ttsKit:
             return false
         }
     }

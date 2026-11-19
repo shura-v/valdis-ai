@@ -4,6 +4,8 @@ This document captures the current shape of Valdis’s inference pipeline after 
 
 > **Scope.** Covers both local (on-device) and server-backed inference flows, session/context management, realtime lifecycle, and recovery behaviour. See `../glossary.md` for the “server-backed” (aka host runtime) terminology. Anything called out as “TODO” is still open on the migration checklist.
 
+[Inference diagram: realtime and local chat](inference-paths.html). Both enter `LocalMessageFacet` and use the same `InferenceRunner` path to the HTTP provider. Only the realtime client crosses a WebSocket.
+
 ## Server-Backed Topology (primary scenario)
 
 - **Client/host split.** Server-backed mode exists for iPhone. The phone cannot run inference locally, so it connects (usually via Tailscale) to the user’s Mac.

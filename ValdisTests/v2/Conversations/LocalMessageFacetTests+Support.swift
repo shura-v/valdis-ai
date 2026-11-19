@@ -239,6 +239,12 @@ actor InferenceCancellationRecorder {
 }
 
 actor TestEventEmitter: RealtimeEventEmitting {
+    private let beforeMessageCreated: @Sendable (MessageDTO) async -> Void
+
+    init(beforeMessageCreated: @escaping @Sendable (MessageDTO) async -> Void = { _ in }) {
+        self.beforeMessageCreated = beforeMessageCreated
+    }
+
     private(set) var createdMessages: [MessageDTO] = []
     private(set) var stateChanges: [ConversationDTO] = []
     private(set) var errors: [String] = []
@@ -249,6 +255,7 @@ actor TestEventEmitter: RealtimeEventEmitting {
         _ dto: MessageDTO,
         conversationId _: UUID
     ) async throws {
+        await beforeMessageCreated(dto)
         createdMessages.append(dto)
     }
 
