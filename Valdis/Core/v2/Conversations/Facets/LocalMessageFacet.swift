@@ -11,6 +11,7 @@ actor LocalMessageFacet {
 
     private let conversationRepo: ConversationRepo
     private let messageRepo: MessageRepo
+    private let loadInferenceHistory: @Sendable (UUID) async throws -> [MessageSnapshot]
     private let inferenceRunner: InferenceRunning
     let promptContext: StatelessPromptContext?
     let toolExecution: ConversationToolExecution
@@ -32,11 +33,22 @@ actor LocalMessageFacet {
     private var latestRequests: [UUID: InferenceRequest] = [:]
 
     private struct Admission {
-        enum Turn { case waitingForSession, running, stopped }
+        enum Turn: Equatable { case waitingForSession, running, runningHttp, runningApple(Task<Void, Error>), stopped }
         var turns: [UInt64: Turn] = [:]
+        var httpStreamingOwner: UInt64?
 
         mutating func stopWaitingTurns(before limit: UInt64 = .max) {
             for (id, turn) in turns where id < limit && turn == .waitingForSession { turns[id] = .stopped }
+        }
+
+        mutating func stop() {
+            stopWaitingTurns()
+            for (id, turn) in turns {
+                if case let .runningApple(task) = turn {
+                    turns[id] = .stopped
+                    task.cancel()
+                }
+            }
         }
 
         var writers = 0
@@ -47,6 +59,7 @@ actor LocalMessageFacet {
     private var nextAdmission: UInt64 = 0
 
     private struct ActiveInference {
+        var admission: UInt64
         var responseID: UUID
         var sessionState: SessionState
         var session: LlmSession
@@ -69,12 +82,16 @@ actor LocalMessageFacet {
         titleGenerator: ConversationTitleGenerator? = nil,
         toolCatalog: ClientToolCatalogClient = .live(),
         mcpToolCatalog: MCPToolCatalogClient = .noop,
-        defaults: any DefaultsService = UserDefaultsService()
+        defaults: any DefaultsService = UserDefaultsService(),
+        loadInferenceHistory: (@Sendable (UUID) async throws -> [MessageSnapshot])? = nil
     ) {
         self.promptContext = promptContext
         self.toolExecution = toolExecution
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
+        self.loadInferenceHistory = loadInferenceHistory ?? { id in
+            try await messageRepo.orderedMessages(conversationId: id, tailLimit: 200, includeLatestSummary: true)
+        }
         self.inferenceRunner = inferenceRunner
         self.eventEmitter = eventEmitter
         self.runtimeStore = runtimeStore
@@ -144,7 +161,12 @@ actor LocalMessageFacet {
             throw AppError(code: .inference(.invalidRequest))
         }
 
-        await cancelActiveInferenceIfNeeded(for: request.conversationID, reason: .historyEdit)
+        let id = request.conversationID
+        try requireAdmission(for: id)
+        admissions[id, default: Admission()].writers += 1
+        defer { finishWrite(for: id) }
+
+        await cancelActiveInferenceIfNeeded(for: id, reason: .historyEdit)
 
         let now = dateProvider.now()
         guard let snapshot = try await messageRepo.snapshot(request.messageID) else {
@@ -225,7 +247,15 @@ actor LocalMessageFacet {
             "Stop inference requested",
             metadata: ["conversationId": .string(conversationId.uuidString)]
         )
-        admissions[conversationId]?.stopWaitingTurns()
+        admissions[conversationId]?.stop()
+        if let previous = activeInferences[conversationId], previous.sessionState.provider?.kind == .http,
+           admissions[conversationId]?.turns[previous.admission] == .stopped {
+            // Stop owns idle when the waiting replacement has already revoked its predecessor.
+            if await previous.session.supersedeHttpTurns(for: conversationId, responseID: previous.responseID) == nil {
+                await resetStreamingStateIfNeeded(conversationId: conversationId, supersededAdmission: previous.admission)
+            }
+            return
+        }
         let sessionPublishesTerminal = activeInferences[conversationId]?.sessionState.provider?.kind == .http
         await cancelActiveInferenceIfNeeded(for: conversationId)
         if !sessionPublishesTerminal {
@@ -235,6 +265,7 @@ actor LocalMessageFacet {
 
     func withConversationDeletion(_ id: UUID, delete: @escaping @Sendable () async throws -> Void) async throws {
         if let deletion = admissions[id]?.deletion { return try await deletion.value }
+        let revokedHttpStreaming = admissions[id]?.httpStreamingOwner != nil
         let deletion = Task<Void, Error> { () async throws -> Void in
             defer { admissions[id] = nil }
             let httpSession = activeInferences[id].flatMap { $0.sessionState.provider?.kind == .http ? $0.session : nil }
@@ -247,14 +278,16 @@ actor LocalMessageFacet {
             do {
                 try await delete()
             } catch {
-                if httpSession != nil {
+                if httpSession != nil || revokedHttpStreaming {
                     await resetStreamingStateIfNeeded(conversationId: id)
                 }
                 throw error
             }
         }
         admissions[id, default: Admission()].deletion = deletion
+        admissions[id]?.stop()
         admissions[id]?.turns.removeAll()
+        admissions[id]?.httpStreamingOwner = nil
         try await deletion.value
     }
 
@@ -303,6 +336,7 @@ actor LocalMessageFacet {
         nextAdmission += 1
         admissions[id, default: Admission()].turns[admission] = .waitingForSession
         defer {
+            if admissions[id]?.httpStreamingOwner == admission { admissions[id]?.httpStreamingOwner = nil }
             admissions[id]?.turns[admission] = nil
             removeIdleAdmission(for: id)
         }
@@ -318,6 +352,18 @@ actor LocalMessageFacet {
         guard turn == .waitingForSession else { return }
         // Only a request that will generate a response replaces earlier waiters; duplicate input is a no-op.
         admissions[id]?.stopWaitingTurns(before: admission)
+        // A replacement inherits streaming even if its predecessor finishes before it acquires a session.
+        if admissions[id]?.httpStreamingOwner != nil { admissions[id]?.httpStreamingOwner = admission }
+
+        let publication: Task<Void, Never>?
+        if let previous = activeInferences[id], previous.sessionState.provider?.kind == .http {
+            admissions[id]?.turns[previous.admission] = .stopped
+            publication = await previous.session.supersedeHttpTurns(for: id, responseID: previous.responseID)
+            guard let turn = admissions[id]?.turns[admission] else { throw CancellationError() }
+            guard turn == .waitingForSession else { return }
+        } else {
+            publication = nil
+        }
 
         do {
             try await inferenceSessions.withSession(.llm) { [weak self] session, state in
@@ -331,8 +377,13 @@ actor LocalMessageFacet {
                 )
             }
         } catch {
+            // Acquisition can fail before the new turn ever enters the session's publication queue.
+            if let publication { await publication.value }
             guard let turn = admissions[id]?.turns[admission] else { throw CancellationError() }
             if turn == .stopped { return }
+            if error is CancellationError, turn == .runningHttp, admissions[id]?.httpStreamingOwner == admission {
+                await resetStreamingStateIfNeeded(conversationId: id, httpStreamingOwner: admission)
+            }
             if let handled = error as? HandledConversationStateError {
                 throw handled.appError
             }
@@ -358,16 +409,20 @@ actor LocalMessageFacet {
 }
 
 extension LocalMessageFacet {
-    func prepareInferenceRequest(_ request: InferenceRequest, source: LocalMessageRequest) async throws -> InferenceRequest {
+    func prepareInferenceRequest(_ request: InferenceRequest, source: LocalMessageRequest, httpAdmission: UInt64? = nil) async throws -> InferenceRequest {
         try Task.checkCancellation()
         let conversationID = request.conversationId
         guard admissions[conversationID]?.deletion == nil else { throw CancellationError() }
+        if let httpAdmission {
+            guard admissions[conversationID]?.turns[httpAdmission] == .runningHttp else { throw CancellationError() }
+            admissions[conversationID]?.httpStreamingOwner = httpAdmission
+        }
         await updateConversationState(conversationId: conversationID, state: .streaming)
         try Task.checkCancellation()
         var prepared = request
         let history: [MessageSnapshot]
         do {
-            history = try await messageRepo.orderedMessages(conversationId: conversationID, tailLimit: 200, includeLatestSummary: true)
+            history = try await loadInferenceHistory(conversationID)
         } catch {
             guard !(error is CancellationError || error is AppError) else { throw error }
             try Task.checkCancellation()
@@ -599,7 +654,7 @@ private extension LocalMessageFacet {
     ) async throws {
         guard let turn = admissions[request.conversationID]?.turns[admission] else { throw CancellationError() }
         guard turn == .waitingForSession else { return }
-        admissions[request.conversationID]?.turns[admission] = .running
+        admissions[request.conversationID]?.turns[admission] = sessionState.provider?.kind == .http ? .runningHttp : .running
         admissions[request.conversationID]?.writers += 1
         defer { finishWrite(for: request.conversationID) }
         try validate(state: sessionState)
@@ -617,18 +672,19 @@ private extension LocalMessageFacet {
         }
 
         activeInferences[conversationId] = ActiveInference(
+            admission: admission,
             responseID: responseID,
             sessionState: sessionState,
             session: session
         )
         defer {
-            if activeInferences[conversationId]?.responseID == responseID {
+            if activeInferences[conversationId]?.admission == admission {
                 activeInferences.removeValue(forKey: conversationId)
             }
         }
 
         do {
-            var inferenceRequest = InferenceRequest(
+            let inferenceRequest = InferenceRequest(
                 session: sessionState,
                 conversationId: conversationId,
                 model: model,
@@ -644,17 +700,21 @@ private extension LocalMessageFacet {
                 clientTools: enrichedRequest.clientTools
             )
             if sessionState.provider?.kind == .http {
-                try await runHttpTurn(for: inferenceRequest, source: enrichedRequest, responseID: responseID, session: session)
+                try await runHttpTurn(for: inferenceRequest, source: enrichedRequest, responseID: responseID, session: session, admission: admission)
                 return
             }
-            inferenceRequest = try await prepareInferenceRequest(inferenceRequest, source: enrichedRequest)
-            let events = try await inferenceRunner.runEvents(inferenceRequest)
-            await inferenceEventHandler.consume(
-                events: events,
-                request: inferenceRequest,
-                responseId: responseID
-            )
+            if sessionState.provider?.kind == .apple {
+                let task = Task {
+                    let prepared = try await prepareInferenceRequest(inferenceRequest, source: enrichedRequest)
+                    try await inferenceRunner.run(prepared, lifecycleHandler: inferenceEventHandler)
+                }
+                admissions[conversationId]?.turns[admission] = .runningApple(task)
+                try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            } else {
+                try await runPreparedResponse(inferenceRequest, source: enrichedRequest, responseID: responseID)
+            }
         } catch {
+            if admissions[conversationId]?.turns[admission] == .stopped { return }
             guard let appError = appErrorForConversationState(from: error) else { throw error }
             logger.error(
                 "Inference runner failed",
@@ -669,6 +729,13 @@ private extension LocalMessageFacet {
             )
             throw HandledConversationStateError(appError: appError)
         }
+    }
+
+    func runPreparedResponse(_ request: InferenceRequest, source: LocalMessageRequest, responseID: UUID) async throws {
+        let prepared = try await prepareInferenceRequest(request, source: source)
+        let events = try await inferenceRunner.runEvents(prepared)
+        try Task.checkCancellation()
+        await inferenceEventHandler.consume(events: events, request: prepared, responseId: responseID)
     }
 
     func refreshStatefulSessionIfNeeded(
@@ -874,10 +941,12 @@ private extension LocalMessageFacet {
         }
     }
 
-    private func resetStreamingStateIfNeeded(conversationId: UUID) async {
+    private func resetStreamingStateIfNeeded(conversationId: UUID, supersededAdmission: UInt64? = nil, httpStreamingOwner: UInt64? = nil) async {
         do {
-            guard let snapshot = try await conversationRepo.snapshot(conversationId),
-                  snapshot.state == .streaming, activeInferences[conversationId] == nil else { return }
+            guard let snapshot = try await conversationRepo.snapshot(conversationId), snapshot.state == .streaming else { return }
+            if let httpStreamingOwner, admissions[conversationId]?.httpStreamingOwner != httpStreamingOwner { return }
+            if let active = activeInferences[conversationId], active.admission != supersededAdmission { return }
+            if supersededAdmission != nil, admissions[conversationId]?.turns.values.contains(.waitingForSession) == true { return }
             await updateConversationState(conversationId: conversationId, state: .idle)
         } catch {
             logger.error(

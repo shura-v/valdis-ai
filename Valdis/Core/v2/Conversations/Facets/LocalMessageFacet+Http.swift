@@ -1,7 +1,7 @@
 import Foundation
 
 extension LocalMessageFacet {
-    func runHttpTurn(for request: InferenceRequest, source: LocalMessageRequest, responseID: UUID, session: LlmSession) async throws {
+    func runHttpTurn(for request: InferenceRequest, source: LocalMessageRequest, responseID: UUID, session: LlmSession, admission: UInt64) async throws {
         guard let promptContext, let requestID = request.requestID else {
             throw AppError(code: .inference(.invalidRequest))
         }
@@ -11,7 +11,7 @@ extension LocalMessageFacet {
         let ids = idGenerator
         let handler = inferenceEventHandler
         try await session.runHttpTurn(conversationID: conversationID, responseID: responseID, now: now) { [self] http, inferenceID in
-            let request = try await prepareInferenceRequest(request, source: source)
+            let request = try await prepareInferenceRequest(request, source: source, httpAdmission: admission)
             let envelope = try await promptContext.prepare(request: request, session: session)
             try Task.checkCancellation()
             let input = LlmInferenceRequest(

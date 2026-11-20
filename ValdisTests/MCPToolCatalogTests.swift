@@ -371,6 +371,22 @@ final class MCPToolCatalogTests: XCTestCase {
         XCTAssertEqual(serverTools, [])
     }
 
+    func testEncodingSchemaPreservesNumericConstraintsOutsideIntRange() throws {
+        let minimum = Double(Int.min).nextDown
+        let maximum = -Double(Int.min)
+        let schema = JSONValue(mcpValue: .object([
+            "minimum": .double(minimum),
+            "maximum": .double(maximum),
+            "default": .int(42),
+            "multipleOf": .double(0.25)
+        ]))
+
+        let data = try schema.encodedData()
+        let numbers = try JSONDecoder().decode([String: Double].self, from: data)
+
+        XCTAssertEqual(numbers, ["minimum": minimum, "maximum": maximum, "default": 42, "multipleOf": 0.25])
+    }
+
     func testInvalidAndConflictingToolNamesStayInRowButAreNotAdvertised() async {
         let longName = String(repeating: "x", count: 61)
         let catalog = makeCatalog(

@@ -254,6 +254,21 @@ actor LlmSession {
 extension LlmSession: LlmSummarizer {}
 
 extension LlmSession {
+    /// Revoke only the observed predecessor on admission; its committed publication remains a barrier.
+    func supersedeHttpTurns(for conversationID: UUID, responseID: UUID? = nil) -> Task<Void, Never>? {
+        var publication: Task<Void, Never>?
+        for (id, turn) in httpTurns where turn.conversationID == conversationID {
+            switch turn.phase {
+            case .running where responseID == nil || responseID == turn.responseID:
+                httpTurns[id]?.phase = .superseded
+                turn.task.cancel()
+            case .publishing: publication = turn.task
+            default: break
+            }
+        }
+        return publication
+    }
+
     func runHttpTurn(
         conversationID: UUID, responseID: UUID, now: @escaping @Sendable () -> Date = { Date() },
         generate: @escaping @Sendable (HttpLlmCapability, UUID) async throws -> InferenceEvent,
@@ -262,17 +277,8 @@ extension LlmSession {
         guard !isTornDown else { throw CancellationError() }
         guard let http = capability as? HttpLlmCapability else { throw AppError(code: .provider(.capabilityUnavailable)) }
         let inferenceID = UUID()
-        var publication: Task<Void, Never>?
-        for (id, turn) in httpTurns where turn.conversationID == conversationID {
-            switch turn.phase {
-            case .running:
-                httpTurns[id]?.phase = .superseded
-                turn.task.cancel()
-            case .publishing: publication = turn.task
-            case .superseded: break
-            }
-        }
-        let task = Task<Void, Never> { [publication] () async -> Void in
+        let publication = supersedeHttpTurns(for: conversationID)
+        let task = Task<Void, Never> { () async -> Void in
             defer { httpTurns[inferenceID] = nil }
             // Once a terminal event is committed, finish publishing it before the next turn enters streaming.
             await publication?.value

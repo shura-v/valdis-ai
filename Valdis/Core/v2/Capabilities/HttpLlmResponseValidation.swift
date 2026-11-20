@@ -38,6 +38,9 @@ enum HttpLlmResponseValidation {
             hasAnswer = hasText(message["content"]) || hasText(message["refusal"])
             hasReasoning = hasText(message["reasoning"]) || hasText(message["reasoning_content"]) || message["reasoning_details"]?.arrayValue?.isEmpty == false
             let toolCalls = message["tool_calls"]?.arrayValue ?? []
+            if choice?["finish_reason"] == .string("tool_calls"), toolCalls.isEmpty {
+                throw AppError(code: .provider(.invalidResponse), details: .init(["finish_reason": "tool_calls"]))
+            }
             if choice?["finish_reason"] == .string("length"), !toolCalls.isEmpty {
                 throw AppError(code: .provider(.invalidResponse), details: .init(["finish_reason": "length"]))
             }
@@ -84,6 +87,9 @@ enum HttpLlmResponseValidation {
                 case "text" where hasText(block?["text"]): hasAnswer = true
                 default: continue
                 }
+            }
+            if root["stop_reason"] == .string("tool_use"), callIDs.isEmpty {
+                throw AppError(code: .provider(.invalidResponse), details: .init(["stop_reason": "tool_use"]))
             }
         }
         guard !callIDs.isEmpty || hasAnswer else {

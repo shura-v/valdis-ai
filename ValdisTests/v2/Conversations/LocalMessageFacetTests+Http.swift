@@ -1,4 +1,5 @@
 import Foundation
+import HTTPTypes
 import Logging
 import XCTest
 @testable import Valdis
@@ -273,6 +274,52 @@ extension LocalMessageFacetTests {
         let body = String(decoding: try XCTUnwrap(transport.requests.last?.body), as: UTF8.self)
         XCTAssertTrue(body.contains(revisedQuestion))
         XCTAssertFalse(body.contains(oldAnswer), "POST после правки содержит ответ на исходный вопрос")
+    }
+
+    func testCompletionsToolCallsWithoutCallsCannotSaveAnswer() async throws {
+        for calls in ["", #", "tool_calls": []"#] {
+            let response = #"{"id":"chat_1","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":"Checking both cities."\#(calls)}}]}"#
+            try await assertEmptyToolRoundFails(.completions, response: response)
+        }
+    }
+
+    func testAnthropicToolUseWithoutCallsCannotSaveAnswer() async throws {
+        for content in [#""content":[{"type":"text","text":"Checking both cities."}],"#, #""content":[],"#, ""] {
+            let response = #"{"id":"msg_1","type":"message","role":"assistant","model":"fixture-model",\#(content)"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}}"#
+            try await assertEmptyToolRoundFails(.anthropic, response: response)
+        }
+    }
+
+    private func assertEmptyToolRoundFails(_ apiType: LlmAPIType, response: String) async throws {
+        let transport = AnyLanguageModelFixtureTransport(responses: [response])
+        let provider = makeProviderSnapshot(kind: .http, baseURL: "https://fixture.invalid/v1")
+        let runtime = ConversationRuntimeStore(), state = makeSessionState(provider: provider)
+        let http = HttpLlmCapability(configuration: try .init(apiType: apiType, baseURL: provider.baseURL), transport: transport, runtimeStore: runtime)
+        let session = LlmSession(snapshot: provider, capability: http, policy: .init())
+        let storage = try Storage.makeInMemoryTestStorage(), emitter = TestEventEmitter()
+        let prompt = StatelessPromptContext(promptOrchestrator: .testValue, promptConfigResolver: { _, _ in nil }, languageResolver: { "en" }, defaultSummarizer: nil,
+                                            conversationRepo: storage.conversations, messageRepo: storage.messages, eventEmitter: emitter, idGenerator: .live, dateProvider: .live, logger: .init(label: "Tests.HttpTurn"))
+        let tool = ToolDefinitionDTO(id: "weather", name: "get_weather", display_name: "Weather", description: "Get city weather",
+                                     input_schema: .object(["type": .string("object"), "properties": .object([:])]), enabled: true)
+        let executions = LockedValue(0)
+        let executor = ToolExecutorClient { call in
+            executions.withValue { $0 += 1 }
+            return .success(.init(toolCallID: call.toolCallID, toolName: call.toolName, output: .string("done")))
+        }
+        let facet = LocalMessageFacet(conversationRepo: storage.conversations, messageRepo: storage.messages, inferenceRunner: InferenceRunnerStub(),
+                                      promptContext: prompt, toolExecution: .init(executor: executor, broker: nil, tracker: nil),
+                                      eventEmitter: emitter, runtimeStore: runtime, dateProvider: .live,
+                                      inferenceSessions: .init(withSession: { _, body in try await body(session, state) }),
+                                      toolCatalog: .init(snapshot: { _, _ in [tool] }, observeChanges: { AsyncStream { $0.finish() } }))
+        let id = UUID()
+        try await facet.submit(.init(conversationID: id, items: [.init(text: "Compare both cities.", id: UUID())], model: "fixture-model", params: nil, source: .ui))
+
+        let snapshot = try await storage.conversations.snapshot(id)
+        let messages = try await storage.messages.orderedMessages(conversationId: id)
+        XCTAssertEqual(snapshot?.lastAppErrorCode, .provider(.invalidResponse), response)
+        XCTAssertEqual(messages.filter { $0.role == .assistant }.map(\.text), [], response)
+        XCTAssertEqual(executions.get(), 0, response)
+        XCTAssertEqual(transport.requests.map(\.http.method), [.post], response)
     }
 
     func testHttpSessionUsesSummaryImagesAndToolResultsThenRereadsEditedHistory() async throws {
