@@ -21,12 +21,9 @@ extension InferenceRunner {
             return nil
         }
 
-        await runtimeStore.clearRuntime(conversationId: request.conversationId)
-        await runtimeStore.setActive(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId,
-            responseID: responseId
-        )
+        guard await runtimeStore.resetForOverflowRetry(conversationId: request.conversationId, inferenceId: inferenceId) else {
+            return nil
+        }
 
         return try? await inferenceSessions.withActiveLlmSession(
             capability: .llm

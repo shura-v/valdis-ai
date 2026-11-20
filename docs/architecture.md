@@ -6,7 +6,7 @@ This file stays intentionally small. Each subsystem has its own note inside `doc
 
 - [`sessions.md`](architecture/sessions.md) – capability session registry, leasing rules, phase/state transitions, and how reducers observe them.
 - [`session-ownership.md`](architecture/session-ownership.md) – one-owner lifecycle pattern for TTS/STT/LLM refactors, including allowed feature logic, forbidden ownership leaks, and review red flags.
-- [`inference.md`](architecture/inference.md) – local vs server-backed inference flows, facets, responses, and `InferenceRunner` behaviour.
+- Inference: [local and realtime paths (HTML)](architecture/inference-paths.html) · [editable diagram (JSON)](architecture/inference-paths.json) · [ownership and reconnect contract](architecture/inference.md).
 - [`stateful-llm.md`](stateful-llm.md) – Apple stateful flow: summary init, overflow retry, and session reuse rules.
 - [`history.md`](architecture/history.md) – durable/temp history, sync phases, and chat restart rules.
 - [`setup.md`](architecture/setup.md) & [`setup-deep-dive.md`](architecture/setup-deep-dive.md) – provider onboarding, `SetupAggregator`, readiness snapshots, and how setup tabs/onboarding consume them.

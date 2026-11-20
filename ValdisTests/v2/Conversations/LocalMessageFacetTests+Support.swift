@@ -145,8 +145,11 @@ actor InferenceRunnerStub: InferenceRunning {
         self.events = events
     }
 
-    func run(_ request: InferenceRequest) async throws {
-        recorded.append(request)
+    func run(_ request: InferenceRequest, lifecycleHandler: (any InferenceResponseLifecycleHandling)?) async throws {
+        let events = try await runEvents(request)
+        if let responseID = request.responseID {
+            await lifecycleHandler?.consume(events: events, request: request, responseId: responseID)
+        }
     }
 
     func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
@@ -172,7 +175,7 @@ actor ThrowingInferenceRunner: InferenceRunning {
         self.error = error
     }
 
-    func run(_ request: InferenceRequest) async throws {
+    func run(_ request: InferenceRequest, lifecycleHandler: (any InferenceResponseLifecycleHandling)?) async throws {
         _ = request
         throw error
     }
@@ -188,7 +191,7 @@ actor HangingInferenceRunner: InferenceRunning {
     private let startedPair = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     private var finishContinuation: CheckedContinuation<Void, Never>?
 
-    func run(_ request: InferenceRequest) async throws {
+    func run(_ request: InferenceRequest, lifecycleHandler: (any InferenceResponseLifecycleHandling)?) async throws {
         recordedRequests.append(request)
         startedPair.continuation.yield(())
         await withCheckedContinuation { continuation in
@@ -240,9 +243,14 @@ actor InferenceCancellationRecorder {
 
 actor TestEventEmitter: RealtimeEventEmitting {
     private let beforeMessageCreated: @Sendable (MessageDTO) async -> Void
+    private let beforeMessageUpdated: @Sendable (MessageDTO) async -> Void
 
-    init(beforeMessageCreated: @escaping @Sendable (MessageDTO) async -> Void = { _ in }) {
+    init(
+        beforeMessageCreated: @escaping @Sendable (MessageDTO) async -> Void = { _ in },
+        beforeMessageUpdated: @escaping @Sendable (MessageDTO) async -> Void = { _ in }
+    ) {
         self.beforeMessageCreated = beforeMessageCreated
+        self.beforeMessageUpdated = beforeMessageUpdated
     }
 
     private(set) var createdMessages: [MessageDTO] = []
@@ -263,6 +271,7 @@ actor TestEventEmitter: RealtimeEventEmitting {
         _ dto: MessageDTO,
         conversationId _: UUID
     ) async throws {
+        await beforeMessageUpdated(dto)
         createdMessages.append(dto)
     }
 

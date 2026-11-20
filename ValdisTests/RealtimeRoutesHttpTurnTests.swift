@@ -22,8 +22,9 @@ final class RealtimeRoutesHttpTurnTests: XCTestCase {
 
             try await socket.sendEvent(b)
             // The abort for A may race B's first frames. B's streaming → tool → message → idle order is fixed.
-            try await socket.expectState(.streaming, in: fixture.conversationID, allowingAbortOf: old)
-            let current = try await socket.nextEvent(ToolExecuteRequestEvent.self, allowingAbortOf: old)
+            var pendingAbort: ToolExecuteRequestEvent? = old
+            try await socket.expectState(.streaming, in: fixture.conversationID, allowingAbortOf: &pendingAbort)
+            let current = try await socket.nextEvent(ToolExecuteRequestEvent.self, allowingAbortOf: &pendingAbort)
             XCTAssertEqual(current.response_id, b.response_id)
             XCTAssertEqual(current.arguments, .object(["city": .string("Rome")]))
             let stale = fixture.result(for: old, value: "late from A")
@@ -35,10 +36,10 @@ final class RealtimeRoutesHttpTurnTests: XCTestCase {
             XCTAssertEqual(fixture.transport.requests.count, 2)
 
             try await socket.sendEvent(fixture.result(for: current, value: "actual client forecast"))
-            let added = try await socket.nextEvent(ConversationItemAddedEvent.self, allowingAbortOf: old)
+            let added = try await socket.nextEvent(ConversationItemAddedEvent.self, allowingAbortOf: &pendingAbort)
             XCTAssertEqual(added.conversation_id, fixture.conversationID)
             XCTAssertEqual(added.message.text, "Paris is warmer.")
-            try await socket.expectState(.idle, in: fixture.conversationID, allowingAbortOf: old)
+            try await socket.expectState(.idle, in: fixture.conversationID, allowingAbortOf: &pendingAbort)
             try await fixture.waitForHandling(b)
             let messages = try await fixture.storage.messages.orderedMessages(conversationId: fixture.conversationID)
             XCTAssertEqual(messages.filter { $0.role == .assistant }.map(\.id), [added.message.id])
@@ -53,6 +54,220 @@ final class RealtimeRoutesHttpTurnTests: XCTestCase {
             XCTAssertEqual(results.compactMap { $0["content"] as? String }, ["actual client forecast"])
             let legacy = await fixture.runner.recordedRequests()
             XCTAssertTrue(legacy.isEmpty)
+        }
+    }
+
+    func testReplacementWaitingForSessionDropsPreviousClientResultBeforeNextPOST() async throws {
+        try await exerciseReplacementWaitingForSession(failAcquisition: false)
+    }
+
+    func testReplacementAcquisitionErrorEndsConversationWithoutPublishingPreviousTurn() async throws {
+        try await exerciseReplacementWaitingForSession(failAcquisition: true)
+    }
+
+    private func exerciseReplacementWaitingForSession(failAcquisition: Bool) async throws {
+        let waiting = expectation(description: "B принят и ожидает выдачи сессии")
+        let leases = LockedValue(0), releaseB = AsyncStream<Void>.makeStream()
+        defer { releaseB.continuation.finish() }
+        let api = AnyLanguageModelFixtureAPI.completions
+        let fixture = try Host(responses: [api.secondToolRound, api.finalResponse], onLease: {
+            guard leases.withValue({ $0 += 1; return $0 }) == 2 else { return }
+            waiting.fulfill()
+            var gate = releaseB.stream.makeAsyncIterator()
+            _ = await gate.next()
+            if failAcquisition { throw AppError(code: .provider(.sessionUnavailable)) }
+        })
+        try await fixture.withClient { socket in
+            let id = fixture.conversationID, a = fixture.turn(), b = fixture.turn()
+            try await fixture.advertiseWeather(on: socket)
+            try await socket.sendEvent(a)
+            try await socket.expectState(.streaming, in: id)
+            let call = try await socket.nextEvent(ToolExecuteRequestEvent.self)
+            XCTAssertEqual(call.response_id, a.response_id)
+
+            try await socket.sendEvent(b)
+            await self.fulfillment(of: [waiting], timeout: 3)
+            let late = fixture.result(for: call, value: "Устаревший результат A")
+            try await socket.sendEvent(late)
+            try await fixture.waitForHandling(late)
+            try await fixture.waitForHandling(a)
+            let snapshot = try await fixture.storage.conversations.snapshot(id)
+            let history = try await fixture.storage.messages.orderedMessages(conversationId: id)
+            XCTAssertEqual(snapshot?.state, .streaming, "Отмена A не завершает ожидающий ход B")
+            XCTAssertEqual(history.map(\.role), [.user])
+            XCTAssertEqual(fixture.transport.requests.map(\.http.method), [.post], "Поздний результат A не отправляет следующий POST")
+            let fence = ConversationListRequestEvent(request_id: UUID())
+            try await socket.sendEvent(fence)
+            // Ответ на list не синхронизирует отправку abort из onCancel хода A.
+            var pendingAbort: ToolExecuteRequestEvent? = call
+            let list = try await socket.nextEvent(ConversationListResponseEvent.self, allowingAbortOf: &pendingAbort)
+            XCTAssertEqual(list.request_id, fence.request_id, "До выдачи сессии B допустим только abort инструмента A")
+
+            releaseB.continuation.finish()
+            if failAcquisition {
+                try await socket.expectState(.error, in: id, allowingAbortOf: &pendingAbort)
+                let error = try await socket.nextEvent(ErrorEvent.self, allowingAbortOf: &pendingAbort)
+                XCTAssertEqual(error.error.request_id, b.request_id.uuidString)
+                XCTAssertEqual(AppError.from(realtimePayload: error.error).code, .provider(.sessionUnavailable))
+                try await fixture.waitForHandling(b)
+                let ended = try await fixture.storage.conversations.snapshot(id)
+                XCTAssertEqual(ended?.state, .error)
+                XCTAssertEqual(fixture.transport.requests.count, 1)
+            } else {
+                try await socket.expectState(.streaming, in: id, allowingAbortOf: &pendingAbort)
+                let added = try await socket.nextEvent(ConversationItemAddedEvent.self, allowingAbortOf: &pendingAbort)
+                try await socket.expectState(.idle, in: id, allowingAbortOf: &pendingAbort)
+                try await fixture.waitForHandling(b)
+                let saved = try await fixture.storage.messages.orderedMessages(conversationId: id)
+                XCTAssertEqual(saved.filter { $0.role == .assistant }.map(\.id), [added.message.id])
+                XCTAssertEqual(added.message.text, "Paris is warmer.")
+                XCTAssertEqual(fixture.transport.requests.count, 2)
+            }
+            let active = await fixture.runtime.hasActiveInference(for: id)
+            XCTAssertFalse(active)
+        }
+    }
+
+    func testLaterReplacementKeepsClientToolWhenEarlierAcquisitionFails() async throws {
+        let waiting = expectation(description: "B заменил A и ждёт сессию"), releaseB = AsyncStream<Void>.makeStream(), leases = LockedValue(0)
+        defer { releaseB.continuation.finish() }
+        let api = AnyLanguageModelFixtureAPI.completions
+        let fixture = try Host(responses: [api.secondToolRound, api.secondToolRound, api.finalResponse], onLease: {
+            guard leases.withValue({ $0 += 1; return $0 }) == 2 else { return }
+            waiting.fulfill()
+            var gate = releaseB.stream.makeAsyncIterator()
+            _ = await gate.next()
+            throw AppError(code: .provider(.sessionUnavailable))
+        })
+        try await fixture.withClient { socket in
+            let id = fixture.conversationID, a = fixture.turn(), b = fixture.turn(), c = fixture.turn()
+            try await fixture.advertiseWeather(on: socket)
+            try await socket.sendEvent(a)
+            try await socket.expectState(.streaming, in: id)
+            let old = try await socket.nextEvent(ToolExecuteRequestEvent.self)
+            try await socket.sendEvent(b)
+            await self.fulfillment(of: [waiting], timeout: 3)
+            try await socket.sendEvent(c)
+            var pendingAbort: ToolExecuteRequestEvent? = old
+            try await socket.expectState(.streaming, in: id, allowingAbortOf: &pendingAbort)
+            let current = try await socket.nextEvent(ToolExecuteRequestEvent.self, allowingAbortOf: &pendingAbort)
+            XCTAssertEqual(current.response_id, c.response_id)
+
+            releaseB.continuation.finish()
+            try await fixture.waitForHandling(b)
+            try await fixture.waitForHandling(a)
+            let owner = await fixture.runtime.activeResponseID(for: id)
+            XCTAssertEqual(owner, c.response_id)
+            try await socket.sendEvent(fixture.result(for: current, value: "Прогноз для C"))
+            _ = try await socket.nextEvent(ConversationItemAddedEvent.self, allowingAbortOf: &pendingAbort)
+            try await socket.expectState(.idle, in: id, allowingAbortOf: &pendingAbort)
+            try await fixture.waitForHandling(c)
+            XCTAssertEqual(fixture.transport.requests.count, 3)
+        }
+    }
+
+    func testCommittedAnswerPublishesOnceWhileReplacementWaitsForSession() async throws {
+        let publishing = expectation(description: "A публикует сохранённое сообщение"), waiting = expectation(description: "B ждёт сессию")
+        let releaseA = AsyncStream<Void>.makeStream(), releaseB = AsyncStream<Void>.makeStream(), leases = LockedValue(0)
+        defer { releaseA.continuation.finish(); releaseB.continuation.finish() }
+        let firstAnswer = "Ответ A", secondAnswer = "Ответ B", final = AnyLanguageModelFixtureAPI.completions.finalResponse
+        let emitter = TestEventEmitter { dto in
+            guard dto.text == firstAnswer else { return }
+            publishing.fulfill()
+            var gate = releaseA.stream.makeAsyncIterator()
+            _ = await gate.next()
+        }
+        let fixture = try Host(responses: [firstAnswer, secondAnswer].map { final.replacingOccurrences(of: "Paris is warmer.", with: $0) }, facetEmitter: emitter, onLease: {
+            guard leases.withValue({ $0 += 1; return $0 }) == 2 else { return }
+            waiting.fulfill()
+            var gate = releaseB.stream.makeAsyncIterator()
+            _ = await gate.next()
+        })
+        try await fixture.withClient { socket in
+            let a = fixture.turn(), b = fixture.turn()
+            try await socket.sendEvent(a)
+            await self.fulfillment(of: [publishing], timeout: 3)
+            try await socket.sendEvent(b)
+            await self.fulfillment(of: [waiting], timeout: 3)
+            releaseA.continuation.finish()
+            try await fixture.waitForHandling(a)
+            let published = await emitter.createdMessages.map(\.text), states = await emitter.stateChanges.map(\.state)
+            XCTAssertEqual(published, [firstAnswer])
+            XCTAssertEqual(states, [.streaming, .idle])
+            XCTAssertEqual(fixture.transport.requests.count, 1)
+
+            releaseB.continuation.finish()
+            try await fixture.waitForHandling(b)
+            let history = try await fixture.storage.messages.orderedMessages(conversationId: fixture.conversationID)
+            XCTAssertEqual(history.filter { $0.role == .assistant }.map(\.text), [firstAnswer, secondAnswer])
+            XCTAssertEqual(fixture.transport.requests.count, 2)
+            let body = String(decoding: try XCTUnwrap(fixture.transport.requests.last?.body), as: UTF8.self)
+            XCTAssertEqual(body.components(separatedBy: firstAnswer).count, 2, "POST хода B содержит финал A ровно один раз")
+        }
+    }
+
+    func testStopOfWaitingReplacementEndsStreamingWhileSupersededPreparationDrains() async throws {
+        let preparing = expectation(description: "A читает каталог"), waiting = expectation(description: "B ждёт выдачи сессии")
+        let releaseA = LockedValue<CheckedContinuation<Void, Never>?>(nil), releaseB = AsyncStream<Void>.makeStream(), leases = LockedValue(0)
+        defer { releaseA.withValue { $0?.resume(); $0 = nil }; releaseB.continuation.finish() }
+        let fixture = try Host(responses: [], onTools: {
+            await withCheckedContinuation { resume in
+                releaseA.withValue { $0 = resume }
+                preparing.fulfill()
+            }
+        }, onLease: {
+            guard leases.withValue({ $0 += 1; return $0 }) == 2 else { return }
+            waiting.fulfill()
+            var gate = releaseB.stream.makeAsyncIterator()
+            _ = await gate.next()
+            throw AppError(code: .provider(.sessionUnavailable))
+        })
+        try await fixture.withClient { socket in
+            let id = fixture.conversationID, a = fixture.turn(), b = fixture.turn()
+            try await socket.sendEvent(a)
+            try await socket.expectState(.streaming, in: id)
+            await self.fulfillment(of: [preparing], timeout: 3)
+            try await socket.sendEvent(b)
+            await self.fulfillment(of: [waiting], timeout: 3)
+            let stop = ConversationResponseCancelRequestEvent(request_id: UUID(), conversation_id: id)
+            try await socket.sendEvent(stop)
+            try await fixture.waitForHandling(stop)
+            releaseB.continuation.finish()
+            try await fixture.waitForHandling(b)
+            releaseA.withValue { $0?.resume(); $0 = nil }
+            try await fixture.waitForHandling(a)
+            let snapshot = try await fixture.storage.conversations.snapshot(id)
+            XCTAssertEqual(snapshot?.state, .idle, "У остановленного B больше нет владельца, который завершит streaming")
+            XCTAssertTrue(fixture.transport.requests.isEmpty)
+        }
+    }
+
+    func testDuplicateInputAndMissingModelLeaveRunningClientToolAlone() async throws {
+        let api = AnyLanguageModelFixtureAPI.completions
+        let fixture = try Host(responses: [api.secondToolRound, api.finalResponse])
+        try await fixture.withClient { socket in
+            let id = fixture.conversationID, turn = fixture.turn()
+            try await fixture.advertiseWeather(on: socket)
+            try await socket.sendEvent(turn)
+            try await socket.expectState(.streaming, in: id)
+            let call = try await socket.nextEvent(ToolExecuteRequestEvent.self)
+            let history = try await fixture.storage.messages.orderedMessages(conversationId: id)
+            let input = try XCTUnwrap(history.first)
+            try await fixture.facet.submit(.init(conversationID: id, items: [.init(text: input.text, id: input.id)], model: "fixture-model", params: nil, source: .ui))
+            let ignored = try await socket.nextEvent(ConversationItemIgnoredEvent.self)
+            XCTAssertEqual(ignored.message_id, input.id)
+            do {
+                try await fixture.facet.startResponse(.init(conversationID: id, items: [], model: nil, params: nil, source: .ui))
+                XCTFail("Без модели новый ход должен быть отклонён")
+            } catch let error as AppError { XCTAssertEqual(error.code, .inference(.modelSelectionMissing)) }
+
+            try await socket.sendEvent(fixture.result(for: call, value: "Прогноз для A"))
+            _ = try await socket.nextEvent(ConversationItemAddedEvent.self)
+            try await socket.expectState(.idle, in: id)
+            try await fixture.waitForHandling(turn)
+            XCTAssertEqual(fixture.transport.requests.count, 2)
+            let body = String(decoding: try XCTUnwrap(fixture.transport.requests.last?.body), as: UTF8.self)
+            XCTAssertTrue(body.contains("call_3"), "Второй POST должен продолжать вызов A")
         }
     }
 
@@ -375,7 +590,8 @@ private final class Host {
     private let handled = LockedValue<[any RealtimeEvent]>([])
 
     convenience init(responses: [String], facetEmitter: (any RealtimeEventEmitting)? = nil,
-                     onClear: @escaping @Sendable () -> Void = {}, onLease: @escaping @Sendable () async -> Void = {}) throws {
+                     onClear: @escaping @Sendable () -> Void = {}, onTools: @escaping @Sendable () async -> Void = {},
+                     onLease: @escaping @Sendable () async throws -> Void = {}) throws {
         let runtime = ConversationRuntimeStore(), transport = AnyLanguageModelFixtureTransport(responses: responses)
         let provider = makeProviderSnapshot(kind: .http, baseURL: "https://fixture.invalid/v1")
         let capability = HttpLlmCapability(configuration: try .init(apiType: .completions, baseURL: provider.baseURL), transport: transport, runtimeStore: runtime)
@@ -383,12 +599,12 @@ private final class Host {
         let state = makeSessionState(provider: provider)
         var sessions = CapabilitySessionsClient.noop
         sessions.current = { _ in state }
-        sessions.withLlmSession = { body in await onLease(); try await body(session, state) }
-        try self.init(transport: transport, runtime: runtime, sessions: sessions, facetEmitter: facetEmitter, onClear: onClear)
+        sessions.withLlmSession = { body in try await onLease(); try await body(session, state) }
+        try self.init(transport: transport, runtime: runtime, sessions: sessions, facetEmitter: facetEmitter, onClear: onClear, onTools: onTools)
     }
 
     init(transport: AnyLanguageModelFixtureTransport, runtime: ConversationRuntimeStore, sessions: CapabilitySessionsClient,
-         facetEmitter: (any RealtimeEventEmitting)? = nil, onClear: @escaping @Sendable () -> Void = {}) throws {
+         facetEmitter: (any RealtimeEventEmitting)? = nil, onClear: @escaping @Sendable () -> Void = {}, onTools: @escaping @Sendable () async -> Void = {}) throws {
         self.runtime = runtime
         self.transport = transport
         storage = try .makeInMemoryTestStorage()
@@ -411,7 +627,7 @@ private final class Host {
             promptContext: prompt, toolExecution: .init(executor: .noop, broker: broker, tracker: nil),
             eventEmitter: facetEmitter ?? emitter, runtimeStore: runtime, dateProvider: .live,
             capabilitySessions: sessions, inferenceSessions: inference,
-            toolCatalog: .init(snapshot: { _, _ in [] }, observeChanges: { AsyncStream { $0.finish() } }),
+            toolCatalog: .init(snapshot: { _, _ in await onTools(); return [] }, observeChanges: { AsyncStream { $0.finish() } }),
             defaults: UserDefaultsService(suiteName: UUID().uuidString)
         )
         self.facet = facet
@@ -521,18 +737,29 @@ private extension URLSessionWebSocketTask {
         return try RealtimeEventCodec.decode(data)
     }
 
-    func nextEvent<E: RealtimeEvent>(_ type: E.Type, allowingAbortOf old: ToolExecuteRequestEvent? = nil) async throws -> E {
+    func nextEvent<E: RealtimeEvent>(_ type: E.Type) async throws -> E {
+        var noAbort: ToolExecuteRequestEvent?
+        return try await nextEvent(type, allowingAbortOf: &noAbort)
+    }
+
+    func nextEvent<E: RealtimeEvent>(_ type: E.Type, allowingAbortOf pendingAbort: inout ToolExecuteRequestEvent?) async throws -> E {
         var event = try await receiveEvent()
-        if let old, let abort = event as? ToolExecuteAbortEvent {
-            XCTAssertEqual(abort.request_id, old.request_id)
-            XCTAssertEqual(abort.response_id, old.response_id)
+        if let old = pendingAbort, let abort = event as? ToolExecuteAbortEvent,
+           abort == .init(request_id: old.request_id, conversation_id: old.conversation_id,
+                          response_id: old.response_id, tool_call_id: old.tool_call_id, tool_name: old.tool_name) {
+            pendingAbort = nil
             event = try await receiveEvent()
         }
         return try XCTUnwrap(event as? E, "Expected \(type.eventType), got \(Swift.type(of: event).eventType)")
     }
 
-    func expectState(_ state: ConversationState, in id: UUID, allowingAbortOf old: ToolExecuteRequestEvent? = nil) async throws {
-        let updated = try await nextEvent(ConversationUpdatedEvent.self, allowingAbortOf: old)
+    func expectState(_ state: ConversationState, in id: UUID) async throws {
+        var noAbort: ToolExecuteRequestEvent?
+        try await expectState(state, in: id, allowingAbortOf: &noAbort)
+    }
+
+    func expectState(_ state: ConversationState, in id: UUID, allowingAbortOf pendingAbort: inout ToolExecuteRequestEvent?) async throws {
+        let updated = try await nextEvent(ConversationUpdatedEvent.self, allowingAbortOf: &pendingAbort)
         XCTAssertEqual(updated.conversation_id, id)
         XCTAssertEqual(updated.conversation.state, state)
     }

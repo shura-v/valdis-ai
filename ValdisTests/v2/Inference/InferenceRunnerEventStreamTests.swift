@@ -211,6 +211,42 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         )
     }
 
+    func testStopDuringRegisteredApplePromptDiscardsLatePrompt() async throws {
+        try await stopDuringRegisteredApplePrompt(result: StatefulPrompt(instructions: nil, userText: "Запрос"))
+    }
+
+    func testStopDuringRegisteredApplePromptDiscardsLateAssemblyFailure() async throws {
+        try await stopDuringRegisteredApplePrompt(result: nil)
+    }
+
+    private func stopDuringRegisteredApplePrompt(result: StatefulPrompt?) async throws {
+        let conversationID = UUID(), responseID = UUID()
+        let entered = expectation(description: "Зарегистрированный ход собирает Apple prompt")
+        let release = LockedValue<CheckedContinuation<Void, Never>?>(nil)
+        let assembler = GatedApplePromptAssembler {
+            await withCheckedContinuation { release.set($0); entered.fulfill() }
+            return result
+        }
+        let state = makeSessionState(provider: makeProviderSnapshot(kind: .apple))
+        let acquisitions = LockedValue(0)
+        let runner = makeRunner(inferenceSessions: .init(withSession: { _, body in
+            acquisitions.withValue { $0 += 1 }
+            try await body(makeTestLlmSession(for: state), state)
+        }), statefulPromptAssembler: assembler)
+        var request = makeRequest(conversationID: conversationID, responseID: responseID)
+        request.session = state
+        let events = try await runner.runEvents(request)
+        await fulfillment(of: [entered], timeout: 5)
+        await runner.runtimeStore.cancelInference(conversationId: conversationID, responseID: responseID)
+        try XCTUnwrap(release.get()).resume()
+
+        let collected = await collect(events)
+        let owner = await runner.runtimeStore.activeResponseID(for: conversationID)
+        XCTAssertEqual(collected, [.cancelled(.init(conversationID: conversationID, responseID: responseID, updatedAt: Date(timeIntervalSince1970: 1)))])
+        XCTAssertEqual(acquisitions.get(), 0, "Отменённый ход не должен передавать prompt провайдеру")
+        XCTAssertNil(owner)
+    }
+
     func testRunEventsAttachesTaskBeforeReturningSoImmediateCancelCancelsUnderlyingInference() async throws {
         let conversationID = UUID()
         let responseID = UUID()
@@ -1566,6 +1602,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
     private func makeRunner(
         inferenceSessions: InferenceSessionsClient,
         runtimeStore: ConversationRuntimeStore = ConversationRuntimeStore(),
+        statefulPromptAssembler: any StatefulPromptAssembling = StatefulPromptAssemblerPassthrough(),
         toolExecutor: ToolExecutorClient = .noop,
         clientToolExecutionBroker: ClientToolExecutionBroker? = nil,
         toolExecutionStatusTracker: ToolExecutionStatusTracker? = nil
@@ -1587,7 +1624,7 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
                 )
             },
             languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough(),
+            statefulPromptAssembler: statefulPromptAssembler,
             toolExecutor: toolExecutor,
             clientToolExecutionBroker: clientToolExecutionBroker,
             toolExecutionStatusTracker: toolExecutionStatusTracker
@@ -1651,6 +1688,14 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         await collectInferenceEvents(stream)
     }
 
+}
+
+private struct GatedApplePromptAssembler: StatefulPromptAssembling {
+    let assemble: @Sendable () async -> StatefulPrompt?
+
+    func assembleStatefulPrompt(for request: InferenceRequest, mode: PromptMode, inferenceId: UUID) async -> StatefulPrompt? {
+        await assemble()
+    }
 }
 
 private actor ToolExecuteRequestRecorder {

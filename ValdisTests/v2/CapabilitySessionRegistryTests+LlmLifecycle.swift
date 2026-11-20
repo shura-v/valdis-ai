@@ -3,12 +3,14 @@ import XCTest
 
 private extension CapabilitySessionRegistry {
     func exerciseOverlappingEnsureAndReconnect(_ provider: ProviderSnapshot) async throws {
-        // Оба вызова входят с актора реестра. Recovery получает его после первой приостановки обычной проверки.
-        let recovery = Task<Void, Error>(priority: .high) { () async throws -> Void in
-            XCTAssertNotNil(ensureSessionTasks[.llm], "Порядок теста: обычная проверка ещё не завершилась")
-            try await ensureLlmConnection(snapshot: provider, reconnect: true)
-        }
-        try await ensureSession(for: .llm)
+        // Оба вызова доходят до await transition.value на акторе реестра, пока сам transition ещё не может начаться.
+        let ordinary = Task<Void, Error>.immediate { try await ensureSession(for: .llm) }
+        let transition = ensureSessionTasks[.llm]
+        XCTAssertNotNil(transition, "Обычная проверка зарегистрировала переход")
+        let recovery = Task<Void, Error>.immediate { try await ensureLlmConnection(snapshot: provider, reconnect: true) }
+        XCTAssertEqual(ensureSessionTasks[.llm], transition, "Восстановление присоединилось к тому же переходу")
+        XCTAssertEqual(pendingLlmReconnect, provider, "Запрос на переподключение зарегистрирован до завершения проверки")
+        try await ordinary.value
         try await recovery.value
     }
 }
@@ -146,6 +148,7 @@ extension CapabilitySessionRegistryTests {
         try await registry.exerciseOverlappingEnsureAndReconnect(provider)
         let current = await registry.sessionForLlm(), calls = await attempts.recordedValues
         XCTAssertEqual(calls.count, recovered ? 1 : 2, "Число фактических попыток подключения")
+        XCTAssertNotNil(current, "После восстановления у реестра есть сессия")
         XCTAssertEqual(old === current, recovered)
     }
 

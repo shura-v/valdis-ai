@@ -3,6 +3,98 @@ import Vapor
 @testable import Valdis
 
 extension LocalMessageFacetTests {
+    func testStopAtAppleRunnerHandoffKeepsNewRegisteredTurn() async throws {
+        let id = UUID(), replacement = UUID(), storage = try Storage.makeInMemoryTestStorage()
+        try await storage.conversations.create(id: id, createdAt: localFacetFixedDate, state: .idle)
+        let runtime = ConversationRuntimeStore(), emitter = TestEventEmitter()
+        let sessions = makeInferenceSessionsStub(session: makeSessionState(provider: makeProviderSnapshot(kind: .apple)))
+        let entering = expectation(description: "Runner получил подготовленный запрос, но ещё не зарегистрировал его")
+        let release = DispatchSemaphore(value: 0)
+        let runner = InferenceRunner(
+            conversationRepo: storage.conversations, messageRepo: storage.messages, runtimeStore: runtime, eventEmitter: emitter,
+            idGenerator: IdGenerator {
+                entering.fulfill()
+                XCTAssertEqual(release.wait(timeout: .now() + 10), .success)
+                return UUID()
+            }, inferenceSessions: sessions, promptOrchestrator: .testValue
+        )
+        let facet = LocalMessageFacet(conversationRepo: storage.conversations, messageRepo: storage.messages,
+                                      inferenceRunner: runner, eventEmitter: emitter, runtimeStore: runtime,
+                                      dateProvider: .live, inferenceSessions: sessions)
+        let stopped = Task<Void, Error> {
+            try await facet.startResponse(.init(conversationID: id, items: [], model: "apple.foundation", params: nil, source: .ui, responseID: UUID()))
+        }
+        await fulfillment(of: [entering], timeout: 5)
+        await facet.cancelActiveInference(conversationId: id)
+        await runtime.setActive(conversationId: id, inferenceId: UUID(), responseID: replacement)
+        release.signal()
+        try await stopped.value
+
+        let owner = await runtime.activeResponseID(for: id)
+        let states = await emitter.stateChanges.map(\.state)
+        XCTAssertEqual(owner, replacement)
+        XCTAssertEqual(states, [.streaming, .idle])
+    }
+
+    func testStopThenDeleteWaitsForAppleCheckpointPublication() async throws {
+        struct CheckpointPrompt: StatefulPromptAssembling {
+            func assembleStatefulPrompt(for request: InferenceRequest, mode: PromptMode, inferenceId: UUID) async -> StatefulPrompt? {
+                StatefulPrompt(userText: "Hello", summary: "Checkpoint")
+            }
+        }
+
+        let storage = try Valdis.Storage.makeInMemoryTestStorage(), id = UUID()
+        try await storage.conversations.create(id: id, createdAt: localFacetFixedDate, state: .idle)
+        let runtime = ConversationRuntimeStore()
+        let sessions = makeInferenceSessionsStub(session: makeSessionState(provider: makeProviderSnapshot(kind: .apple)))
+        let publishing = expectation(description: "Producer persisted the checkpoint and entered publication")
+        let release = AsyncStream<Void>.makeStream()
+        defer { release.continuation.finish() }
+        let allowPublication = Task { for await _ in release.stream {} }
+        let emitter = TestEventEmitter(beforeMessageCreated: { message in
+            guard message.kind == .summaryCheckpoint else { return }
+            publishing.fulfill()
+            await allowPublication.value
+        })
+        let runner = InferenceRunner(
+            conversationRepo: storage.conversations, messageRepo: storage.messages, runtimeStore: runtime, eventEmitter: emitter,
+            idGenerator: .live, inferenceSessions: sessions, promptOrchestrator: .testValue, statefulPromptAssembler: CheckpointPrompt()
+        )
+        let facet = LocalMessageFacet(conversationRepo: storage.conversations, messageRepo: storage.messages,
+                                      inferenceRunner: runner, eventEmitter: emitter, runtimeStore: runtime,
+                                      dateProvider: .live, inferenceSessions: sessions)
+        let turn = Task {
+            try await facet.startResponse(.init(conversationID: id, items: [], model: "apple.foundation", params: nil, source: .ui))
+        }
+        await fulfillment(of: [publishing], timeout: 5)
+        let stopped = expectation(description: "Stop returns while the producer is suspended")
+        Task {
+            await facet.cancelActiveInference(conversationId: id)
+            stopped.fulfill()
+        }
+        await fulfillment(of: [stopped], timeout: 3)
+
+        let deleting = expectation(description: "Deletion requested")
+        let earlyDelete = expectation(description: "Deletion overtook checkpoint publication")
+        earlyDelete.isInverted = true
+        let deletion = Task {
+            deleting.fulfill()
+            try await facet.withConversationDeletion(id) {
+                let published = await emitter.createdMessages.map(\.text)
+                if published.isEmpty { earlyDelete.fulfill() }
+                XCTAssertEqual(published, ["Checkpoint"])
+                try await storage.conversations.delete(id)
+            }
+        }
+        await fulfillment(of: [deleting], timeout: 3)
+        await fulfillment(of: [earlyDelete], timeout: 0.2)
+        release.continuation.finish()
+        try await turn.value
+        try await deletion.value
+        let deleted = try await storage.conversations.deletionState(for: id)
+        XCTAssertEqual(deleted, true)
+    }
+
     func testStoppedTurnIgnoresLateSessionAcquisitionFailure() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage(), id = UUID()
         try await storage.conversations.create(id: id, createdAt: Date(), state: .idle)

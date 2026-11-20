@@ -25,6 +25,7 @@ extension InferenceRunner {
             mode: request.promptMode,
             inferenceId: inferenceId
         )
+        try Task.checkCancellation()
         guard let statefulPrompt else {
             throw AppError(code: .inference(.invalidRequest))
         }

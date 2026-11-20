@@ -72,8 +72,8 @@ extension JSONValue: Codable {
             try container.encode(value)
         case let .number(value):
             var container = encoder.singleValueContainer()
-            if value.rounded(.towardZero) == value {
-                try container.encode(Int(value))
+            if let integer = Int(exactly: value) {
+                try container.encode(integer)
             } else {
                 try container.encode(value)
             }

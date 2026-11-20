@@ -3,6 +3,66 @@ import XCTest
 @testable import Valdis
 
 extension LocalMessageFacetTests {
+    func testStopDuringAppleHistoryReadDiscardsLateSuccess() async throws {
+        try await stopDuringAppleHistoryRead(firstReadFails: false)
+    }
+
+    func testStopDuringAppleHistoryReadDiscardsLateFailure() async throws {
+        try await stopDuringAppleHistoryRead(firstReadFails: true)
+    }
+
+    private func stopDuringAppleHistoryRead(firstReadFails: Bool) async throws {
+        let storage = try Storage.makeInMemoryTestStorage(), id = UUID(), nextID = UUID()
+        try await storage.conversations.create(id: id, createdAt: localFacetFixedDate, state: .idle)
+        let reading = expectation(description: "Apple читает историю первого хода")
+        let cancelled = LockedValue(false)
+        let release = LockedValue<CheckedContinuation<Void, Never>?>(nil), reads = CallCounter()
+        let runner = InferenceRunnerStub(events: [.completed(
+            message: .init(conversationID: id, messageID: UUID(), seq: 1, role: .assistant, text: "Ответ B",
+                           createdAt: localFacetFixedDate, updatedAt: localFacetFixedDate),
+            completion: .init(conversationID: id, responseID: nextID, updatedAt: localFacetFixedDate)
+        )])
+        let emitter = TestEventEmitter()
+        let facet = LocalMessageFacet(
+            conversationRepo: storage.conversations, messageRepo: storage.messages,
+            inferenceRunner: runner, eventEmitter: emitter, runtimeStore: ConversationRuntimeStore(), dateProvider: .live,
+            inferenceSessions: makeInferenceSessionsStub(session: makeSessionState(provider: makeProviderSnapshot(kind: .apple))),
+            loadInferenceHistory: { _ in
+                if await reads.next() == 1 {
+                    await withTaskCancellationHandler {
+                        await withCheckedContinuation { release.set($0); reading.fulfill() }
+                    } onCancel: { cancelled.set(true) }
+                    if firstReadFails { throw CocoaError(.fileReadUnknown) }
+                }
+                return []
+            }
+        )
+        let request = LocalMessageRequest(conversationID: id, items: [], model: "apple.foundation", params: nil, source: .ui, responseID: UUID())
+        let first = Task<Void, Error> { try await facet.startResponse(request) }
+        await fulfillment(of: [reading], timeout: 5)
+        await facet.cancelActiveInference(conversationId: id)
+        XCTAssertTrue(cancelled.get(), "Stop должен отозвать ещё незавершённое чтение")
+        try XCTUnwrap(release.get()).resume()
+        do { try await first.value } catch { XCTFail("Остановленный ход вернул ошибку: \(error)") }
+
+        let requests = await runner.recordedRequests()
+        let states = await emitter.stateChanges.map(\.state)
+        let published = await emitter.createdMessages
+        let snapshot = try await storage.conversations.snapshot(id)
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertTrue(published.isEmpty)
+        XCTAssertEqual(states, [.streaming, .idle])
+        XCTAssertEqual(snapshot?.state, .idle)
+
+        var next = request
+        next.responseID = nextID
+        try await facet.startResponse(next)
+        let responseIDs = await runner.recordedRequests().map(\.responseID)
+        let answers = try await storage.messages.orderedMessages(conversationId: id)
+        XCTAssertEqual(responseIDs, [nextID])
+        XCTAssertEqual(answers.map(\.text), ["Ответ B"])
+    }
+
     func testAppleHistoryReadFailureBeforeRunnerDoesNotLeaveConversationStreaming() async throws {
         let storage = try Storage.makeInMemoryTestStorage(), id = UUID()
         try await storage.conversations.create(id: id, createdAt: localFacetFixedDate, state: .idle)

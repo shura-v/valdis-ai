@@ -79,7 +79,7 @@ We target **Swift 6** across the entire codebase. This unlocks strict `Sendable`
   - There are no “‘@Sendable’ cannot be applied …” diagnostics.
 
 ### Platform minimums
-Ship features against **macOS 26** and **iOS 26** (or newer). Anything deprecated prior to those releases must not appear in production code or documentation.
+Use the deployment targets of the `Valdis` application target (see [AGENTS.md](../AGENTS.md)); do not introduce APIs deprecated before those minimums.
 
 ## Logging
 
@@ -132,38 +132,7 @@ SwiftData together with CloudKit requires fully-specified defaults for every sto
 
 ## TCA conventions
 
-We are standardizing on [The Composable Architecture (TCA)](https://github.com/pointfreeco/swift-composable-architecture) **version 1.23**. Please make sure any new reducers, stores, or views follow the conventions introduced in this release and its immediate predecessors:
-
-- **Primary reference.** Use the [Swift Package Index documentation for TCA](https://swiftpackageindex.com/pointfreeco/swift-composable-architecture/main/documentation/composablearchitecture) as the canonical API guide. It reflects the latest behavior for observation, dependency management, and reducer composition on 1.23, and should inform the patterns you adopt in this codebase.
-- In all reducers, when defining Scope, use the shorthand key path syntax (e.g. \.environment) instead of the explicit form (e.g. \State.environment or \Action.environment).
-- **Use key-path scoping helpers.** Prefer `scope(state: \.child, action: \.child)` over deprecated case-path operators. This requires marking the action enum with `@CasePathable`.
-- **Synthesize case accessors.** Apply `@dynamicMemberLookup` alongside `@CasePathable` (or model the domain with the `@Reducer` macro) so enum cases expose writable key paths that work with the new scoping APIs and `.case` extraction helpers.
-- **Annotate reducers with `@Reducer`.** Stop conforming to `Reducer` manually. Wrap every domain in the macro (including helper reducers such as `ModeReducer`) and let it synthesize protocol requirements for you.
-- **Drop `/Enum.case` syntax.** Always reach enum cases through dynamic member lookup, e.g. `scope(state: \.childCase, action: \.childCase)`, and annotate both state and action enums with `@CasePathable` so the compiler can synthesize writable case key paths.
-- **Adopt `@ObservableState` in views.** Every feature state that drives SwiftUI must use `@ObservableState`, and SwiftUI views should keep their store as a stored property. Our macOS 26/iOS 26 minimums ship the native property wrapper, so do not reach for any perception backports. This replaces any use of `WithViewStore`—observe state directly on the store and send actions from there.
-- **Resolve chat dependencies through clients.** Chat reducers must depend on `ChatClockClient`, `ConversationsClient`, `ConversationCommandsClient`, `MessagesClient`, `ChatSettingsClient`, and `ChatSelectionClient` instead of touching services, storage containers, or transport adapters directly. Live implementations already bridge to capability sessions so adopting these clients keeps side effects testable and aligned with the migration plan. 【F:Valdis/Core/v2/Conversations/ConversationCommandsClient.swift†L1-L78】【F:Valdis/Core/Dependencies/ChatSelectionClient.swift†L1-L47】
-- **Avoid legacy perception wrappers.** `WithPerceptionTracking` (and the rest of the perception helpers) were deprecated before our minimums and are unavailable on our supported OSes. Access state directly on stores and derive bindings manually or via `Binding` helpers instead of wrapping content views. Do not import the `Perception` module in new code.
-- **Scope optional children with SwiftUI control flow.** Replace `IfLetStore` with `if let` on the result of `store.scope(state:action:)`.
-- **Render collections with `ForEach`.** Replace `ForEachStore` with SwiftUI's `ForEach`, optionally enumerating the scoped stores when you need positional data.
-- **Lean on `@Presents` for presentation state.** `@PresentationState` is incompatible with `@ObservableState`. Switch to `@Presents` and drive sheets/alerts via SwiftUI's native modifiers (e.g. `sheet(item:)`, `alert(_:)`) using bindings derived from the store.
-- **Do not use `WithViewStore`.** TCA 1.23 deprecated it in favor of observation via `@ObservableState`. Bind inputs with `Binding(get:set:)` and send actions from the store directly.
-- **Drive enum state with vanilla `switch`/`case`.** `SwitchStore` and `CaseLet` are deprecated. Pattern-match on `store.state` (or a derived property), unwrap scoped stores with `store.scope(state: \\.child, action: \\.child)`, and provide fallbacks for `nil` scopes. This keeps us aligned with the observation tools introduced alongside `@ObservableState`.
-- **See `CapabilitySetupView`** for a concrete pattern that scopes provider sub-stores via `store.scope(...)`, observes validity via Combine-backed helpers, and keeps SwiftUI bindings entirely perception-driven. In particular, `providerSetupSection` demonstrates the preferred way to `switch` on an enum-backed child state, unwrap scoped stores with optional binding, and render SwiftUI content without `SwitchStore` or other deprecated helpers.
-- **Send actions from the main actor.** When performing async work that feeds actions back into the store, hop onto the main actor before calling `send(_:)` to avoid runtime warnings.
-- **Do not annotate stores with `@MainActor`.** Keep `Store`, `StoreOf`, and any store-like wrappers actor-neutral; if you need a main-actor entry point, create a dedicated adapter that hops to the main actor before forwarding to the store.
-- **Prepare view payloads on the main actor.** If you need to create initial state snapshots for `.task(id:)`, collect them on the main actor before sending them into the store.
-- **Adopt modern SwiftUI change handlers.** Use the two-argument `.onChange(of:_:)` closure to access the new value directly instead of re-reading state.
-- **Avoid unnecessary main-actor hops for read-only state.** You can safely read observable object properties such as IDs on the current actor when no mutation occurs.
-- **Bridge settings through the store.** Views should observe `StoreOf<AppSettingsFeature>` directly, deriving bindings from state and sending actions for every mutation. Persisted values flow through the feature’s `DefaultsClient` dependency, keeping `UserDefaults` IO out of SwiftUI and preventing property-wrapper feedback loops. 【F:Valdis/Features/Setup/Steps/Server/ServerSetupView.swift†L19-L220】【F:Valdis/Features/RealtimeServer/RealtimeServerFeature.swift†L1-L200】【F:Valdis/Core/Dependencies/DefaultsClient.swift†L1-L116】
-
-Document any additional migration findings here so we can prevent regressions in future TCA work.
+See the project skill [valdis-tca](../.agents/skills/valdis-tca/SKILL.md) for reducer, SwiftUI, dependency and TestStore conventions.
 
 ### Test dependency overrides
 - `IdGenerator` is wired with a deterministic `TestDependencyKey` default that always returns `00000000-0000-0000-0000-000000000001`. Override `dependencies.uuid` in tests that care about specific identifiers, but the shared default keeps host-app bootstrapping from touching the live implementation during test execution.
-
-### TCA testing expectations
-- **Avoid exhaustive expectations by default.** Treat `TestStore`'s exhaustive mode as an opt-in tool. Prefer verifying only the state mutations and effects that matter for the behavior under test so features stay decoupled from unrelated bookkeeping.
-- **One behavior, one assertion cluster.** Split analytics tracking, navigation updates, and other side effects into focused tests. This eliminates "assertion roulette" and keeps failures actionable.
-- **Prefer small tests over mega-scenarios.** When a reducer gains additional branches or effects, factor new tests instead of expanding an existing one. This prevents the "giant test" antipattern and keeps maintenance cost low.
-- **Stabilize dependencies through targeted overrides.** Override only the clients each test needs. Broad dependency fixtures invite brittle failures whenever an implementation detail changes.
-- **Guard against fragility.** If a reducer begins emitting new actions or mutations that are irrelevant to a scenario, your test should continue to pass. Use `.send`/`.receive` expectations sparingly and reach for helpers (e.g. `XCTAssertNoDifference`) to validate analytics payloads or similar side effects.

@@ -48,15 +48,17 @@ actor ConversationRuntimeStore {
         contexts[conversationId] = context
     }
 
-    @discardableResult
-    func attachTask(conversationId: UUID, inferenceId: UUID, task: Task<Void, Never>) -> Bool {
-        guard var context = contexts[conversationId], context.inferenceId == inferenceId else {
-            task.cancel()
-            return false
-        }
-        context.task = task
-        contexts[conversationId] = context
-        return true
+    // Stop either revokes the caller before registration or finds the task under its responseID.
+    func startInference(
+        conversationId: UUID,
+        inferenceId: UUID,
+        responseID: UUID,
+        operation: @escaping @Sendable () async -> Void
+    ) throws -> Task<Void, Never> {
+        try Task.checkCancellation()
+        let task = Task(operation: operation)
+        setActive(conversationId: conversationId, inferenceId: inferenceId, responseID: responseID, task: task)
+        return task
     }
 
     func cancelInference(conversationId: UUID, responseID: UUID? = nil) {
@@ -134,6 +136,15 @@ actor ConversationRuntimeStore {
         guard var context = contexts[conversationId] else { return }
         context.conversationSession = nil
         updateContext(conversationId: conversationId, context: context)
+    }
+
+    // Retry replaces the session, not the registered producer that owns the turn.
+    func resetForOverflowRetry(conversationId: UUID, inferenceId: UUID) -> Bool {
+        guard !Task.isCancelled, var context = contexts[conversationId], context.inferenceId == inferenceId else { return false }
+        context.conversationSession = nil
+        context.skipTools = false
+        contexts[conversationId] = context
+        return true
     }
 
     /// Returns the current conversation session without validating instructions.
