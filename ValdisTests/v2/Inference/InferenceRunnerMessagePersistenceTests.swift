@@ -337,7 +337,6 @@ private actor CapturingEventEmitter: RealtimeEventEmitting {
     }
 
     func sendMessageUpdated(_ dto: MessageDTO, conversationId: UUID) async throws {}
-    func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
     func sendError(appError: AppError, ws: WebSocket?, conversationId: UUID?, requestId: String?, fallbackDetails: [String: String]) async {}

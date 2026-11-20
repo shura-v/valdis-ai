@@ -17,9 +17,9 @@ actor ConversationRepo: Sendable {
     private typealias Observer = AsyncStream<ConversationSnapshot?>.Continuation
     private var observers: [UUID: [UUID: Observer]] = [:]
 
-    func importConversation(_ dto: ConversationDTO) async throws {
+    func importConversation(_ dto: ConversationDTO, stateOnly: Bool = false) async throws {
         try modelContext.transaction {
-            _ = try Self.apply(dto: dto, in: modelContext)
+            _ = try Self.apply(dto: dto, stateOnly: stateOnly, in: modelContext)
             if modelContext.hasChanges {
                 try modelContext.save()
             }
@@ -227,6 +227,20 @@ actor ConversationRepo: Sendable {
         notifyObservers(id: conversationId)
     }
 
+    func resetStreamingState(conversationId: UUID) throws -> ConversationSnapshot? {
+        let fetch = FetchDescriptor<Conversation>(
+            predicate: #Predicate { $0.id == conversationId && $0.isSoftDeleted == false }
+        )
+        guard let conversation = try modelContext.fetch(fetch).first, conversation.state == .streaming else { return nil }
+        conversation.state = .idle
+        conversation.lastErrorMessage = ""
+        conversation.lastAppErrorCodeRaw = ""
+        try modelContext.save()
+        let snapshot = conversation.toSnapshot()
+        notifyObservers(id: conversationId, snapshot: snapshot)
+        return snapshot
+    }
+
     func resetStreamingStates() async throws {
         let streamingStateRaw = ConversationStateCase.streaming.rawValue
         let fetch = FetchDescriptor<Conversation>(
@@ -265,22 +279,10 @@ actor ConversationRepo: Sendable {
         }
     }
 
-    private static func apply(dto: ConversationDTO, in context: ModelContext) throws -> Bool {
+    private static func apply(dto: ConversationDTO, stateOnly: Bool = false, in context: ModelContext) throws -> Bool {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == dto.id })
         if let existing = try context.fetch(fetch).first {
             var didChange = false
-            if existing.title != dto.title {
-                existing.title = dto.title
-                didChange = true
-            }
-            if existing.createdAt != dto.created_at {
-                existing.createdAt = dto.created_at
-                didChange = true
-            }
-            if existing.lastActivityAt != dto.last_activity_at {
-                existing.lastActivityAt = dto.last_activity_at
-                didChange = true
-            }
             if existing.lastErrorMessage != dto.last_error_message {
                 existing.lastErrorMessage = dto.last_error_message
                 didChange = true
@@ -292,6 +294,19 @@ actor ConversationRepo: Sendable {
             }
             if existing.state != dto.state {
                 existing.state = dto.state
+                didChange = true
+            }
+            guard !stateOnly else { return didChange }
+            if existing.title != dto.title {
+                existing.title = dto.title
+                didChange = true
+            }
+            if existing.createdAt != dto.created_at {
+                existing.createdAt = dto.created_at
+                didChange = true
+            }
+            if existing.lastActivityAt != dto.last_activity_at {
+                existing.lastActivityAt = dto.last_activity_at
                 didChange = true
             }
             if existing.isSoftDeleted != dto.is_deleted {
@@ -340,9 +355,9 @@ private extension ConversationRepo {
         observers[id] = conversationObservers.isEmpty ? nil : conversationObservers
     }
 
-    func notifyObservers(id: UUID) {
+    func notifyObservers(id: UUID, snapshot: ConversationSnapshot? = nil) {
         guard let conversationObservers = observers[id], conversationObservers.isEmpty == false else { return }
-        let snapshot = snapshotSync(id)
+        let snapshot = snapshot ?? snapshotSync(id)
         for continuation in conversationObservers.values {
             continuation.yield(snapshot)
         }

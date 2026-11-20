@@ -155,18 +155,8 @@ extension ServerBackedMessageFacet {
                 "state": conversationStateMetadata(event.conversation.state)
             ]
         )
-        await importConversation(event.conversation)
-        let snapshot = ConversationSnapshot(
-            id: event.conversation.id,
-            title: event.conversation.title,
-            createdAt: event.conversation.created_at,
-            lastActivityAt: event.conversation.last_activity_at,
-            lastErrorMessage: event.conversation.last_error_message,
-            lastAppErrorCode: event.conversation.last_app_error_code.flatMap(AppErrorCode.init(stableCode:)),
-            state: event.conversation.state,
-            isDeleted: event.conversation.is_deleted
-        )
-        await emitStateChange(snapshot: snapshot, source: "conversation_updated_event")
+        await importConversation(event.conversation, stateOnly: event.state_only == true)
+        await eventEmitter.broadcastToAllConnections(event)
     }
 
     internal func handleConversationDeleted(_ event: ConversationDeletedEvent) async {
@@ -183,9 +173,9 @@ extension ServerBackedMessageFacet {
         }
     }
 
-    internal func importConversation(_ dto: ConversationDTO) async {
+    internal func importConversation(_ dto: ConversationDTO, stateOnly: Bool = false) async {
         do {
-            try await conversations.importConversation(dto)
+            try await conversations.importConversation(dto, stateOnly)
         } catch {
             logger.error(
                 "Failed to import conversation",
@@ -197,7 +187,7 @@ extension ServerBackedMessageFacet {
         }
     }
 
-    internal func emitStateChange(snapshot: ConversationSnapshot, source: String) async {
+    internal func emitStateChange(snapshot: ConversationSnapshot, source: String, stateOnly: Bool = false) async {
         logger.debug(
             "Emitting local conversation.updated",
             metadata: [
@@ -206,6 +196,6 @@ extension ServerBackedMessageFacet {
                 "state": conversationStateMetadata(snapshot.state)
             ]
         )
-        await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
+        await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot), stateOnly: stateOnly)
     }
 }

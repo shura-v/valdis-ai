@@ -244,13 +244,19 @@ actor InferenceCancellationRecorder {
 actor TestEventEmitter: RealtimeEventEmitting {
     private let beforeMessageCreated: @Sendable (MessageDTO) async -> Void
     private let beforeMessageUpdated: @Sendable (MessageDTO) async -> Void
+    private let receiver: ServerBackedMessageFacet?
+    private let beforeConversationStateChanged: @Sendable () async -> Void
 
     init(
         beforeMessageCreated: @escaping @Sendable (MessageDTO) async -> Void = { _ in },
-        beforeMessageUpdated: @escaping @Sendable (MessageDTO) async -> Void = { _ in }
+        beforeMessageUpdated: @escaping @Sendable (MessageDTO) async -> Void = { _ in },
+        receiver: ServerBackedMessageFacet? = nil,
+        beforeConversationStateChanged: @escaping @Sendable () async -> Void = {}
     ) {
         self.beforeMessageCreated = beforeMessageCreated
         self.beforeMessageUpdated = beforeMessageUpdated
+        self.receiver = receiver
+        self.beforeConversationStateChanged = beforeConversationStateChanged
     }
 
     private(set) var createdMessages: [MessageDTO] = []
@@ -275,19 +281,17 @@ actor TestEventEmitter: RealtimeEventEmitting {
         createdMessages.append(dto)
     }
 
-    func sendConversationStateChanged(
-        _ dto: ConversationDTO
-    ) async {
-        stateChanges.append(dto)
+    func sendConversationDeleted(conversationId: UUID) async {
+        await receiver?.handleConversationDeleted(.init(conversationID: conversationId))
     }
-
-    func sendConversationDeleted(conversationId _: UUID) async {}
 
     func broadcastToAllConnections(
         _ event: any RealtimeEvent
     ) async {
         if let updated = event as? ConversationUpdatedEvent {
+            await beforeConversationStateChanged()
             stateChanges.append(updated.conversation)
+            await receiver?.handleConversationUpdated(updated)
         }
         if let created = event as? ConversationCreatedEvent, let dto = created.conversation {
             stateChanges.append(dto)

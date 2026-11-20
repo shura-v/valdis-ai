@@ -36,12 +36,14 @@ actor LocalMessageFacet {
         enum Turn: Equatable { case waitingForSession, running, runningHttp, runningApple(Task<Void, Error>), stopped }
         var turns: [UInt64: Turn] = [:]
         var httpStreamingOwner: UInt64?
+        var appleStreamingOwners: Set<UInt64> = []
 
         mutating func stopWaitingTurns(before limit: UInt64 = .max) {
             for (id, turn) in turns where id < limit && turn == .waitingForSession { turns[id] = .stopped }
         }
 
         mutating func stop() {
+            appleStreamingOwners.removeAll()
             stopWaitingTurns()
             for (id, turn) in turns {
                 if case let .runningApple(task) = turn {
@@ -53,6 +55,7 @@ actor LocalMessageFacet {
 
         var writers = 0
         var deletion: Task<Void, Error>?
+        var stopRequestedDuringDeletion = false
         var drained: CheckedContinuation<Void, Never>?
     }
     private var admissions: [UUID: Admission] = [:]
@@ -247,25 +250,33 @@ actor LocalMessageFacet {
             "Stop inference requested",
             metadata: ["conversationId": .string(conversationId.uuidString)]
         )
+        if admissions[conversationId]?.deletion != nil {
+            // Deletion owns cancellation; only a surviving conversation needs Stop's idle update.
+            admissions[conversationId]?.stopRequestedDuringDeletion = true
+            return
+        }
+        admissions[conversationId, default: Admission()].writers += 1
+        defer { finishWrite(for: conversationId) }
         admissions[conversationId]?.stop()
         if let previous = activeInferences[conversationId], previous.sessionState.provider?.kind == .http,
            admissions[conversationId]?.turns[previous.admission] == .stopped {
             // Stop owns idle when the waiting replacement has already revoked its predecessor.
             if await previous.session.supersedeHttpTurns(for: conversationId, responseID: previous.responseID) == nil {
-                await resetStreamingStateIfNeeded(conversationId: conversationId, supersededAdmission: previous.admission)
+                await resetStreamingStateIfNeeded(conversationId: conversationId, stateOnly: true, supersededAdmission: previous.admission)
             }
             return
         }
         let sessionPublishesTerminal = activeInferences[conversationId]?.sessionState.provider?.kind == .http
         await cancelActiveInferenceIfNeeded(for: conversationId)
         if !sessionPublishesTerminal {
-            await resetStreamingStateIfNeeded(conversationId: conversationId)
+            await resetStreamingStateIfNeeded(conversationId: conversationId, stateOnly: true)
         }
     }
 
     func withConversationDeletion(_ id: UUID, delete: @escaping @Sendable () async throws -> Void) async throws {
         if let deletion = admissions[id]?.deletion { return try await deletion.value }
         let revokedHttpStreaming = admissions[id]?.httpStreamingOwner != nil
+        let revokedAppleStreaming = admissions[id]?.appleStreamingOwners.isEmpty == false
         let deletion = Task<Void, Error> { () async throws -> Void in
             defer { admissions[id] = nil }
             let httpSession = activeInferences[id].flatMap { $0.sessionState.provider?.kind == .http ? $0.session : nil }
@@ -278,8 +289,9 @@ actor LocalMessageFacet {
             do {
                 try await delete()
             } catch {
-                if httpSession != nil || revokedHttpStreaming {
-                    await resetStreamingStateIfNeeded(conversationId: id)
+                let stopRequested = admissions[id]?.stopRequestedDuringDeletion == true
+                if httpSession != nil || revokedHttpStreaming || revokedAppleStreaming || stopRequested {
+                    await resetStreamingStateIfNeeded(conversationId: id, stateOnly: stopRequested)
                 }
                 throw error
             }
@@ -409,13 +421,19 @@ actor LocalMessageFacet {
 }
 
 extension LocalMessageFacet {
-    func prepareInferenceRequest(_ request: InferenceRequest, source: LocalMessageRequest, httpAdmission: UInt64? = nil) async throws -> InferenceRequest {
+    func prepareInferenceRequest(_ request: InferenceRequest, source: LocalMessageRequest, httpAdmission: UInt64? = nil, appleAdmission: UInt64? = nil) async throws -> InferenceRequest {
         try Task.checkCancellation()
         let conversationID = request.conversationId
         guard admissions[conversationID]?.deletion == nil else { throw CancellationError() }
         if let httpAdmission {
             guard admissions[conversationID]?.turns[httpAdmission] == .runningHttp else { throw CancellationError() }
             admissions[conversationID]?.httpStreamingOwner = httpAdmission
+        }
+        if let appleAdmission {
+            admissions[conversationID]?.appleStreamingOwners.insert(appleAdmission)
+        } else {
+            // A different provider now owns the conversation's streaming state.
+            admissions[conversationID]?.appleStreamingOwners.removeAll()
         }
         await updateConversationState(conversationId: conversationID, state: .streaming)
         try Task.checkCancellation()
@@ -705,10 +723,11 @@ private extension LocalMessageFacet {
             }
             if sessionState.provider?.kind == .apple {
                 let task = Task {
-                    let prepared = try await prepareInferenceRequest(inferenceRequest, source: enrichedRequest)
+                    let prepared = try await prepareInferenceRequest(inferenceRequest, source: enrichedRequest, appleAdmission: admission)
                     try await inferenceRunner.run(prepared, lifecycleHandler: inferenceEventHandler)
                 }
                 admissions[conversationId]?.turns[admission] = .runningApple(task)
+                defer { admissions[conversationId]?.appleStreamingOwners.remove(admission) }
                 try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
             } else {
                 try await runPreparedResponse(inferenceRequest, source: enrichedRequest, responseID: responseID)
@@ -941,13 +960,14 @@ private extension LocalMessageFacet {
         }
     }
 
-    private func resetStreamingStateIfNeeded(conversationId: UUID, supersededAdmission: UInt64? = nil, httpStreamingOwner: UInt64? = nil) async {
+    private func resetStreamingStateIfNeeded(conversationId: UUID, stateOnly: Bool = false, supersededAdmission: UInt64? = nil, httpStreamingOwner: UInt64? = nil) async {
+        if let httpStreamingOwner, admissions[conversationId]?.httpStreamingOwner != httpStreamingOwner { return }
+        if let active = activeInferences[conversationId], active.admission != supersededAdmission { return }
+        if supersededAdmission != nil, admissions[conversationId]?.turns.values.contains(.waitingForSession) == true { return }
         do {
-            guard let snapshot = try await conversationRepo.snapshot(conversationId), snapshot.state == .streaming else { return }
-            if let httpStreamingOwner, admissions[conversationId]?.httpStreamingOwner != httpStreamingOwner { return }
-            if let active = activeInferences[conversationId], active.admission != supersededAdmission { return }
-            if supersededAdmission != nil, admissions[conversationId]?.turns.values.contains(.waitingForSession) == true { return }
-            await updateConversationState(conversationId: conversationId, state: .idle)
+            if let snapshot = try await conversationRepo.resetStreamingState(conversationId: conversationId) {
+                await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot), stateOnly: stateOnly)
+            }
         } catch {
             logger.error(
                 "Failed to reset streaming state after cancel",

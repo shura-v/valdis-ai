@@ -53,7 +53,7 @@ extension ChatConversationFeatureHistoryTests {
         )
 
         let conversationsClient = ConversationsClient(
-            importConversation: { _ in },
+            importConversation: { _, _ in },
             importConversations: { _ in },
             create: { _, _, _ in UUID() },
             createWithId: { _, _, _, _ in },
@@ -173,7 +173,7 @@ extension ChatConversationFeatureHistoryTests {
         )
 
         let conversationsClient = ConversationsClient(
-            importConversation: { _ in },
+            importConversation: { _, _ in },
             importConversations: { _ in },
             create: { _, _, _ in UUID() },
             createWithId: { _, _, _, _ in },
@@ -286,7 +286,7 @@ extension ChatConversationFeatureHistoryTests {
         )
 
         let conversationsClient = ConversationsClient(
-            importConversation: { _ in },
+            importConversation: { _, _ in },
             importConversations: { _ in },
             create: { _, _, _ in UUID() },
             createWithId: { _, _, _, _ in },

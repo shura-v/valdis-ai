@@ -48,7 +48,7 @@ extension StorageClient {
                 observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             conversations: .init(
-                importConversation: { _ in },
+                importConversation: { _, _ in },
                 importConversations: { _ in },
                 create: { _, _, _ in UUID() },
                 createWithId: { _, _, _, _ in },

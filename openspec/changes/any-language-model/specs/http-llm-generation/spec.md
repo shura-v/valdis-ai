@@ -71,7 +71,7 @@ Requests SHALL preserve the configured Base URL path prefix and selected model i
 - **AND** trailing slashes do not duplicate separators or version segments
 
 ### Requirement: Generation receives complete non-streaming responses
-Local chat and WebSocket-originated chat SHALL use the same host-side HTTP generation path without `InferenceRunner`. One SDK `respond` SHALL drive the entire turn, including separate non-streaming HTTP requests for tool rounds. Each request SHALL process one complete JSON response without SSE or token streaming. Realtime commands and events SHALL keep their existing wire contract; Apple/on-device generation SHALL keep its existing runner path.
+Local chat and WebSocket-originated chat SHALL use the same host-side HTTP generation path without `InferenceRunner`. One SDK `respond` SHALL drive the entire turn, including separate non-streaming HTTP requests for tool rounds. Each request SHALL process one complete JSON response without SSE or token streaming. Realtime commands and events SHALL remain wire-compatible, including the full conversation DTO in Stop updates. Apple/on-device generation SHALL keep its existing runner path.
 
 #### Scenario: Realtime chat needs a client tool
 - **WHEN** the host receives a chat request over WebSocket and its HTTP provider requests a tool on the connected client
@@ -222,6 +222,11 @@ The same host-side rules SHALL apply to local and WebSocket requests. The conver
 - **WHEN** the conversation receives Stop before turn A obtains its session
 - **THEN** a later session or acquisition error for A produces no generation request, assistant message or conversation error
 - **AND** a new turn admitted after Stop can proceed independently of A
+
+#### Scenario: Stop arrives after a rename
+- **WHEN** a client has applied a rename and then receives an older Stop `conversation.updated` with `payload.state_only: true`
+- **THEN** it applies the state and error fields without replacing the title or other metadata
+- **AND** an update without the flag, or with `false`, retains full-import behavior
 
 #### Scenario: A replacement obtains its session before the earlier turn
 - **WHEN** turn A is waiting for its session and the conversation accepts replacement B

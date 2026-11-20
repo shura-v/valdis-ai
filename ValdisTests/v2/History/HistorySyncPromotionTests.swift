@@ -30,7 +30,7 @@ final class HistorySyncPromotionTests: XCTestCase {
         }
 
         let conversationsClient = StorageConversationsClient(
-            importConversation: { _ in },
+            importConversation: { _, _ in },
             importConversations: { _ in },
             create: { _, _, _ in UUID() },
             createWithId: { _, _, _, _ in },
