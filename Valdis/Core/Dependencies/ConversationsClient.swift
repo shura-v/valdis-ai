@@ -10,7 +10,7 @@ import Foundation
 import XCTestDynamicOverlay
 
 struct ConversationsClient: Sendable {
-    var importConversation: @Sendable (_ dto: ConversationDTO) async throws -> Void
+    var importConversation: @Sendable (_ dto: ConversationDTO, _ stateOnly: Bool) async throws -> Void
     var importConversations: @Sendable (_ dtos: [ConversationDTO]) async throws -> Void
     var create: @Sendable (
         _ title: String?,
@@ -43,7 +43,7 @@ struct ConversationsClient: Sendable {
 
 extension ConversationsClient {
     static let unimplemented = Self(
-        importConversation: { _ in
+        importConversation: { _, _ in
             XCTFail("ConversationsClient.importConversation is unimplemented")
         },
         importConversations: { _ in
@@ -101,7 +101,7 @@ extension ConversationsClient {
     static func live(storageClient: StorageClient) -> Self {
         let client = storageClient.conversations
         return Self(
-            importConversation: { dto in try await client.importConversation(dto) },
+            importConversation: client.importConversation,
             importConversations: { dtos in try await client.importConversations(dtos) },
             create: { title, createdAt, state in
                 try await client.create(title, createdAt, state)
@@ -127,7 +127,7 @@ extension ConversationsClient {
 
 extension ConversationsClient {
     static let testValue = Self(
-        importConversation: { _ in },
+        importConversation: { _, _ in },
         importConversations: { _ in },
         create: { _, _, _ in UUID() },
         createWithId: { _, _, _, _ in },

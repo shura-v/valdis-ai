@@ -10,7 +10,7 @@ import Foundation
 import XCTestDynamicOverlay
 
 struct StorageConversationsClient: Sendable {
-    var importConversation: @Sendable (ConversationDTO) async throws -> Void
+    var importConversation: @Sendable (_ dto: ConversationDTO, _ stateOnly: Bool) async throws -> Void
     var importConversations: @Sendable ([ConversationDTO]) async throws -> Void
     var create: @Sendable (String?, Date, ConversationState) async throws -> UUID
     var createWithId: @Sendable (UUID, String?, Date, ConversationState) async throws -> Void
@@ -30,7 +30,7 @@ struct StorageConversationsClient: Sendable {
 extension StorageConversationsClient {
     static func live(storage: Storage) -> Self {
         Self(
-            importConversation: { dto in try await storage.conversations.importConversation(dto) },
+            importConversation: { dto, stateOnly in try await storage.conversations.importConversation(dto, stateOnly: stateOnly) },
             importConversations: { dtos in try await storage.conversations.importConversations(dtos) },
             create: { title, createdAt, state in
                 try await storage.conversations.create(title: title, createdAt: createdAt, state: state)

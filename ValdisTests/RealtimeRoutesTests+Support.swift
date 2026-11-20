@@ -244,13 +244,10 @@ actor RealtimeRoutesTestEventEmitter: RealtimeEventEmitting {
         conversationId _: UUID
     ) async throws {}
 
-    func sendConversationStateChanged(_ dto: ConversationDTO) async {
-        stateChanges.append(dto)
-    }
-
     func sendConversationDeleted(conversationId _: UUID) async {}
 
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {
+        if let update = event as? ConversationUpdatedEvent { stateChanges.append(update.conversation) }
         if let lifecycle = event as? ProviderModelLifecycleEvent {
             lifecycleEventsStorage.append(lifecycle)
         }

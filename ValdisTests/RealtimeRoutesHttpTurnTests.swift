@@ -39,7 +39,10 @@ final class RealtimeRoutesHttpTurnTests: XCTestCase {
             let added = try await socket.nextEvent(ConversationItemAddedEvent.self, allowingAbortOf: &pendingAbort)
             XCTAssertEqual(added.conversation_id, fixture.conversationID)
             XCTAssertEqual(added.message.text, "Paris is warmer.")
-            try await socket.expectState(.idle, in: fixture.conversationID, allowingAbortOf: &pendingAbort)
+            let completed = try await socket.nextEvent(ConversationUpdatedEvent.self, allowingAbortOf: &pendingAbort)
+            XCTAssertEqual(completed.conversation_id, fixture.conversationID)
+            XCTAssertEqual(completed.conversation.state, .idle)
+            XCTAssertNil(completed.state_only)
             try await fixture.waitForHandling(b)
             let messages = try await fixture.storage.messages.orderedMessages(conversationId: fixture.conversationID)
             XCTAssertEqual(messages.filter { $0.role == .assistant }.map(\.id), [added.message.id])
@@ -292,6 +295,7 @@ final class RealtimeRoutesHttpTurnTests: XCTestCase {
                 case let update as ConversationUpdatedEvent:
                     XCTAssertEqual(update.conversation_id, fixture.conversationID)
                     XCTAssertEqual(update.conversation.state, .idle)
+                    XCTAssertEqual(update.state_only, true)
                     idle = true
                 case let unexpected: XCTFail("Unexpected event after cancel: \(type(of: unexpected).eventType)"); return
                 }

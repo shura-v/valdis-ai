@@ -202,7 +202,8 @@ private extension InferenceResponseLifecycleHandler {
     func finalizeCancellation(payload: ConversationResponseCancelledEvent) async {
         await applyConversationState(
             payload.conversationID,
-            state: .idle
+            state: .idle,
+            stateOnly: true
         )
         logger.debug(
             "Inference cancelled",
@@ -217,7 +218,8 @@ private extension InferenceResponseLifecycleHandler {
         _ conversationId: UUID,
         state: ConversationState,
         errorMessage: String? = nil,
-        appErrorCode: AppErrorCode? = nil
+        appErrorCode: AppErrorCode? = nil,
+        stateOnly: Bool = false
     ) async {
         do {
             try await conversationRepo.updateState(
@@ -227,7 +229,7 @@ private extension InferenceResponseLifecycleHandler {
                 lastAppErrorCode: appErrorCode
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
-                await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
+                await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot), stateOnly: stateOnly)
             }
         } catch {
             logger.error(

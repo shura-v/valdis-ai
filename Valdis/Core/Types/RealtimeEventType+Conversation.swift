@@ -235,6 +235,14 @@ struct ConversationUpdatedEvent: RealtimeEvent {
 
     let conversation_id: UUID
     let conversation: ConversationDTO
+    // Stop keeps the full DTO for legacy peers. Only true limits an existing row to state and error.
+    let state_only: Bool?
+
+    init(conversation_id: UUID, conversation: ConversationDTO, state_only: Bool? = nil) {
+        self.conversation_id = conversation_id
+        self.conversation = conversation
+        self.state_only = state_only
+    }
 }
 
 struct ConversationDeletedEvent: RealtimeEvent {

@@ -63,6 +63,118 @@ extension LocalMessageFacetTests {
         XCTAssertEqual(answers.map(\.text), ["Ответ B"])
     }
 
+    func testFailedDeletionRevokingAppleHistoryReadLeavesSurvivorIdle() async throws {
+        let storage = try Storage.makeInMemoryTestStorage(), id = UUID()
+        try await storage.conversations.create(id: id, createdAt: localFacetFixedDate, state: .idle)
+        let reading = expectation(description: "Apple читает историю")
+        let revoked = expectation(description: "Удаление отменило чтение")
+        let release = LockedValue<CheckedContinuation<Void, Never>?>(nil)
+        let runner = InferenceRunnerStub(), emitter = TestEventEmitter()
+        let facet = LocalMessageFacet(
+            conversationRepo: storage.conversations, messageRepo: storage.messages,
+            inferenceRunner: runner, eventEmitter: emitter, runtimeStore: ConversationRuntimeStore(), dateProvider: .live,
+            inferenceSessions: makeInferenceSessionsStub(session: makeSessionState(provider: makeProviderSnapshot(kind: .apple))),
+            loadInferenceHistory: { _ in
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { release.set($0); reading.fulfill() }
+                } onCancel: { revoked.fulfill() }
+                return []
+            }
+        )
+        let turn = Task { try await facet.startResponse(.init(conversationID: id, items: [], model: "apple.foundation", params: nil, source: .ui)) }
+        await fulfillment(of: [reading], timeout: 5)
+        let deletion = Task {
+            try await facet.withConversationDeletion(id) { throw CocoaError(.fileWriteUnknown) }
+        }
+        await fulfillment(of: [revoked], timeout: 5)
+        try XCTUnwrap(release.get()).resume()
+        do { try await turn.value } catch is CancellationError {}
+        do {
+            try await deletion.value
+            XCTFail("Ошибка удаления должна дойти до вызывающего кода")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileWriteUnknown)
+        }
+
+        let requests = await runner.recordedRequests()
+        let snapshot = try await storage.conversations.snapshot(id)
+        let states = await emitter.stateChanges.map(\.state)
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertEqual(snapshot?.state, .idle)
+        XCTAssertEqual(states, [.streaming, .idle])
+    }
+
+    func testFailedDeletionAfterSecondAppleCallerCancelsResetsFirstStreamingTurn() async throws {
+        let storage = try Storage.makeInMemoryTestStorage(), id = UUID()
+        try await storage.conversations.create(id: id, state: .idle)
+        let state = makeSessionState(provider: makeProviderSnapshot(kind: .apple))
+        let session = makeTestLlmSession(for: state)
+        let firstRead = expectation(description: "First turn entered history")
+        let secondRead = expectation(description: "Second turn entered history")
+        let firstRevoked = expectation(description: "Deletion cancelled first turn")
+        let secondRevoked = expectation(description: "Caller cancelled second turn")
+        let firstWasCancelled = LockedValue(false)
+        let firstGate = AsyncStream<Void>.makeStream(), secondGate = AsyncStream<Void>.makeStream()
+        defer {
+            firstGate.continuation.finish()
+            secondGate.continuation.finish()
+        }
+        let reads = CallCounter(), runner = InferenceRunnerStub(), emitter = TestEventEmitter()
+        let facet = LocalMessageFacet(
+            conversationRepo: storage.conversations, messageRepo: storage.messages,
+            inferenceRunner: runner, eventEmitter: emitter, runtimeStore: ConversationRuntimeStore(), dateProvider: .live,
+            inferenceSessions: .init(withSession: { _, body in try await body(session, state) }),
+            loadInferenceHistory: { _ in
+                let isFirst = await reads.next() == 1
+                await withTaskCancellationHandler {
+                    var gate = (isFirst ? firstGate.stream : secondGate.stream).makeAsyncIterator()
+                    (isFirst ? firstRead : secondRead).fulfill()
+                    _ = await gate.next()
+                } onCancel: {
+                    if isFirst {
+                        firstWasCancelled.set(true)
+                        firstRevoked.fulfill()
+                    } else {
+                        secondRevoked.fulfill()
+                    }
+                }
+                return []
+            }
+        )
+        let request = LocalMessageRequest(conversationID: id, items: [], model: "apple.foundation", params: nil, source: .ui)
+        let first = Task { try await facet.startResponse(request) }
+        await fulfillment(of: [firstRead], timeout: 5)
+        let second = Task { try await facet.startResponse(request) }
+        await fulfillment(of: [secondRead], timeout: 5)
+        second.cancel()
+        await fulfillment(of: [secondRevoked], timeout: 5)
+        secondGate.continuation.finish()
+        do {
+            try await second.value
+            XCTFail("Expected caller cancellation")
+        } catch is CancellationError {}
+        XCTAssertFalse(firstWasCancelled.get())
+        let beforeDeletion = try await storage.conversations.snapshot(id)
+        XCTAssertEqual(beforeDeletion?.state, .streaming)
+
+        let deletion = Task { try await facet.withConversationDeletion(id) { throw CocoaError(.fileWriteUnknown) } }
+        await fulfillment(of: [firstRevoked], timeout: 5)
+        firstGate.continuation.finish()
+        do { try await first.value } catch is CancellationError {}
+        do {
+            try await deletion.value
+            XCTFail("Expected deletion failure")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileWriteUnknown)
+        }
+        let snapshot = try await storage.conversations.snapshot(id)
+        let states = await emitter.stateChanges.map(\.state)
+        let requests = await runner.recordedRequests()
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertEqual(snapshot?.state, .idle)
+        XCTAssertEqual(states, [.streaming, .streaming, .idle])
+    }
+
     func testAppleHistoryReadFailureBeforeRunnerDoesNotLeaveConversationStreaming() async throws {
         let storage = try Storage.makeInMemoryTestStorage(), id = UUID()
         try await storage.conversations.create(id: id, createdAt: localFacetFixedDate, state: .idle)
