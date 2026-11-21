@@ -1,5 +1,5 @@
 {
-  "originHash" : "cf578d22ad044f50cb4abf27d8601c3f4f8aabe1523900e944a8259152fe59de",
+  "originHash" : "4cc05cf268aa7d67a184428ec020a4cb154be6c09cb4f9480394b4ad449e408b",
   "pins" : [
     {
       "identity" : "anylanguagemodel",
@@ -71,15 +71,6 @@
       "state" : {
         "revision" : "3498e60218e6003894ff95192d756e238c01f44e",
         "version" : "4.7.1"
-      }
-    },
-    {
-      "identity" : "openai",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/MacPaw/OpenAI.git",
-      "state" : {
-        "revision" : "0e1a00cee0b59e37729b96ebd116bb827aab86f2",
-        "version" : "0.6.0"
       }
     },
     {
@@ -344,15 +335,6 @@
       }
     },
     {
-      "identity" : "swift-openapi-runtime",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-openapi-runtime",
-      "state" : {
-        "revision" : "3d3a8457661daf7fb260ceeb9f0e24e5204ba5fb",
-        "version" : "1.12.0"
-      }
-    },
-    {
       "identity" : "swift-perception",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/pointfreeco/swift-perception",
@@ -413,15 +395,6 @@
       "state" : {
         "revision" : "50688cacbd41d547e9eb9f7a213542340b7c442b",
         "version" : "1.7.5"
-      }
-    },
-    {
-      "identity" : "swiftanthropic",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/jamesrochabrun/SwiftAnthropic",
-      "state" : {
-        "revision" : "7262ced65e890ea5311193b849786344432d8fa7",
-        "version" : "1.8.6"
       }
     },
     {
