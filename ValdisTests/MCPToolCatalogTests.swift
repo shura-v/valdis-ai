@@ -467,11 +467,11 @@ final class MCPToolCatalogTests: XCTestCase {
             )
         }
 
-        llmStatesContinuation.yield(makeLlmState(kind: .ollama))
+        llmStatesContinuation.yield(makeLlmState(kind: .http))
         await fulfillment(of: [firstInspectionStarted], timeout: 5)
         llmStatesContinuation.yield(makeLlmState(kind: .serverBacked))
         await fulfillment(of: [firstInspectionCancelled], timeout: 5)
-        llmStatesContinuation.yield(makeLlmState(kind: .ollama))
+        llmStatesContinuation.yield(makeLlmState(kind: .http))
         await fulfillment(of: [secondInspectionStarted], timeout: 5)
         llmStatesContinuation.finish()
         await driver.value
@@ -746,7 +746,8 @@ private func makeLlmState(kind: ProviderKind) -> SessionState {
             capability: .llm,
             kind: kind,
             label: "LLM",
-            baseURL: "https://example.invalid"
+            baseURL: "https://example.invalid",
+            apiType: kind == .http ? .completions : nil
         ),
         phase: .connected,
         failure: nil

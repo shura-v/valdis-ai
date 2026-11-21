@@ -23,10 +23,10 @@ final class CapabilityStoreTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
-            authKind: .none
+            kind: .http,
+            label: "Test server",
+            baseURL: "http://localhost/v1",
+            apiType: .completions
         )
 
         await store.send(._providersChanged(.llm, [provider])) { state in
@@ -66,10 +66,10 @@ final class CapabilityStoreTests: XCTestCase {
         let initialProvider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             label: "Initial",
-            baseURL: "http://localhost",
-            authKind: .none
+            baseURL: "http://localhost/v1",
+            apiType: .completions
         )
 
         await store.send(._providersChanged(.llm, [initialProvider])) { state in
@@ -92,10 +92,10 @@ final class CapabilityStoreTests: XCTestCase {
         let updatedProvider = ProviderSnapshot(
             id: initialProvider.id,
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             label: "Updated",
-            baseURL: "http://localhost",
-            authKind: .none
+            baseURL: "http://localhost/v1",
+            apiType: .responses
         )
 
         await store.send(._providersChanged(.llm, [updatedProvider])) { state in

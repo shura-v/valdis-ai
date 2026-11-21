@@ -6,29 +6,6 @@ import XCTest
 @testable import Valdis
 
 final class AttachmentPayloadEncodersTests: XCTestCase {
-    func testAlwaysJpegEncodingResizesToLongEdge1280() throws {
-        let sourceData = try makeImageData(width: 2_000, height: 1_000, type: .png)
-        let attachmentID = UUID()
-        let binary = ResolvedAttachmentBinary(
-            id: attachmentID,
-            kind: .image,
-            mimeType: "image/png",
-            fileURL: URL(fileURLWithPath: "/tmp/input.png"),
-            bytes: sourceData
-        )
-
-        let encoded = try AttachmentPayloadEncoders.localLlmDefaults.encodeImagePayloads(
-            [binary],
-            config: .ollama
-        )
-
-        XCTAssertEqual(encoded.count, 1)
-        XCTAssertEqual(encoded[0].mimeType, "image/jpeg")
-        let dimensions = imageDimensions(from: encoded[0].bytes)
-        XCTAssertEqual(dimensions?.width, 1_280)
-        XCTAssertEqual(dimensions?.height, 640)
-    }
-
     func testPreferSourceMimeWhenSupported() throws {
         let sourceData = try makeImageData(width: 800, height: 600, type: .png)
         let attachmentID = UUID()
@@ -40,34 +17,31 @@ final class AttachmentPayloadEncodersTests: XCTestCase {
             bytes: sourceData
         )
 
-        let encoded = try AttachmentPayloadEncoders.localLlmDefaults.encodeImagePayloads(
-            [binary],
-            config: .openAICompatible
-        )
+        let encoded = try AttachmentPayloadEncoders.localLlmDefaults.encodeImagePayloads([binary])
 
         XCTAssertEqual(encoded.count, 1)
         XCTAssertEqual(encoded[0].mimeType, "image/png")
         XCTAssertEqual(encoded[0].bytes, sourceData)
     }
 
-    func testFallsBackToJpegForUnsupportedSourceMime() throws {
-        let sourceData = try makeImageData(width: 800, height: 600, type: .png)
+    func testUnsupportedImageIsResizedAndConvertedToJpeg() throws {
+        let sourceData = try makeImageData(width: 2_000, height: 1_000, type: .tiff)
         let attachmentID = UUID()
         let binary = ResolvedAttachmentBinary(
             id: attachmentID,
             kind: .image,
-            mimeType: "image/heic",
-            fileURL: URL(fileURLWithPath: "/tmp/input.heic"),
+            mimeType: "image/tiff",
+            fileURL: URL(fileURLWithPath: "/tmp/input.tiff"),
             bytes: sourceData
         )
 
-        let encoded = try AttachmentPayloadEncoders.localLlmDefaults.encodeImagePayloads(
-            [binary],
-            config: .anthropic
-        )
+        let encoded = try AttachmentPayloadEncoders.localLlmDefaults.encodeImagePayloads([binary])
 
         XCTAssertEqual(encoded.count, 1)
         XCTAssertEqual(encoded[0].mimeType, "image/jpeg")
+        let dimensions = imageDimensions(from: encoded[0].bytes)
+        XCTAssertEqual(dimensions?.width, 1_280)
+        XCTAssertEqual(dimensions?.height, 640)
     }
 }
 

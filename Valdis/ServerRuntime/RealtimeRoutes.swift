@@ -19,7 +19,6 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
     internal let logger = Logger(label: "RealtimeRoutes")
     internal let serverPasswordRef = RealtimeServerPassword.keychainRef
-    internal var registryEventsTask: Task<Void, Never>?
 
 
     init(
@@ -34,13 +33,6 @@ final class RealtimeRoutes: @unchecked Sendable {
         self.localMessageFacet = localMessageFacet
         self.localConversationsFacet = localConversationsFacet
         self.clientToolExecutionBroker = clientToolExecutionBroker
-        registryEventsTask = Task { [weak self] in
-            await self?.observeCapabilityRegistryEvents()
-        }
-    }
-
-    deinit {
-        registryEventsTask?.cancel()
     }
 
     func registerConnection(ws: WebSocket) async -> UUID {

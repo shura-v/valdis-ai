@@ -19,13 +19,6 @@ EXPORT_OPTIONS_MACOS ?= ExportOptions-macOS-DeveloperID.plist
 ARCHS ?= arm64
 ONLY_ACTIVE_ARCH ?= YES
 EXCLUDED_ARCHS ?= x86_64
-ENABLE_CLOUD_BOOTSTRAP ?= 1
-
-ifeq ($(filter 1 YES yes true TRUE,$(ENABLE_CLOUD_BOOTSTRAP)),)
-XCODE_CLOUD_BOOTSTRAP_FLAG :=
-else
-XCODE_CLOUD_BOOTSTRAP_FLAG := ENABLE_CLOUD_BOOTSTRAP_FLAG=ENABLE_CLOUD_BOOTSTRAP
-endif
 
 empty :=
 space := $(empty) $(empty)
@@ -72,8 +65,7 @@ debug:
 		-scheme $(SCHEME) \
 		-configuration Release \
 		-destination '$(DESTINATION)' \
-		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS) \
-		$(XCODE_CLOUD_BOOTSTRAP_FLAG)
+		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS)
 	mkdir -p build/debug
 	cp -R ~/Library/Developer/Xcode/DerivedData/Build/Products/Debug/Valdis.app build/debug/
 
@@ -89,7 +81,6 @@ archive-macos:
 		-scheme $(SCHEME) \
 		-destination '$(DESTINATION)' \
 		ARCHS=$(ARCHS) ONLY_ACTIVE_ARCH=$(ONLY_ACTIVE_ARCH) EXCLUDED_ARCHS=$(EXCLUDED_ARCHS) \
-		$(XCODE_CLOUD_BOOTSTRAP_FLAG) \
 		-archivePath $(ARCHIVE_MACOS)
 
 .PHONY: export-macos
@@ -146,7 +137,7 @@ verify-signature:
 
 .PHONY: release
 release:
-	$(MAKE) archive-macos ENABLE_CLOUD_BOOTSTRAP=1
+	$(MAKE) archive-macos
 	$(MAKE) export-macos
 	$(MAKE) dmg-macos
 	$(MAKE) notarize-dmg-macos

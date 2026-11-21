@@ -15,13 +15,13 @@ actor ProviderInstanceRepo {
     private var observers: [UUID: [UUID: Observer]] = [:]
     private var capabilityObservers: [Capability: [UUID: CapabilityObserver]] = [:]
 
-    private func get(id: UUID) -> ProviderInstance? {
+    private func get(id: UUID, in context: ModelContext) -> ProviderInstance? {
         let fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
-        return (try? modelContext.fetch(fd))?.first
+        return (try? context.fetch(fd))?.first
     }
 
     func getKind(id: UUID) -> ProviderKind? {
-        return get(id: id)?.providerKind
+        snapshot(id: id)?.kind
     }
 
     func list(
@@ -38,35 +38,43 @@ actor ProviderInstanceRepo {
             pred = #Predicate { $0.providerKindRaw == k.rawValue }
         }
         let fd = pred.map { FetchDescriptor<ProviderInstance>(predicate: $0) } ?? FetchDescriptor<ProviderInstance>()
-        guard let instances = try? modelContext.fetch(fd) else { return [] }
-        let snapshots = instances.map { instance in instance.toSnapshot() }
+        // HTTP writes commit in a separate context; observers must not replay registered stale rows.
+        let context = ModelContext(modelContainer)
+        guard let instances = try? context.fetch(fd) else { return [] }
+        let snapshots = instances.compactMap { $0.toSnapshot() }
         guard let storageKind else { return snapshots }
         return snapshots.filter { $0.storageKind == storageKind }
     }
 
-    /// Create a new provider instance. Does not attempt to dedupe by natural keys.
+    /// HTTP creation belongs to HttpConnectionRepo, where the protocol is required.
+    struct BuiltInKind: Sendable {
+        fileprivate let kind: ProviderKind
+        private init(_ kind: ProviderKind) { self.kind = kind }
+
+        static let serverBacked = Self(.serverBacked)
+        static let apple = Self(.apple)
+        static let whisper = Self(.whisper)
+        static let ttsKit = Self(.ttsKit)
+    }
+
     @discardableResult
     func create(
         capability: Capability,
-        providerKind: ProviderKind,
+        providerKind: BuiltInKind,
         label: String = "",
         baseURL: String = "",
         keychainRef: String = "",
         secret: String = "",
         secretSynchronizable: Bool = false,
-        isDeviceBound: Bool = false,
-        authKind: AuthKind? = nil,
-        params: ProviderInstanceParams = .default,
+        authKind: AuthKind? = nil
     ) -> UUID {
         let inst = ProviderInstance.make(
             capability: capability,
-            providerKind: providerKind,
+            providerKind: providerKind.kind,
             authKind: authKind,
             label: label,
             baseURL: baseURL,
-            keychainRef: keychainRef,
-            isDeviceBound: isDeviceBound,
-            params: params
+            keychainRef: keychainRef
         )
         modelContext.insert(inst)
         try? modelContext.save()
@@ -79,8 +87,8 @@ actor ProviderInstanceRepo {
 
 
     func snapshot(id: UUID) -> ProviderSnapshot? {
-        guard let instance = get(id: id) else { return nil }
-        return instance.toSnapshot()
+        let context = ModelContext(modelContainer)
+        return get(id: id, in: context)?.toSnapshot()
     }
 
     /// Edit provider instance by id.
@@ -97,10 +105,9 @@ actor ProviderInstanceRepo {
         baseURL: String? = nil,
         authKind: AuthKind? = nil,
         secret: String? = nil,
-        secretSynchronizable: Bool? = nil,
-        params: ProviderInstanceParams? = nil
+        secretSynchronizable: Bool? = nil
     ) -> UUID? {
-        guard let inst = get(id: id) else { return nil }
+        guard let inst = get(id: id, in: modelContext), inst.providerKind != .http else { return nil }
 
         if let v = newLabel { inst.label = v }
         if let v = baseURL { inst.baseURL = v }
@@ -123,10 +130,6 @@ actor ProviderInstanceRepo {
             inst.authKind = kind
         }
 
-        if let params {
-            inst.params = params
-        }
-
         inst.touch()
         try? modelContext.save()
         let capability = inst.capability
@@ -138,7 +141,7 @@ actor ProviderInstanceRepo {
 
 
     func delete(id: UUID) {
-        if let x = get(id: id) {
+        if let x = get(id: id, in: modelContext), x.providerKind != .http {
             let capability = x.capability
             let ref = x.keychainRef
             if !ref.isEmpty { _ = try? SecretRepo.shared.delete(for: ref) }
@@ -151,6 +154,11 @@ actor ProviderInstanceRepo {
 }
 
 extension ProviderInstanceRepo {
+    func httpConnectionDidChange(id: UUID) {
+        notifyObservers(instanceId: id)
+        notifyCapabilityObservers(capability: .llm)
+    }
+
     func observe(instanceId: UUID, replayCurrent: Bool) -> AsyncStream<ProviderSnapshot?> {
         AsyncStream { continuation in
             let token = UUID()

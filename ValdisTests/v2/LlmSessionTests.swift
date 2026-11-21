@@ -78,7 +78,7 @@ final class LlmSessionTests: XCTestCase {
         let snapshot = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             label: "Local",
             baseURL: ""
         )

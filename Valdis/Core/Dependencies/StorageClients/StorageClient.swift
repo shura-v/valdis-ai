@@ -12,6 +12,7 @@ import XCTestDynamicOverlay
 
 struct StorageClient: Sendable {
     var selections: StorageSelectionClient
+    var httpConnections: HttpConnectionStorageClient
     var providerInstances: StorageProviderInstancesClient
     var installables: StorageInstallablesClient
     var conversations: StorageConversationsClient
@@ -20,6 +21,7 @@ struct StorageClient: Sendable {
 
     init(
         selections: StorageSelectionClient = .unimplemented,
+        httpConnections: HttpConnectionStorageClient = .init(),
         providerInstances: StorageProviderInstancesClient = .unimplemented,
         installables: StorageInstallablesClient = .unimplemented,
         conversations: StorageConversationsClient = .unimplemented,
@@ -27,6 +29,7 @@ struct StorageClient: Sendable {
         attachments: StorageAttachmentsClient = .unimplemented
     ) {
         self.selections = selections
+        self.httpConnections = httpConnections
         self.providerInstances = providerInstances
         self.installables = installables
         self.conversations = conversations
@@ -39,6 +42,7 @@ extension StorageClient {
     static func live(storage: Storage) -> Self {
         Self(
             selections: .live(storage: storage),
+            httpConnections: .live(repository: storage.httpConnections),
             providerInstances: .live(storage: storage),
             installables: .live(storage: storage),
             conversations: .live(storage: storage),

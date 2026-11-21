@@ -130,12 +130,23 @@ extension RealtimeRoutes {
             return
         }
 
+        let responseRequest: LocalMessageRequest?
+        if let envelope = event.create_response {
+            guard let request = await prepareEditResponse(
+                envelope, conversationId: conversationId, requestId: requestId, clientId: clientId
+            ) else { return }
+            responseRequest = request
+        } else {
+            responseRequest = nil
+        }
+
         let editRequest = LocalMessageEditRequest(
             conversationID: conversationId,
             messageID: messageId,
             text: trimmedText,
             attachmentIDs: event.attachment_ids,
-            requestID: requestId
+            requestID: requestId,
+            expectedProvider: responseRequest?.session?.provider
         )
         do {
             try await localMessageFacet.edit(editRequest)
@@ -157,22 +168,28 @@ extension RealtimeRoutes {
             return
         }
 
-        if let responseEnvelope = event.create_response {
-            guard let sessionState = await validateActiveLlmState(
+        guard let responseRequest else { return }
+        do {
+            try await localMessageFacet.startResponse(responseRequest)
+        } catch {
+            logger.error(
+                "Failed to start local inference from response envelope",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "responseId": .string(responseRequest.responseID?.uuidString ?? ""),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await emitError(
+                realtimeRouteAppError(from: error),
+                ws: nil,
                 clientId: clientId,
-                eventType: .conversationItemUpdateRequest,
                 conversationId: conversationId,
-                requestId: requestId,
-                responseId: responseEnvelope.response_id,
-                requireConnected: false
-            ) else { return }
-            await startResponse(
-                responseEnvelope,
-                conversationId: conversationId,
-                requestId: requestId,
-                sessionState: sessionState,
-                clientId: clientId,
-                sourceEventType: .conversationItemUpdateRequest
+                requestId: requestId.uuidString,
+                fallbackDetails: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.conversationItemUpdateRequest.rawValue
+                ]
             )
         }
     }
@@ -193,14 +210,21 @@ extension RealtimeRoutes {
     }
 
     @MainActor
-    internal func startResponse(
+    private func prepareEditResponse(
         _ envelope: ConversationResponseEnvelope,
         conversationId: UUID,
         requestId: UUID,
-        sessionState: SessionState,
-        clientId: UUID,
-        sourceEventType: RealtimeEventType
-    ) async {
+        clientId: UUID
+    ) async -> LocalMessageRequest? {
+        guard let sessionState = await validateActiveLlmState(
+            clientId: clientId,
+            eventType: .conversationItemUpdateRequest,
+            conversationId: conversationId,
+            requestId: requestId,
+            responseId: envelope.response_id,
+            requireConnected: true
+        ) else { return nil }
+
         let promptMode = envelope.prompt_mode ?? .text
         let resolvedSelection: (model: String, params: LLMParams?)
         do {
@@ -227,14 +251,14 @@ extension RealtimeRoutes {
                 requestId: requestId.uuidString,
                 fallbackDetails: [
                     "conversation_id": conversationId.uuidString,
-                    "type": sourceEventType.rawValue
+                    "type": RealtimeEventType.conversationItemUpdateRequest.rawValue
                 ]
             )
-            return
+            return nil
         }
 
         let clientToolsSnapshot = await clientToolsSnapshot(for: clientId)
-        let request = LocalMessageRequest(
+        return LocalMessageRequest(
             session: sessionState,
             conversationID: conversationId,
             items: [],
@@ -253,31 +277,6 @@ extension RealtimeRoutes {
             realtimeClientID: clientId,
             clientTools: clientToolsSnapshot.tools
         )
-
-        do {
-            try await localMessageFacet.startResponse(request)
-        } catch {
-            let appError = realtimeRouteAppError(from: error)
-            logger.error(
-                "Failed to start local inference from response envelope",
-                metadata: [
-                    "conversationId": .string(conversationId.uuidString),
-                    "responseId": .string(envelope.response_id.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-            await emitError(
-                appError,
-                ws: nil,
-                clientId: clientId,
-                conversationId: conversationId,
-                requestId: requestId.uuidString,
-                fallbackDetails: [
-                    "conversation_id": conversationId.uuidString,
-                    "type": sourceEventType.rawValue
-                ]
-            )
-        }
     }
 
     internal func resolveRealtimeLlmSelection(
@@ -286,6 +285,7 @@ extension RealtimeRoutes {
         sessionState: SessionState
     ) async throws -> (model: String, params: LLMParams?) {
         if let model = model?.nonEmpty {
+            guard model.nonBlank != nil else { throw AppError(code: .inference(.modelSelectionMissing)) }
             return (model, params)
         }
 
@@ -294,13 +294,11 @@ extension RealtimeRoutes {
         }
 
         guard let selection = await capabilitySessionRegistry.currentSelection(.llm),
-              selection.instanceId == provider.id,
-              let resolvedModel = selection.resourceID.nonEmpty
-        else {
-            throw AppError.llmCapabilityUnavailable("Server inference settings are unavailable")
+              selection.instanceId == provider.id, selection.resourceID.nonBlank != nil else {
+            throw AppError(code: .inference(.modelSelectionMissing))
         }
 
-        return (resolvedModel, LLMParams.from(data: selection.paramsJSON))
+        return (selection.resourceID, LLMParams.from(data: selection.paramsJSON))
     }
 
     private func resolvedGlobalSystemPrompt(_ value: String?) -> String {

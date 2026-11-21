@@ -455,10 +455,15 @@ final class HttpLlmCapabilityTests: XCTestCase {
         baseURL: String
     ) async throws {
         let transport = AnyLanguageModelFixtureTransport(responses: [fixture.finalResponse])
-        let configuration = try HttpLlmCapability.Configuration(apiType: apiType, baseURL: baseURL, keychainRef: "fixture-key")
-        let capability = HttpLlmCapability(
-            configuration: configuration, keychain: KeychainClient { _ in "Bearer fixture-key" }, transport: transport
+        let snapshot = ProviderSnapshot(id: UUID(), capability: .llm, kind: .http, label: "Fixture",
+                                        baseURL: baseURL, keychainRef: "stored-ref", apiType: apiType)
+        let factory = LlmCapabilityFactory.live(
+            keychain: KeychainClient { $0 == "stored-ref" ? "Bearer fixture-key" : nil },
+            httpTransport: transport, conversations: .testValue
         )
+        let connection = try await factory.make(snapshot)
+        let capability = try XCTUnwrap(connection.capability as? HttpLlmCapability)
+        XCTAssertNil(connection.transport)
         let thinking: String
         switch apiType {
         case .completions: thinking = #""reasoning_effort":"high""#

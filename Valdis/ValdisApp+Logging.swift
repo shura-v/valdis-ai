@@ -1,7 +1,7 @@
 import Foundation
 import Logging
 
-extension RealValdisApp {
+extension AppRuntime {
     static func initializeLogging(
         level: Logger.Level = .debug,
         capture: Bool = false

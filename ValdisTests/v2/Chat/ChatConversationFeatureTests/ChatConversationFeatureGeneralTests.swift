@@ -5,6 +5,34 @@ import XCTest
 
 @MainActor
 final class ChatConversationFeatureGeneralTests: XCTestCase {
+    func testLocalSendBindsResponseToValidatedProvider() async {
+        let provider = ProviderSnapshot(id: UUID(), capability: .llm, kind: .http, label: "Local", baseURL: "http://localhost")
+        let selection = RoleSelectionSnapshot<LLMParams>(instanceId: provider.id, resourceID: "model-a", params: nil, updatedAt: .now)
+        let conversationID = UUID()
+        let messageID = UUID()
+        let responses = LockIsolated<[LocalMessageRequest]>([])
+        let ingestedProvider = LockIsolated<ProviderSnapshot?>(nil)
+        let store = TestStore(initialState: ChatConversationFeature.State(activeConversationId: conversationID)) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection.llmContext = { .init(selection: selection, provider: provider) }
+            $0.localMessageFacet.ingest = { request in ingestedProvider.withValue { $0 = request.expectedProvider } }
+            $0.localMessageFacet.startResponse = { request in responses.withValue { $0.append(request) } }
+            $0.capabilitySessions = .noop
+            $0.date = DateGenerator { Date(timeIntervalSince1970: 0) }
+            $0.uuid = IdGenerator { messageID }
+        }
+        await store.send(.sendText("Hello")) { $0.sendValidationState = .validating }
+        await store.receive(._sendTextValidated("Hello", provider: provider, selection: selection)) {
+            $0.sendValidationState = .accepted
+        }
+        await store.receive(._localSubmissionFinished(conversationID, [messageID]))
+        await store.finish()
+        XCTAssertEqual(ingestedProvider.value, provider)
+        XCTAssertEqual(responses.withValue { $0.map(\.expectedProvider) }, [provider])
+        XCTAssertEqual(responses.withValue { $0.first?.model }, selection.resourceID)
+    }
+
     func testIsSendingClearsAfterConversationItemAdded() async {
         let conversationID = UUID()
         let messageID = UUID()
@@ -59,7 +87,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
             $0.sendValidationState = .validating
         }
 
-        await store.receive(._sendTextValidated("Hello")) {
+        await store.receive(._sendTextValidated("Hello", provider: provider, selection: nil)) {
             $0.sendValidationState = .accepted
             $0.isSending = true
         }
@@ -216,8 +244,8 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: "http://localhost:11434"
         )
         let sessionState = SessionState(
@@ -390,7 +418,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
 
         store.exhaustivity = .off
 
-        await store.send(._sendTextValidated("Hello")) {
+        await store.send(._sendTextValidated("Hello", provider: provider, selection: nil)) {
             $0.activeConversationId = newConversationID
             $0.connectionState = .connecting
             $0.isSending = true
@@ -470,7 +498,7 @@ final class ChatConversationFeatureGeneralTests: XCTestCase {
 
         store.exhaustivity = .off
 
-        await store.send(._sendTextValidated("Hello")) {
+        await store.send(._sendTextValidated("Hello", provider: provider, selection: nil)) {
             $0.activeConversationId = newConversationID
             $0.connectionState = .connecting
             $0.isSending = true

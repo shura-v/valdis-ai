@@ -11,15 +11,17 @@ import SwiftData
 
 @ModelActor
 actor RoleSelectionRepo {
+    // Shared with HTTP deletion. Neither transaction suspends between validation and commit.
+    nonisolated let writeLock = NSLock()
     private let logger = Logger(label: "Storage.RoleSelectionRepo")
     private typealias Observer = AsyncStream<RoleSelectionRecord?>.Continuation
 
     private var observers: [Capability: [UUID: Observer]] = [:]
 
-    private func get(capability: Capability) -> RoleSelection? {
+    private func get(capability: Capability, in context: ModelContext) -> RoleSelection? {
         let cap = capability.rawValue
         let fd = FetchDescriptor<RoleSelection>(predicate: #Predicate { $0.capabilityRaw == cap })
-        return (try? modelContext.fetch(fd))?.first
+        return (try? context.fetch(fd))?.first
     }
 
     func observe(capability: Capability, replayCurrent: Bool) -> AsyncStream<RoleSelectionRecord?> {
@@ -64,7 +66,7 @@ actor RoleSelectionRepo {
         observers[capability] = capabilityObservers.isEmpty ? nil : capabilityObservers
     }
 
-    private func notifyObservers(capability: Capability) {
+    func notifyObservers(capability: Capability) {
         guard let capabilityObservers = observers[capability], capabilityObservers.isEmpty == false else { return }
         logger.info(
             "selection_notify_observers",
@@ -80,7 +82,8 @@ actor RoleSelectionRepo {
     }
 
     func snapshot(capability: Capability) -> RoleSelectionRecord? {
-        guard let model = get(capability: capability) else { return nil }
+        let context = ModelContext(modelContainer)
+        guard let model = get(capability: capability, in: context) else { return nil }
         return RoleSelectionRecord(
             capability: model.capability,
             instanceId: model.instanceId,
@@ -97,33 +100,41 @@ actor RoleSelectionRepo {
         params: (any Encodable)? = nil,
         clearParams: Bool = false
     ) {
-        if let rs = get(capability: capability) {
-            rs.instanceId = instanceId
-            if let r = resourceID { rs.resourceID = r }
-            if clearParams {
-                rs.paramsJSON = Data()
-            } else if let p = params {
-                rs.setParams(p)
+        do {
+            let applied = try writeLock.withLock {
+                let context = ModelContext(modelContainer)
+                context.autosaveEnabled = false
+                let providers = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == instanceId })
+                guard let provider = try context.fetch(providers).first, let kind = provider.providerKind,
+                      provider.capability == capability else { return false }
+
+                let cap = capability.rawValue
+                let selections = FetchDescriptor<RoleSelection>(predicate: #Predicate { $0.capabilityRaw == cap })
+                let selection: RoleSelection
+                if let existing = try context.fetch(selections).first {
+                    selection = existing
+                    selection.instanceId = instanceId
+                } else {
+                    selection = RoleSelection.make(capability: capability, instanceId: instanceId)
+                    context.insert(selection)
+                }
+                if let resourceID { selection.resourceID = resourceID }
+                if clearParams { selection.paramsJSON = Data() }
+                else if let params { selection.setParams(params) }
+                selection.touch()
+
+                try LastInstanceRepo.remember(capability: capability, providerKind: kind, lastInstanceId: instanceId, in: context)
+                if resourceID != nil || params != nil || clearParams {
+                    try LastResourceRepo.remember(instanceId: instanceId, resourceID: selection.resourceID,
+                                                  params: params, clearParams: clearParams, in: context)
+                }
+                try context.save()
+                return true
             }
-            rs.touch()
-            try? modelContext.save()
-        } else {
-            let rs = RoleSelection()
-            rs.capability = capability
-            rs.instanceId = instanceId
-            if let r = resourceID { rs.resourceID = r }
-            if clearParams {
-                rs.paramsJSON = Data()
-            } else if let p = params {
-                rs.setParams(p)
-            }
-            rs.touch()
-            modelContext.insert(rs)
-            try? modelContext.save()
+            if applied { notifyObservers(capability: capability) }
+        } catch {
+            logger.error("selection_write_failed: \(error)")
         }
-
-        notifyObservers(capability: capability)
-
     }
 }
 

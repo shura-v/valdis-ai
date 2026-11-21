@@ -10,7 +10,7 @@ final class ChatConversationFeatureHistorySyncTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             label: "Local",
             baseURL: "http://localhost"
         )

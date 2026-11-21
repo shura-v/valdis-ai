@@ -4,6 +4,7 @@ import XCTestDynamicOverlay
 
 struct LocalMessageRequest: Sendable, Equatable {
     var session: SessionState?
+    var expectedProvider: ProviderSnapshot?
     var conversationID: UUID
     var items: [ConversationInputItem]
     var model: String?
@@ -38,9 +39,11 @@ struct LocalMessageRequest: Sendable, Equatable {
         tools: [ToolDefinitionDTO] = [],
         useServerTools: Bool = false,
         realtimeClientID: UUID? = nil,
-        clientTools: [ToolDefinitionDTO] = []
+        clientTools: [ToolDefinitionDTO] = [],
+        expectedProvider: ProviderSnapshot? = nil
     ) {
         self.session = session
+        self.expectedProvider = expectedProvider
         self.conversationID = conversationID
         self.items = items
         self.model = model
@@ -64,6 +67,7 @@ struct LocalMessageEditRequest: Sendable, Equatable {
     var conversationID: UUID
     var messageID: UUID
     var text: String
+    var expectedProvider: ProviderSnapshot?
     var attachmentIDs: [UUID]?
     var requestID: UUID?
 
@@ -72,8 +76,10 @@ struct LocalMessageEditRequest: Sendable, Equatable {
         messageID: UUID,
         text: String,
         attachmentIDs: [UUID]? = nil,
-        requestID: UUID? = nil
+        requestID: UUID? = nil,
+        expectedProvider: ProviderSnapshot? = nil
     ) {
+        self.expectedProvider = expectedProvider
         self.conversationID = conversationID
         self.messageID = messageID
         self.text = text

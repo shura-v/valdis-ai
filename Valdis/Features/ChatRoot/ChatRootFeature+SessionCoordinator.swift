@@ -145,9 +145,8 @@ extension ChatRootFeature {
         }
 
         internal func bootstrapEffect(conversationID overrideConversationID: UUID?) -> Effect<Action> {
-            .run { [capabilitySessions, settings, chatSelection] send in
-                async let sessionStateTask = capabilitySessions.current(.llm)
-                async let llmContextTask = chatSelection.llmContext()
+            .run { [settings, chatSelection] send in
+                async let context = chatSelection.llmContext()
 
                 let resolvedConversationID: UUID?
                 if let overrideConversationID {
@@ -156,33 +155,15 @@ extension ChatRootFeature {
                     resolvedConversationID = await settings.activeConversationId()
                 }
 
-                let sessionState = await sessionStateTask
-                let llmContext = await llmContextTask
-
-                let provider: ProviderSnapshot?
-                if let sessionProvider = sessionState?.provider {
-                    provider = sessionProvider
-                } else {
-                    provider = llmContext.provider
-                }
-
-                guard let provider else {
-                    await send(.detach)
-                    return
-                }
-
-                let activeProvider = provider
-                let authority = activeProvider.conversationAuthority
-
-                guard let conversationID = resolvedConversationID else {
+                guard let provider = await context.provider, let conversationID = resolvedConversationID else {
                     await send(.detach)
                     return
                 }
 
                 await send(.attach(
                     conversationID: conversationID,
-                    provider: activeProvider,
-                    authority: authority
+                    provider: provider,
+                    authority: provider.conversationAuthority
                 ))
             }
         }

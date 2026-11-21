@@ -15,27 +15,6 @@ struct EncodedImagePayload: Equatable, Sendable {
     }
 }
 
-enum ImagePayloadEncodingMode: Equatable, Sendable {
-    case preferSourceMimeWithJpegFallback(supportedMIMETypes: Set<String>)
-    case alwaysJpeg
-}
-
-struct ImagePayloadEncodingConfig: Equatable, Sendable {
-    var maxLongEdgePixels: Int
-    var jpegCompressionQuality: Double
-    var mode: ImagePayloadEncodingMode
-
-    init(
-        maxLongEdgePixels: Int = 1_280,
-        jpegCompressionQuality: Double = 0.82,
-        mode: ImagePayloadEncodingMode
-    ) {
-        self.maxLongEdgePixels = maxLongEdgePixels
-        self.jpegCompressionQuality = jpegCompressionQuality
-        self.mode = mode
-    }
-}
-
 enum AttachmentPayloadEncodingError: AppErrorConvertible, Equatable, Sendable {
     case imageDecodeFailed(UUID)
     case imageNormalizeFailed(UUID)
@@ -69,36 +48,9 @@ enum AttachmentPayloadEncodingError: AppErrorConvertible, Equatable, Sendable {
     }
 }
 
-extension ImagePayloadEncodingConfig {
-    static let openAICompatible = Self(
-        mode: .preferSourceMimeWithJpegFallback(
-            supportedMIMETypes: [
-                "image/jpeg",
-                "image/png",
-                "image/webp",
-                "image/gif"
-            ]
-        )
-    )
-
-    static let anthropic = Self(
-        mode: .preferSourceMimeWithJpegFallback(
-            supportedMIMETypes: [
-                "image/jpeg",
-                "image/png",
-                "image/webp",
-                "image/gif"
-            ]
-        )
-    )
-
-    static let ollama = Self(mode: .alwaysJpeg)
-}
-
 extension AttachmentPayloadEncoders {
     func encodeImagePayloads(
-        _ binaries: [ResolvedAttachmentBinary],
-        config: ImagePayloadEncodingConfig
+        _ binaries: [ResolvedAttachmentBinary]
     ) throws -> [EncodedImagePayload] {
         guard canEncode(.image) else { return [] }
 
@@ -107,21 +59,16 @@ extension AttachmentPayloadEncoders {
 
         for binary in binaries where binary.kind == .image {
             let sourceMimeType = canonicalMIMEType(binary.mimeType)
-            if shouldPassThroughSourceBytes(sourceMimeType: sourceMimeType, mode: config.mode) {
+            if ["image/jpeg", "image/png", "image/webp", "image/gif"].contains(sourceMimeType) {
                 encoded.append(
                     EncodedImagePayload(id: binary.id, mimeType: sourceMimeType, bytes: binary.bytes)
                 )
                 continue
             }
 
-            let outputMimeType = preferredOutputMimeType(
-                sourceMimeType: sourceMimeType,
-                mode: config.mode
-            )
-
             guard let decoded = decodeOrientedImage(
                 data: binary.bytes,
-                maxLongEdgePixels: config.maxLongEdgePixels
+                maxLongEdgePixels: 1_280
             ) else {
                 throw AttachmentPayloadEncodingError.imageDecodeFailed(binary.id)
             }
@@ -129,55 +76,13 @@ extension AttachmentPayloadEncoders {
                 throw AttachmentPayloadEncodingError.imageNormalizeFailed(binary.id)
             }
 
-            if let encodedBytes = encode(
-                image: normalized,
-                mimeType: outputMimeType,
-                jpegCompressionQuality: config.jpegCompressionQuality
-            ) {
-                encoded.append(
-                    EncodedImagePayload(id: binary.id, mimeType: outputMimeType, bytes: encodedBytes)
-                )
-                continue
-            }
-
-            let fallbackMimeType = "image/jpeg"
-            guard let fallbackBytes = encode(
-                image: normalized,
-                mimeType: fallbackMimeType,
-                jpegCompressionQuality: config.jpegCompressionQuality
-            ) else {
+            guard let bytes = encodeJPEG(normalized) else {
                 throw AttachmentPayloadEncodingError.imageEncodeFailed(binary.id)
             }
-            encoded.append(
-                EncodedImagePayload(id: binary.id, mimeType: fallbackMimeType, bytes: fallbackBytes)
-            )
+            encoded.append(EncodedImagePayload(id: binary.id, mimeType: "image/jpeg", bytes: bytes))
         }
 
         return encoded
-    }
-
-    private func preferredOutputMimeType(
-        sourceMimeType: String,
-        mode: ImagePayloadEncodingMode
-    ) -> String {
-        switch mode {
-        case .alwaysJpeg:
-            return "image/jpeg"
-        case let .preferSourceMimeWithJpegFallback(supportedMIMETypes):
-            return supportedMIMETypes.contains(sourceMimeType) ? sourceMimeType : "image/jpeg"
-        }
-    }
-
-    private func shouldPassThroughSourceBytes(
-        sourceMimeType: String,
-        mode: ImagePayloadEncodingMode
-    ) -> Bool {
-        switch mode {
-        case .alwaysJpeg:
-            return false
-        case let .preferSourceMimeWithJpegFallback(supportedMIMETypes):
-            return supportedMIMETypes.contains(sourceMimeType)
-        }
     }
 
     private func canonicalMIMEType(_ mimeType: String) -> String {
@@ -235,43 +140,14 @@ extension AttachmentPayloadEncoders {
         return context.makeImage()
     }
 
-    private func encode(
-        image: CGImage,
-        mimeType: String,
-        jpegCompressionQuality: Double
-    ) -> Data? {
-        guard let type = utType(for: mimeType) else { return nil }
+    private func encodeJPEG(_ image: CGImage) -> Data? {
         let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(
-            output,
-            type.identifier as CFString,
-            1,
-            nil
-        ) else {
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else {
             return nil
         }
-        var properties: [CFString: Any] = [:]
-        if mimeType == "image/jpeg" {
-            properties[kCGImageDestinationLossyCompressionQuality] = jpegCompressionQuality
-        }
-        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return output as Data
-    }
-
-    private func utType(for mimeType: String) -> UTType? {
-        switch mimeType {
-        case "image/jpeg":
-            return .jpeg
-        case "image/png":
-            return .png
-        case "image/gif":
-            return .gif
-        case "image/webp":
-            return .webP
-        default:
-            return UTType(mimeType: mimeType)
-        }
     }
 }
 

@@ -1,0 +1,126 @@
+import ComposableArchitecture
+import SwiftUI
+
+struct HttpConnectionsSection: View {
+    @Bindable var store: StoreOf<HttpConnectionsFeature>
+
+    var body: some View {
+        Section("HTTP Connections") {
+            ForEach(store.connections) { connection in
+                HStack {
+                    VStack(alignment: .leading) {
+                        if !connection.alias.isEmpty {
+                            Text(verbatim: connection.alias)
+                        }
+                        Text(verbatim: connection.baseURL.nonEmpty ?? "Base URL required")
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        store.send(.editTapped(connection.id))
+                    } label: {
+                        Label("Edit connection", systemImage: "pencil")
+                    }
+                    Button(role: .destructive) {
+                        store.send(.deleteTapped(connection.id))
+                    } label: {
+                        Label("Delete connection", systemImage: "trash")
+                    }
+                }
+                .disabled(!store.canModify)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+            }
+            Button("Add Connection", systemImage: "plus") { store.send(.addTapped) }
+                .disabled(!store.canModify)
+            if let error = store.storageError {
+                Label(error.userFacingMessage, systemImage: "exclamationmark.triangle")
+                    .help(error.debugDetails ?? "")
+                Button("Reload Connections") { store.send(.reload) }
+            }
+        }
+        .disabled(store.isBusy)
+        .onAppear { store.send(.reload) }
+        .sheet(item: $store.scope(\.editor, action: \.editor)) { editor in
+            HttpConnectionEditorView(store: editor)
+                .disabled(store.isBusy)
+                .interactiveDismissDisabled(store.isBusy)
+        }
+        .alert($store.scope(\.deleteAlert, action: \.deleteAlert))
+    }
+}
+
+private struct HttpConnectionEditorView: View {
+    @Bindable var store: StoreOf<HttpConnectionEditorFeature>
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Alias", text: $store.alias)
+                    SecureField("API Key", text: $store.apiKey)
+                        .textContentType(.password)
+                        .disabled(store.removeAPIKey)
+                    if store.hasAPIKey {
+                        Toggle("Remove API key", isOn: $store.removeAPIKey)
+                    }
+                } footer: {
+                    if store.removeAPIKey {
+                        Text("Saving will remove the key from this connection.")
+                    } else if store.hasAPIKey {
+                        Text("Leave API Key blank to keep the current key setting.")
+                    } else {
+                        Text("Alias and API Key are optional.")
+                    }
+                }
+                Section {
+                    Picker("API Type", selection: $store.apiType) {
+                        Text("Choose an API type").tag(nil as LlmAPIType?)
+                        ForEach(LlmAPIType.allCases, id: \.self) { type in
+                            Text(type.rawValue).tag(Optional(type))
+                        }
+                    }
+                    TextField("Base URL", text: $store.baseURL)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                } footer: {
+                    Text(prefixHint)
+                }
+                if let error = store.storageError {
+                    Label(error.userFacingMessage, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                        .help(error.debugDetails ?? "")
+                }
+                if let message = store.validationMessage {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                }
+            }
+            .styledForm()
+            .navigationTitle(store.connectionID == nil ? "Add HTTP Connection" : "Edit HTTP Connection")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { store.send(.cancelTapped) }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { store.send(.saveTapped) }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 400)
+        #endif
+    }
+
+    private var prefixHint: String {
+        switch store.apiType {
+        case .completions: "Include the API prefix (usually /v1). Requests append /chat/completions."
+        case .responses: "Include the API prefix (usually /v1). Requests append /responses."
+        case .anthropic: "Enter the server prefix without /v1. Requests append /v1/messages."
+        case nil: "Choose the protocol your endpoint supports. Its request path is appended to the Base URL."
+        }
+    }
+}

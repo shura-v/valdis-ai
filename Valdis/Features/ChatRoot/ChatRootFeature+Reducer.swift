@@ -271,7 +271,10 @@ extension ChatRootFeature {
                 state.draftSession.shouldRestoreDraftOnCancel = true
                 return .none
 
-            case .conversation(._editValidated):
+            case let .conversation(._editValidated(_, _, provider, _)):
+                guard provider == state.conversation.provider, provider.conversationAuthority.isServerBacked else { return .none }
+                fallthrough
+            case .conversation(._localEditAccepted):
                 guard let editingMessage = state.conversation.editingMessage else { return .none }
                 let editDraftKey = ChatDraftKey.existing(editingMessage.conversationId)
                 let editSnapshot = state.draftSession.drafts[editDraftKey] ?? .empty

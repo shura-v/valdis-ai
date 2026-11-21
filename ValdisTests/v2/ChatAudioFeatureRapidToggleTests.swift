@@ -198,8 +198,7 @@ private extension ChatAudioFeatureRapidToggleTests {
             authKind: .none,
             keychainRef: "",
             credentials: nil,
-            updatedAt: Date(),
-            params: .default
+            updatedAt: Date()
         )
         let sessionState = SessionState(
             capability: .stt,
@@ -297,8 +296,7 @@ private extension ChatAudioFeatureRapidToggleTests {
             authKind: .none,
             keychainRef: "",
             credentials: nil,
-            updatedAt: Date(),
-            params: .default
+            updatedAt: Date()
         )
         let sessionState = SessionState(
             capability: .stt,
@@ -397,8 +395,7 @@ private extension ChatAudioFeatureRapidToggleTests {
             authKind: .none,
             keychainRef: "",
             credentials: nil,
-            updatedAt: Date(),
-            params: .default
+            updatedAt: Date()
         )
         let sessionState = SessionState(
             capability: .stt,
@@ -505,8 +502,7 @@ private extension ChatAudioFeatureRapidToggleTests {
             authKind: .none,
             keychainRef: "",
             credentials: nil,
-            updatedAt: Date(),
-            params: .default
+            updatedAt: Date()
         )
         let sessionState = SessionState(
             capability: .stt,
@@ -637,8 +633,7 @@ private extension ChatAudioFeatureRapidToggleTests {
             authKind: .none,
             keychainRef: "",
             credentials: nil,
-            updatedAt: Date(),
-            params: .default
+            updatedAt: Date()
         )
         let sessionState = SessionState(
             capability: .stt,

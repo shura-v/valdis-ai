@@ -171,8 +171,8 @@ extension CapabilitySessionRegistryTests {
 
         let snapshot = makeSnapshot(
             capability: .llm,
-            kind: .ollama,
-            baseURL: "http://ollama.local"
+            kind: .http,
+            baseURL: "https://primary.invalid/v1"
         )
 
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
@@ -219,8 +219,8 @@ extension CapabilitySessionRegistryTests {
 
         let snapshot = makeSnapshot(
             capability: .llm,
-            kind: .ollama,
-            baseURL: "http://ollama.local"
+            kind: .http,
+            baseURL: "https://primary.invalid/v1"
         )
         await providerStore.upsert(snapshot)
 
@@ -275,8 +275,8 @@ extension CapabilitySessionRegistryTests {
 
         let snapshot = makeSnapshot(
             capability: .llm,
-            kind: .ollama,
-            baseURL: "http://ollama.local"
+            kind: .http,
+            baseURL: "https://primary.invalid/v1"
         )
 
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
@@ -312,8 +312,8 @@ extension CapabilitySessionRegistryTests {
 
         let snapshot = makeSnapshot(
             capability: .llm,
-            kind: .ollama,
-            baseURL: "http://ollama.local"
+            kind: .http,
+            baseURL: "https://primary.invalid/v1"
         )
 
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
@@ -344,7 +344,7 @@ extension CapabilitySessionRegistryTests {
             storageSelections: .noop,
         )
 
-        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
+        let snapshot = makeSnapshot(capability: .llm, kind: .http, baseURL: "https://primary.invalid/v1")
 
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
@@ -372,7 +372,7 @@ extension CapabilitySessionRegistryTests {
             storageSelections: .noop,
         )
 
-        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
+        let snapshot = makeSnapshot(capability: .llm, kind: .http, baseURL: "https://primary.invalid/v1")
 
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
@@ -402,7 +402,7 @@ extension CapabilitySessionRegistryTests {
             storageSelections: .noop,
         )
 
-        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
+        let snapshot = makeSnapshot(capability: .llm, kind: .http, baseURL: "https://primary.invalid/v1")
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         let recovered = await waitUntil(timeout: 3) {

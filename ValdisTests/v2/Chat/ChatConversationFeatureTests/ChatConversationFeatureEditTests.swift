@@ -94,7 +94,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated(text: "Edited message", attachmentIDs: [attachmentID])) {
+        await store.receive(._editValidated(text: "Edited message", attachmentIDs: [attachmentID], provider: provider, selection: selection)) {
             $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
         }
@@ -215,7 +215,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated(text: "Edited", attachmentIDs: [])) {
+        await store.receive(._editValidated(text: "Edited", attachmentIDs: [], provider: provider, selection: nil)) {
             $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
         }
@@ -250,7 +250,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             label: "Local",
             baseURL: "http://localhost"
         )
@@ -318,10 +318,10 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated(text: "Edited locally", attachmentIDs: [attachmentID])) {
-            $0.editingMessage = nil
+        await store.receive(._editValidated(text: "Edited locally", attachmentIDs: [attachmentID], provider: provider, selection: selection)) {
             $0.editSubmissionPhase = .requestInFlight
         }
+        await store.receive(._localEditAccepted) { $0.editingMessage = nil }
 
         await store.receive(._editRequestSucceeded) {
             $0.editingMessage = nil
@@ -339,6 +339,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         XCTAssertEqual(capturedEdits.count, 1)
         XCTAssertEqual(capturedEdits.first?.conversationID, conversationID)
         XCTAssertEqual(capturedEdits.first?.messageID, messageID)
+        XCTAssertEqual(capturedEdits.first?.expectedProvider, provider)
         XCTAssertEqual(capturedEdits.first?.text, "Edited locally")
         XCTAssertEqual(capturedEdits.first?.attachmentIDs, [attachmentID])
         XCTAssertEqual(capturedEdits.first?.requestID, editRequestID)
@@ -351,6 +352,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         XCTAssertEqual(capturedStarts.first?.responseID, responseID)
         XCTAssertEqual(capturedStarts.first?.promptMode, .text)
         XCTAssertEqual(capturedStarts.first?.model, selection.resourceID)
+        XCTAssertEqual(capturedStarts.first?.expectedProvider, provider)
     }
 
     func testEditRequestFailsWhenProviderChanges() async {
@@ -435,19 +437,15 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated(text: "Edited message", attachmentIDs: [])) {
-            $0.editingMessage = nil
-            $0.editSubmissionPhase = .requestInFlight
-        }
-
-        await store.receive(._editRequestFailed("Provider changed")) {
+        let error = AppError.llmProviderUnavailable(capability: .llm)
+        await store.receive(._editValidationFailed(error.userFacingMessage, appError: error)) {
             $0.editSubmissionPhase = .idle
-            $0.presentedError = "Provider changed"
+            $0.presentedError = error.userFacingMessage
+            $0.presentedAppError = error
         }
 
         await store.finish()
-
-        XCTAssertNil(store.state.editingMessage)
+        XCTAssertEqual(store.state.editingMessage?.messageId, messageID)
     }
 
     func testLocalEditSessionUnavailableUsesAppErrorMessage() async {
@@ -456,7 +454,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             label: "Local",
             baseURL: "http://localhost"
         )
@@ -509,16 +507,91 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             $0.editSubmissionPhase = .validating
         }
 
-        await store.receive(._editValidated(text: "Edited locally", attachmentIDs: [])) {
-            $0.editingMessage = nil
+        await store.receive(._editValidated(text: "Edited locally", attachmentIDs: [], provider: provider, selection: selection)) {
             $0.editSubmissionPhase = .requestInFlight
         }
+        await store.receive(._localEditAccepted) { $0.editingMessage = nil }
 
         let expected = AppError.inferenceSessionUnavailable(sessionState, capability: .llm).userFacingMessage
         await store.receive(._editRequestFailed(expected)) {
             $0.editSubmissionPhase = .idle
             $0.presentedError = expected
         }
+    }
+
+    func testLocalEditPreCommitFailureKeepsEditorOpenAndPreservesAppError() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .http,
+            label: "Local",
+            baseURL: "http://localhost",
+            apiType: .completions
+        )
+        let selection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: provider.id,
+            resourceID: "model",
+            params: nil,
+            updatedAt: Date()
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selection },
+            llmProvider: { provider },
+            llmContext: { LlmSelectionContext(selection: selection, provider: provider) }
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let expectedError = AppError(code: .inference(.conversationBeingDeleted))
+        let localFacet = LocalMessageFacetClient(
+            ingest: { _ in },
+            startResponse: { _ in XCTFail("Unexpected startResponse after failed edit") },
+            submit: { _ in },
+            edit: { _ in throw expectedError },
+            cancelActiveInference: { _ in },
+            regenerateTitle: { _, _ in .started }
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                activeConversationId: conversationID,
+                sessionState: sessionState,
+                editingMessage: .init(conversationId: conversationID, messageId: messageID)
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.serverBackedMessageFacet = .testValue
+            $0.localMessageFacet = localFacet
+            $0.chatSettings = .testValue
+            $0.capabilitySessions = .noop
+            $0.promptTemplates = .testValue
+            $0.tokenCounter = .testValue
+        }
+
+        await store.send(.submitEdit(text: "Edited locally", attachmentIDs: [])) {
+            $0.presentedError = nil
+            $0.editSubmissionPhase = .validating
+        }
+
+        await store.receive(._editValidated(text: "Edited locally", attachmentIDs: [], provider: provider, selection: selection)) {
+            $0.editSubmissionPhase = .requestInFlight
+        }
+
+        await store.receive(._editValidationFailed(expectedError.userFacingMessage, appError: expectedError)) {
+            $0.editSubmissionPhase = .idle
+            $0.presentedError = expectedError.userFacingMessage
+            $0.presentedAppError = expectedError
+        }
+
+        await store.finish()
+        XCTAssertEqual(store.state.editingMessage?.messageId, messageID)
     }
 
     func testBeginEditIgnoredWhileEditRequestInFlight() async {
@@ -565,7 +638,8 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        await store.send(._editValidated(text: "edited", attachmentIDs: [])) {
+        let provider = ProviderSnapshot(id: UUID(), capability: .llm, kind: .http, label: "Local", baseURL: "http://localhost")
+        await store.send(._editValidated(text: "edited", attachmentIDs: [], provider: provider, selection: nil)) {
             $0.editSubmissionPhase = .idle
         }
     }
@@ -646,7 +720,7 @@ final class ChatConversationFeatureEditTests: XCTestCase {
             }
         }
 
-        await store.send(._editValidated(text: "Edited after switch", attachmentIDs: [])) {
+        await store.send(._editValidated(text: "Edited after switch", attachmentIDs: [], provider: provider, selection: selection)) {
             $0.editingMessage = nil
             $0.editSubmissionPhase = .requestInFlight
         }

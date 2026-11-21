@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Определяет пользовательское HTTP LLM-подключение по API type: настройку, сохранение существующих подключений, стандартный список моделей и non-streaming генерацию с контекстом приложения и внешним исполнением инструментов.
+Определяет пользовательское HTTP LLM-подключение по API type: настройку и сохранение новых подключений в V6, удаление старых HTTP LLM-подключений при обновлении с V5, стандартный список моделей и non-streaming генерацию с контекстом приложения и внешним исполнением инструментов.
 
 ## ADDED Requirements
 
@@ -54,7 +54,7 @@ The HTTP connection list SHALL display each connection's alias, when present, an
 - **THEN** the original connection and credential remain unchanged
 
 ### Requirement: Connection deletion is isolated
-Deleting a connection SHALL remove only that connection, its associated credential and its selection references. It SHALL preserve other connections and conversation history and SHALL NOT automatically select a replacement connection or model.
+When a user deletes a V6 HTTP connection in the editor, the application SHALL remove only that connection, its associated credential and its selection references. It SHALL preserve other connections and conversation history and SHALL NOT automatically select a replacement connection or model.
 
 #### Scenario: Delete the selected HTTP connection
 - **WHEN** the user confirms deletion of the selected HTTP connection
@@ -242,6 +242,12 @@ The same host-side rules SHALL apply to local and WebSocket requests. The conver
 - **THEN** A's successful publication saves one answer, emits one creation event and finishes its terminal state update before B enters `streaming`
 - **AND** B reads the committed history after publication; its outgoing prompt reflects A's saved answer under the normal context policy
 
+#### Scenario: Submit an edit without a model for the new answer
+- **WHEN** the user submits an edit and the client is responsible for selecting the model but has none
+- **THEN** the editor retains the text and attachments, reports the missing selection and does not submit a change to history
+- **AND** when model selection is delegated to the server, the server MUST resolve its selection before updating the question or marking later messages deleted
+- **AND** an edit without a response request does not require a model; a generation failure after a committed edit leaves the corrected question in history
+
 #### Scenario: Edit a question while its answer is being published
 - **WHEN** the user edits a question after its original answer was accepted for publication but before it was saved
 - **THEN** the edit waits for that conversation's publication before updating the question and marking later messages deleted
@@ -262,32 +268,28 @@ The same host-side rules SHALL apply to local and WebSocket requests. The conver
 - **WHEN** recovery requests a reconnect for a persistent LLM connection while an ordinary check for the same selection is already running
 - **THEN** after the check, the registry uses the current selection and phase: it reconnects the still-selected provider if recovery is still needed, and leaves an already recovered connection in place
 
-### Requirement: Existing HTTP connections migrate without losing identity
-Migration SHALL map existing Anthropic connections to `anthropic` and other HTTP LLM connections to `completions`. It SHALL preserve IDs, aliases, credential references and values, selected connections/models, model parameters and conversation data. URL conversion SHALL retain the previous effective endpoint's host and prefix while adapting its protocol path.
+### Requirement: Upgrading removes legacy HTTP LLM connections
+The V5 → V6 upgrade SHALL delete LLM connections of kind `ollama`, `openAICompatible` or `anthropic`, their active selections and model drafts, and their last-connection hints. It SHALL NOT look up, validate or convert their URLs, API types, credentials, models or settings, or access Keychain. It SHALL NOT create or select a replacement provider or model.
 
-#### Scenario: Migrate mixed HTTP connections
-- **WHEN** existing Anthropic, OpenAI-compatible and native Ollama connections are migrated
-- **THEN** they remain addressable by the same IDs with their original aliases, credentials and model selections
-- **AND** their API types become anthropic, completions and completions respectively
-- **AND** Ollama uses the compatible API base rather than the removed native API
+#### Scenario: The selected legacy connection is removed
+- **WHEN** a V5 store contains all three legacy LLM kinds and one of them is selected
+- **THEN** none of the three connections, their model selections, drafts or brand hints remain in V6, and the former selection is empty
+- **AND** the user can explicitly create and select a new V6 HTTP connection using the normal editor
 
-#### Scenario: Old connection used an implicit URL
-- **WHEN** a connection previously relied on a known built-in URL rather than a stored address
-- **THEN** migration materializes that previous effective address using the new protocol convention
-- **AND** the new runtime no longer supplies brand-based URL defaults
+#### Scenario: Legacy configuration cannot be resolved
+- **WHEN** a legacy HTTP LLM connection has an empty or malformed URL, unknown settings or an unavailable credential
+- **THEN** it is removed just like a fully configured connection; none of those fields blocks the upgrade
+- **AND** the upgrade makes no endpoint request and does not read, write or delete any Keychain item
 
-#### Scenario: Preserved model is unavailable after conversion
-- **WHEN** the migrated endpoint rejects the preserved model identifier
-- **THEN** the application reports the failure without silently replacing the model or deleting its selection
+### Requirement: Upgrade preserves unrelated data and does not repeat cleanup
+The upgrade SHALL preserve all other providers, their settings, selections and hints, and all conversations, message history and attachments. A migration failure SHALL NOT reset the store. Reopening V6 SHALL leave connections and selections unchanged, including HTTP connections created in V6.
 
-### Requirement: Migration removes only obsolete HTTP metadata
-Migration SHALL remove obsolete HTTP brand discriminators, discovery metadata and brand-scoped selection hints after preserving active references. It SHALL leave non-HTTP providers and unrelated secrets/data unchanged. Reopening the store SHALL NOT repeat conversion, duplicate connections or reset selections; migration failure SHALL NOT trigger a store reset.
+#### Scenario: A surviving provider is already selected
+- **WHEN** a V5 store contains legacy HTTP LLM connections alongside selected Apple/on-device, client/server or STT/TTS providers
+- **THEN** the surviving providers keep their IDs, settings, credential references, model or voice selections and hints
+- **AND** conversations, messages and their attachments remain available, including chats that used a removed connection
 
-#### Scenario: Reopen a migrated store
-- **WHEN** migration has completed and the application opens the store again
-- **THEN** connection counts, IDs, credentials and selected models remain unchanged
-- **AND** obsolete HTTP brand metadata does not reappear
-
-#### Scenario: Non-HTTP settings coexist
-- **WHEN** migration processes a store containing Apple/on-device, client/server and STT/TTS settings
-- **THEN** those settings, their credentials and their selections retain their previous values
+#### Scenario: Reopen after creating a V6 HTTP connection
+- **WHEN** the user creates and selects an HTTP connection after upgrading and reopens V6
+- **THEN** the new connection and selection persist, including when its API Type is `anthropic`
+- **AND** no removed connection, selection or hint is recreated

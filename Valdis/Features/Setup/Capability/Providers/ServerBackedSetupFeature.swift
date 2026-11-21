@@ -322,8 +322,7 @@ struct ServerBackedSetupFeature {
                             baseURL: endpoint.baseURL.absoluteString,
                             authKind: authKind,
                             secret: secretArgument,
-                            secretSynchronizable: nil,
-                            params: .default
+                            secretSynchronizable: nil
                         )
                     )
 
@@ -374,8 +373,7 @@ struct ServerBackedSetupFeature {
                                 baseURL: previousSnapshot.baseURL,
                                 authKind: previousSnapshot.authKind,
                                 secret: nil,
-                                secretSynchronizable: nil,
-                                params: previousSnapshot.params
+                                secretSynchronizable: nil
                             )
                         )
                     }

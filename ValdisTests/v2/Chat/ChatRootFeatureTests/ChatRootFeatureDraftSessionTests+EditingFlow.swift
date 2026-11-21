@@ -6,7 +6,142 @@ import XCTest
 
 @MainActor
 extension ChatRootFeatureDraftSessionTests {
+    private var editProvider: ProviderSnapshot {
+        ProviderSnapshot(id: UUID(), capability: .llm, kind: .http, label: "Local", baseURL: "http://localhost")
+    }
+
+    func testLocalEditRejectsUnavailableOrChangedProviderWithoutDiscardingDraft() async {
+        let provider = editProvider
+        var revised = provider
+        revised.baseURL += "/new"
+        let error = AppError.llmProviderUnavailable(capability: .llm)
+        let conversationID = UUID()
+        let attachmentID = UUID()
+        let draft = ComposerDraft(text: "  edited  ", attachments: [.init(id: attachmentID)], markedDeleted: [UUID()])
+        for current: ProviderSnapshot? in [nil, revised] {
+            var initial = ChatRootFeature.State()
+            initial.conversation.activeConversationId = conversationID
+            initial.conversation.sessionState = .init(capability: .llm, provider: provider, phase: .connected, failure: nil)
+            initial.conversation.editingMessage = .init(conversationId: conversationID, messageId: UUID())
+            initial.draftSession.activeConversationId = conversationID
+            initial.draftSession.drafts[.existing(conversationID)] = draft
+            initial.draftSession.editingDraftBackup = .init(text: "backup")
+            let store = makeChatRootFeatureTestStore(initialState: initial)
+            let firstRead = LockIsolated(true)
+            store.dependencies.chatSelection.llmContext = {
+                let first = firstRead.withValue { first in defer { first = false }; return first }
+                return .init(selection: nil, provider: first ? provider : current)
+            }
+            store.dependencies.localMessageFacet.edit = { _ in XCTFail("History must remain unchanged") }
+            store.dependencies.localMessageFacet.startResponse = { _ in XCTFail("Rejected edit started a response") }
+            await store.send(.conversation(.submitEdit(text: draft.text, attachmentIDs: [attachmentID]))) {
+                $0.conversation.editSubmissionPhase = .validating
+            }
+            await store.receive(.conversation(._editValidationFailed(error.userFacingMessage, appError: error))) {
+                $0.conversation.editSubmissionPhase = .idle
+                $0.conversation.presentedError = error.userFacingMessage
+                $0.conversation.presentedAppError = error
+                $0.draftSession.shouldRestoreDraftOnCancel = true
+            }
+            await store.finish()
+            XCTAssertEqual(store.state.conversation.editingMessage, initial.conversation.editingMessage)
+            XCTAssertEqual(store.state.draftSession.drafts[.existing(conversationID)], draft)
+            XCTAssertEqual(store.state.draftSession.editingDraftBackup, initial.draftSession.editingDraftBackup)
+        }
+    }
+
+    func testSubmitEditWithoutRequiredModelKeepsEditorAndDraft() async {
+        let id = UUID(), messageID = UUID(), attachmentID = UUID()
+        let draft = ComposerDraft(text: "edited question", attachments: [.init(id: attachmentID)], markedDeleted: [UUID()])
+        let error = AppError(code: .inference(.modelSelectionMissing))
+        for kind: ProviderKind in [.http, .serverBacked] {
+            let provider = ProviderSnapshot(id: UUID(), capability: .llm, kind: kind, label: "Test", baseURL: "http://localhost")
+            let selection = RoleSelectionSnapshot<LLMParams>(instanceId: provider.id, resourceID: "", params: nil, updatedAt: Date())
+            var initial = ChatRootFeature.State()
+            initial.conversation.activeConversationId = id
+            initial.conversation.sessionState = makeSessionState(provider: provider)
+            initial.conversation.editingMessage = .init(conversationId: id, messageId: messageID)
+            initial.draftSession.activeConversationId = id
+            initial.draftSession.drafts[.existing(id)] = draft
+            initial.draftSession.editingDraftBackup = .init(text: "unsent draft")
+            let store = makeChatRootFeatureTestStore(initialState: initial)
+            store.dependencies.appSettings = .live(store: Store(initialState: .init(useMacInferenceSettingsForServerBacked: false)) { AppSettingsFeature() })
+            store.dependencies.chatSelection.llmContext = { .init(selection: selection, provider: provider) }
+            store.dependencies.localMessageFacet.edit = { _ in XCTFail("Rejected edit modified history") }
+            store.dependencies.serverBackedMessageFacet.edit = { _ in XCTFail("Rejected edit was sent to server") }
+            await store.send(.conversation(.submitEdit(text: draft.text, attachmentIDs: [attachmentID]))) {
+                $0.conversation.editSubmissionPhase = .validating
+            }
+            await store.receive(.conversation(._editValidationFailed(error.userFacingMessage, appError: error))) {
+                $0.conversation.editSubmissionPhase = .idle
+                $0.conversation.presentedError = error.userFacingMessage
+                $0.conversation.presentedAppError = error
+                $0.draftSession.shouldRestoreDraftOnCancel = true
+            }
+            await store.finish()
+            XCTAssertEqual(store.state.conversation.editingMessage, initial.conversation.editingMessage)
+            XCTAssertEqual(store.state.draftSession.drafts[.existing(id)], draft)
+            XCTAssertEqual(store.state.draftSession.editingDraftBackup, initial.draftSession.editingDraftBackup)
+        }
+    }
+
+    func testLocalEditRouteChangedAtFacetAdmissionPreservesHistoryInferenceAndDraft() async throws {
+        let provider = editProvider
+        var replacement = provider
+        replacement.baseURL += "/new"
+        let id = UUID(), messageID = UUID(), attachmentID = UUID()
+        let storage = try Storage.makeInMemoryTestStorage()
+        try await storage.conversations.create(id: id, createdAt: localFacetFixedDate, state: .idle)
+        try await storage.messages.insert(.init(id: messageID, conversationId: id, seq: 0, role: .user,
+                                               text: "original", createdAt: localFacetFixedDate, updatedAt: localFacetFixedDate))
+        let history = try await storage.messages.historySnapshots(conversationId: id)
+        let runtime = ConversationRuntimeStore()
+        let gate = AsyncStream<Void>.makeStream()
+        let inference = Task { for await _ in gate.stream {} }
+        defer { gate.continuation.finish() }
+        await runtime.setActive(conversationId: id, inferenceId: UUID(), task: inference)
+        let facet = LocalMessageFacet(conversationRepo: storage.conversations, messageRepo: storage.messages,
+                                      inferenceRunner: InferenceRunnerStub(), eventEmitter: TestEventEmitter(),
+                                      runtimeStore: runtime, dateProvider: .live,
+                                      inferenceSessions: makeInferenceSessionsStub(session: makeSessionState(provider: replacement)))
+        let draft = ComposerDraft(text: "edited", attachments: [.init(id: attachmentID)], markedDeleted: [UUID()])
+        var initial = ChatRootFeature.State()
+        initial.conversation.activeConversationId = id
+        initial.conversation.sessionState = makeSessionState(provider: provider)
+        initial.conversation.editingMessage = .init(conversationId: id, messageId: messageID)
+        initial.draftSession.activeConversationId = id
+        initial.draftSession.drafts[.existing(id)] = draft
+        initial.draftSession.editingDraftBackup = .init(text: "backup")
+        let store = makeChatRootFeatureTestStore(initialState: initial)
+        let selection = RoleSelectionSnapshot<LLMParams>(instanceId: provider.id, resourceID: "test-model", params: nil, updatedAt: Date())
+        store.dependencies.chatSelection.llmContext = { .init(selection: selection, provider: provider) }
+        store.dependencies.localMessageFacet.edit = { try await facet.edit($0) }
+        store.dependencies.localMessageFacet.startResponse = { _ in XCTFail("Rejected edit started a response") }
+
+        await store.send(.conversation(.submitEdit(text: draft.text, attachmentIDs: [attachmentID]))) {
+            $0.conversation.editSubmissionPhase = .validating
+        }
+        await store.receive(.conversation(._editValidated(text: draft.text, attachmentIDs: [attachmentID], provider: provider, selection: selection))) {
+            $0.conversation.editSubmissionPhase = .requestInFlight
+        }
+        let error = AppError.llmProviderUnavailable(capability: .llm)
+        await store.receive(.conversation(._editValidationFailed(error.userFacingMessage, appError: error))) {
+            $0.conversation.editSubmissionPhase = .idle
+            $0.conversation.presentedError = error.userFacingMessage
+            $0.conversation.presentedAppError = error
+            $0.draftSession.shouldRestoreDraftOnCancel = true
+        }
+        await store.finish()
+        let remaining = try await storage.messages.historySnapshots(conversationId: id)
+        XCTAssertEqual(remaining, history)
+        XCTAssertFalse(inference.isCancelled)
+        XCTAssertEqual(store.state.conversation.editingMessage, initial.conversation.editingMessage)
+        XCTAssertEqual(store.state.draftSession.drafts[.existing(id)], draft)
+        XCTAssertEqual(store.state.draftSession.editingDraftBackup, initial.draftSession.editingDraftBackup)
+    }
+
     func testEditValidatedRunsCleanupAndRestoresBackupDraft() async {
+        let provider = editProvider
         let conversationID = UUID()
         let messageID = UUID()
         let backupAttachmentID = UUID()
@@ -14,11 +149,9 @@ extension ChatRootFeatureDraftSessionTests {
         let deletedIDs = LockIsolated<[UUID]>([])
 
         var initialState = ChatRootFeature.State()
+        initialState.conversation.sessionState = .init(capability: .llm, provider: provider, phase: .connected, failure: nil)
         initialState.conversation.activeConversationId = conversationID
-        initialState.conversation.editingMessage = .init(
-            conversationId: conversationID,
-            messageId: messageID
-        )
+        initialState.conversation.editingMessage = .init(conversationId: conversationID, messageId: messageID)
         initialState.draftSession.activeConversationId = conversationID
         initialState.draftSession.editingDraftBackup = .init(
             text: "backup",
@@ -54,7 +187,8 @@ extension ChatRootFeatureDraftSessionTests {
         }
         store.exhaustivity = .off
 
-        await store.send(.conversation(._editValidated(text: "edited", attachmentIDs: [backupAttachmentID]))) {
+        await store.send(.conversation(._editValidated(text: "edited", attachmentIDs: [backupAttachmentID], provider: provider, selection: nil)))
+        await store.receive(.conversation(._localEditAccepted)) {
             $0.draftSession.editingDraftBackup = .empty
             $0.draftSession.drafts[.existing(conversationID)] = .init(
                 text: "backup",
@@ -84,7 +218,9 @@ extension ChatRootFeatureDraftSessionTests {
         let backupAttachmentID = UUID()
         let deletedIDs = LockIsolated<[UUID]>([])
 
+        let provider = editProvider
         var initialState = ChatRootFeature.State()
+        initialState.conversation.sessionState = .init(capability: .llm, provider: provider, phase: .connected, failure: nil)
         initialState.conversation.activeConversationId = activeConversationID
         initialState.conversation.editingMessage = .init(
             conversationId: editingConversationID,
@@ -130,7 +266,8 @@ extension ChatRootFeatureDraftSessionTests {
         }
         store.exhaustivity = .off
 
-        await store.send(.conversation(._editValidated(text: "edited", attachmentIDs: [editAttachmentID])))
+        await store.send(.conversation(._editValidated(text: "edited", attachmentIDs: [editAttachmentID], provider: provider, selection: nil)))
+        await store.receive(.conversation(._localEditAccepted))
         await store.finish()
 
         XCTAssertEqual(deletedIDs.withValue { $0 }, [removedFromEditID])
@@ -633,7 +770,9 @@ extension ChatRootFeatureDraftSessionTests {
         let backupAttachmentID = UUID()
         let deletedIDs = LockIsolated<[UUID]>([])
 
+        let provider = editProvider
         var initialState = ChatRootFeature.State()
+        initialState.conversation.sessionState = .init(capability: .llm, provider: provider, phase: .connected, failure: nil)
         initialState.conversation.activeConversationId = conversationID
         initialState.conversation.editingMessage = .init(
             conversationId: conversationID,
@@ -674,7 +813,8 @@ extension ChatRootFeatureDraftSessionTests {
         }
         store.exhaustivity = .off
 
-        await store.send(.conversation(._editValidated(text: "edited", attachmentIDs: [sentAttachmentID]))) {
+        await store.send(.conversation(._editValidated(text: "edited", attachmentIDs: [sentAttachmentID], provider: provider, selection: nil)))
+        await store.receive(.conversation(._localEditAccepted)) {
             $0.draftSession.editingDraftBackup = .empty
             $0.draftSession.drafts[.existing(conversationID)] = .init(
                 text: "backup",

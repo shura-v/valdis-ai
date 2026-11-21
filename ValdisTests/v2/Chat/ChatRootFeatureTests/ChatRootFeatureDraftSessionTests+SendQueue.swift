@@ -91,6 +91,46 @@ extension ChatRootFeatureDraftSessionTests {
         )
     }
 
+    func testSendDuringProviderSwitchPreservesDraftAndAttachments() async {
+        let a = ProviderSnapshot(id: UUID(), capability: .llm, kind: .serverBacked, label: "A", baseURL: "wss://example.test")
+        let b = RoleSelectionSnapshot<LLMParams>(instanceId: UUID(), resourceID: "model-b", params: nil, updatedAt: .now)
+        let attachmentID = UUID()
+        let draft = ComposerDraft(text: "  Keep my draft  ", attachments: [.init(id: attachmentID)])
+        let error = AppError.llmProviderUnavailable(capability: .llm)
+
+        for conversationID: UUID? in [nil, UUID()] {
+            let key = conversationID.map(ChatDraftKey.existing) ?? .newConversation
+            var initial = ChatRootFeature.State()
+            initial.conversation.sessionState = SessionState(capability: .llm, provider: a, phase: .disconnecting, failure: nil)
+            initial.conversation.activeConversationId = conversationID
+            initial.draftSession.activeConversationId = conversationID
+            initial.draftSession.drafts[key] = draft
+            let store = makeChatRootFeatureTestStore(initialState: initial)
+            // New chat: already switching. Existing chat: switch starts during validation.
+            let stillOnA = LockIsolated(conversationID != nil)
+            store.dependencies.chatSelection.llmContext = {
+                if stillOnA.withValue({ onA in defer { onA = false }; return onA }) {
+                    return LlmSelectionContext(selection: nil, provider: a)
+                }
+                return LlmSelectionContext(selection: b, provider: nil)
+            }
+            await store.send(.conversation(.sendText(draft.text, attachmentIDs: [attachmentID]))) {
+                $0.conversation.sendValidationState = .validating
+                $0.draftSession.shouldClearNewDraftOnAccept = conversationID == nil
+            }
+            await store.receive(.conversation(._sendTextValidationFailed(error.userFacingMessage, appError: error))) {
+                $0.conversation.sendValidationState = .rejected
+                $0.conversation.presentedError = error.userFacingMessage
+                $0.conversation.presentedAppError = error
+                $0.draftSession.shouldClearNewDraftOnAccept = false
+            }
+            await store.finish()
+            XCTAssertEqual(store.state.draftSession.drafts[key], draft)
+            XCTAssertTrue(store.state.draftSession.sendWorkQueue.isEmpty)
+            XCTAssertEqual(store.state.conversation.activeConversationId, conversationID)
+        }
+    }
+
     func testValidatedSendClearsDraftImmediately() async {
         let attachmentID = UUID()
         var draftSession = ChatRootFeature.DraftSessionFeature.State()

@@ -59,12 +59,12 @@ extension CapabilitySessionRegistryTests {
 
         let firstSnapshot = makeSnapshot(
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             baseURL: "http://provider-a.local"
         )
         let secondSnapshot = makeSnapshot(
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             baseURL: "http://provider-b.local"
         )
 

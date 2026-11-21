@@ -315,11 +315,11 @@ final class RealtimeRoutesHttpTurnTests: XCTestCase {
         let listing = #"{"data":[{"id":"fixture-model"}]}"#
         let transportA = AnyLanguageModelFixtureTransport(responses: [listing, api.secondToolRound])
         let transportB = AnyLanguageModelFixtureTransport(responses: [listing, api.finalResponse])
-        let a = makeProviderSnapshot(kind: .http, baseURL: "https://first.invalid/v1")
-        let b = makeProviderSnapshot(kind: .http, baseURL: "https://second.invalid/v1")
+        let a = makeHTTPProvider("https://first.invalid/v1")
+        let b = makeHTTPProvider("https://second.invalid/v1")
         let runtime = ConversationRuntimeStore(), state = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(sessionRegistry: state, llmFactory: .init { snapshot in
-            let http = HttpLlmCapability(configuration: try .init(apiType: .completions, baseURL: snapshot.baseURL),
+            let http = HttpLlmCapability(configuration: try .init(apiType: XCTUnwrap(snapshot.apiType), baseURL: snapshot.baseURL),
                                          transport: snapshot == a ? transportA : transportB, runtimeStore: runtime)
             return (http, nil)
         }, sttFactory: .unsupported, ttsFactory: .unsupported, policy: .init(periodicProbeInterval: nil))
@@ -565,6 +565,109 @@ final class RealtimeRoutesHttpTurnTests: XCTestCase {
         }
     }
 
+    func testMissingHostModelRejectsEditWithResponseButAllowsEditOnly() async throws {
+        let fixture = try Host(responses: [])
+        try await fixture.withClient { socket in
+            let id = fixture.conversationID, messages = fixture.storage.messages
+            let history = try await messages.orderedMessages(conversationId: id)
+            let question = try XCTUnwrap(history.first)
+            let now = question.createdAt.addingTimeInterval(1)
+            let answer = MessageSnapshot(id: UUID(), conversationId: id, seq: MessageTimelineSequence.assistant.rawValue,
+                                         role: .assistant, text: "Original answer", createdAt: now, updatedAt: now)
+            try await messages.upsert(answer)
+
+            let submit = ConversationItemUpdateRequestEvent(request_id: UUID(), conversation_id: id, message_id: question.id,
+                text: "Edited", create_response: .init(response_id: UUID(), reply_to: question.id, model: nil, params: nil))
+            try await socket.sendEvent(submit)
+            let refusal = try await socket.nextEvent(ErrorEvent.self)
+            XCTAssertEqual(refusal.error.request_id, submit.request_id.uuidString)
+            XCTAssertEqual(AppError.from(realtimePayload: refusal.error).code, .inference(.modelSelectionMissing))
+            try await fixture.waitForHandling(submit)
+            let unchanged = try await messages.orderedMessages(conversationId: id)
+            XCTAssertEqual(unchanged, [question, answer])
+
+            let editOnly = ConversationItemUpdateRequestEvent(request_id: UUID(), conversation_id: id, message_id: question.id,
+                text: "Edited", create_response: nil)
+            try await socket.sendEvent(editOnly)
+            try await fixture.waitForHandling(editOnly)
+            let edited = try await messages.orderedMessages(conversationId: id)
+            XCTAssertEqual(edited.map(\.id), [question.id])
+            XCTAssertEqual(edited.first?.text, "Edited")
+            XCTAssertTrue(fixture.transport.requests.isEmpty)
+        }
+    }
+
+    func testGenerationFailureAfterEditKeepsCommittedQuestion() async throws {
+        let fixture = try Host(responses: ["not JSON"])
+        try await fixture.withClient { socket in
+            let id = fixture.conversationID
+            let history = try await fixture.storage.messages.orderedMessages(conversationId: id)
+            let question = try XCTUnwrap(history.first)
+            let submit = ConversationItemUpdateRequestEvent(request_id: UUID(), conversation_id: id, message_id: question.id,
+                text: "Edited", create_response: .init(response_id: UUID(), reply_to: question.id, model: "fixture-model", params: nil))
+            try await socket.sendEvent(submit)
+            try await fixture.waitForHandling(submit)
+            let edited = try await fixture.storage.messages.orderedMessages(conversationId: id)
+            let conversation = try await fixture.storage.conversations.snapshot(id)
+            XCTAssertEqual(conversation?.state, .error)
+            XCTAssertEqual(edited.map(\.id), [question.id])
+            XCTAssertEqual(edited.first?.text, "Edited")
+            XCTAssertEqual(fixture.transport.requests.count, 1)
+        }
+    }
+
+    func testConnectingLlmSessionRejectsEditWithResponseWithoutChangingHistory() async throws {
+        let runtime = ConversationRuntimeStore()
+        let transport = AnyLanguageModelFixtureTransport(responses: [])
+        let provider = makeHTTPProvider("https://fixture.invalid/v1")
+        let capability = HttpLlmCapability(
+            configuration: try .init(apiType: XCTUnwrap(provider.apiType), baseURL: provider.baseURL),
+            transport: transport,
+            runtimeStore: runtime
+        )
+        let session = LlmSession(snapshot: provider, capability: capability, policy: .init())
+        let connectingState = SessionState(capability: .llm, provider: provider, phase: .connecting, failure: nil)
+        var sessions = CapabilitySessionsClient.noop
+        sessions.current = { _ in connectingState }
+        sessions.withLlmSession = { body in try await body(session, connectingState) }
+
+        let fixture = try Host(transport: transport, runtime: runtime, sessions: sessions)
+        try await fixture.withClient { socket in
+            let id = fixture.conversationID
+            let messages = fixture.storage.messages
+            let history = try await messages.orderedMessages(conversationId: id)
+            let question = try XCTUnwrap(history.first)
+            let now = question.createdAt.addingTimeInterval(1)
+            let answer = MessageSnapshot(
+                id: UUID(),
+                conversationId: id,
+                seq: MessageTimelineSequence.assistant.rawValue,
+                role: .assistant,
+                text: "Original answer",
+                createdAt: now,
+                updatedAt: now
+            )
+            try await messages.upsert(answer)
+
+            let submit = ConversationItemUpdateRequestEvent(
+                request_id: UUID(),
+                conversation_id: id,
+                message_id: question.id,
+                text: "Edited",
+                create_response: .init(response_id: UUID(), reply_to: question.id, model: "fixture-model", params: nil)
+            )
+            try await socket.sendEvent(submit)
+            let refusal = try await socket.nextEvent(ErrorEvent.self)
+            XCTAssertEqual(refusal.error.request_id, submit.request_id.uuidString)
+            XCTAssertEqual(AppError.from(realtimePayload: refusal.error).code, .server(.localRuntimeNotReady))
+            try await fixture.waitForHandling(submit)
+
+            let unchanged = try await messages.orderedMessages(conversationId: id)
+            XCTAssertEqual(unchanged, [question, answer])
+            XCTAssertTrue(transport.requests.isEmpty)
+        }
+    }
+
     func testInvalidHTTPResponseReleasesTurnWithoutPersistingAnAnswer() async throws {
         let fixture = try Host(responses: ["not JSON"])
         try await fixture.withClient { socket in
@@ -582,6 +685,10 @@ final class RealtimeRoutesHttpTurnTests: XCTestCase {
     }
 }
 
+private func makeHTTPProvider(_ baseURL: String) -> ProviderSnapshot {
+    ProviderSnapshot(id: UUID(), capability: .llm, kind: .http, label: "Fixture", baseURL: baseURL, apiType: .completions)
+}
+
 @MainActor
 private final class Host {
     let conversationID = UUID()
@@ -597,8 +704,8 @@ private final class Host {
                      onClear: @escaping @Sendable () -> Void = {}, onTools: @escaping @Sendable () async -> Void = {},
                      onLease: @escaping @Sendable () async throws -> Void = {}) throws {
         let runtime = ConversationRuntimeStore(), transport = AnyLanguageModelFixtureTransport(responses: responses)
-        let provider = makeProviderSnapshot(kind: .http, baseURL: "https://fixture.invalid/v1")
-        let capability = HttpLlmCapability(configuration: try .init(apiType: .completions, baseURL: provider.baseURL), transport: transport, runtimeStore: runtime)
+        let provider = makeHTTPProvider("https://fixture.invalid/v1")
+        let capability = HttpLlmCapability(configuration: try .init(apiType: XCTUnwrap(provider.apiType), baseURL: provider.baseURL), transport: transport, runtimeStore: runtime)
         let session = LlmSession(snapshot: provider, capability: capability, policy: .init())
         let state = makeSessionState(provider: provider)
         var sessions = CapabilitySessionsClient.noop

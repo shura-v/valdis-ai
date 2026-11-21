@@ -15,19 +15,21 @@ actor LastInstanceRepo {
         return (try? modelContext.fetch(fd))?.first
     }
 
-    func upsert(
+    static func remember(
         capability: Capability,
         providerKind: ProviderKind,
-        lastInstanceId: UUID
-    ) {
-        if let li = get(capability: capability, providerKind: providerKind) {
+        lastInstanceId: UUID,
+        in context: ModelContext
+    ) throws {
+        let cap = capability.rawValue
+        let kind = providerKind.rawValue
+        let hints = FetchDescriptor<LastInstance>(predicate: #Predicate { $0.providerKindRaw == kind && $0.capabilityRaw == cap })
+        if let li = try context.fetch(hints).first {
             li.lastInstanceId = lastInstanceId
             li.touch()
-            try? modelContext.save()
         } else {
             let li = LastInstance.make(capability: capability, providerKind: providerKind, lastInstanceId: lastInstanceId)
-            modelContext.insert(li)
-            try? modelContext.save()
+            context.insert(li)
         }
     }
 }

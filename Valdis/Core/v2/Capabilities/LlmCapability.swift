@@ -162,7 +162,6 @@ protocol LlmCapability: Sendable {
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent>
     func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent>
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
-    func unloadModel(_ modelID: String) async throws
 }
 
 protocol LlmSummarizer: Sendable {
@@ -216,9 +215,6 @@ extension LlmCapability {
     func resumeResponseEvents(_ request: LlmResponseResumeRequest) async throws -> AsyncStream<InferenceEvent> {
         _ = request
         throw AppError(code: .inference(.resumeUnavailable))
-    }
-    func unloadModel(_ modelID: String) async throws {
-        _ = modelID
     }
 }
 

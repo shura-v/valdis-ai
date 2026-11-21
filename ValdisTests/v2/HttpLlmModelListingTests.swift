@@ -85,15 +85,19 @@ final class HttpLlmModelListingTests: XCTestCase {
     private func listingFailure(_ type: LlmAPIType, transport: AnyLanguageModelFixtureTransport, paths: [String]) async throws -> AppError {
         let storage = try Storage.makeInMemoryTestStorage()
         let baseURL = type == .anthropic ? "https://fixture.invalid/prefix" : "https://fixture.invalid/prefix/v1"
-        let instance = await storage.providerInstances.create(capability: .llm, providerKind: .http, label: "Fixture", baseURL: baseURL)
+        try await storage.httpConnections.save(.init(id: nil, alias: "Fixture", apiType: type, baseURL: baseURL, credential: .unchanged))
+        let connections = try await storage.httpConnections.list()
+        let instance = try XCTUnwrap(connections.first?.id)
         await storage.roleSelection.apply(capability: .llm, instanceId: instance, resourceID: "keep/this:model")
         let saved = await storage.roleSelection.snapshot(capability: .llm)
         let record = try XCTUnwrap(saved)
         let client = StorageClient.live(storage: storage)
         let state = CapabilitySessionStateRegistry()
-        let registry = CapabilitySessionRegistry(sessionRegistry: state, llmFactory: .init { snapshot in
-            (HttpLlmCapability(configuration: try .init(apiType: type, baseURL: snapshot.baseURL), transport: transport), nil)
-        }, sttFactory: .unsupported, ttsFactory: .unsupported, policy: .init(periodicProbeInterval: nil), providerInstances: client.providerInstances, storageSelections: client.selections)
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: state, llmFactory: .live(httpTransport: transport, conversations: .testValue),
+            sttFactory: .unsupported, ttsFactory: .unsupported, policy: .init(periodicProbeInterval: nil),
+            providerInstances: client.providerInstances, storageSelections: client.selections
+        )
         try await registry.applySelectionRecord(record, capability: .llm)
         let finished = await awaitState(state, capability: .llm) { $0.phase == .failed || $0.phase == .connected }
         XCTAssertTrue(finished)

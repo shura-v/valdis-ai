@@ -35,8 +35,8 @@ final class StatelessPromptAssemblyTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         let sessionState = SessionState(
@@ -188,8 +188,8 @@ final class StatelessPromptAssemblyTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         let sessionState = SessionState(
@@ -381,8 +381,8 @@ final class StatelessPromptAssemblyTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         let sessionState = SessionState(
@@ -468,8 +468,8 @@ final class StatelessPromptAssemblyTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         let sessionState = SessionState(
@@ -555,8 +555,8 @@ final class StatelessPromptAssemblyTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         let sessionState = SessionState(
@@ -650,8 +650,8 @@ final class StatelessPromptAssemblyTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         let sessionState = SessionState(
@@ -729,8 +729,8 @@ private actor CapturingInferenceSessions {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         self.sessionState = SessionState(

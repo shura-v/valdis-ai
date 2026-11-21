@@ -2,11 +2,6 @@ import Foundation
 import Logging
 
 extension CapabilitySessionRegistry {
-    private enum LlmPreflightIssue {
-        case skip(String)
-        case failure(SessionFailure)
-    }
-
     func sessionForLlm() async -> LlmSession? {
         guard let entry = llmConnection else { return nil }
         return await resolveSession(from: entry)
@@ -35,8 +30,7 @@ extension CapabilitySessionRegistry {
     private func applyLlmSelection(_ target: ProviderSnapshot?, reconnect: Bool) async {
         await llmDrain?.value
         guard target == selectedLlmProvider else { return }
-        let issue = target.flatMap(getPreflightIssue)
-        if issue == nil, let current = llmConnection, current.snapshot == target {
+        if let current = llmConnection, current.snapshot == target {
             guard reconnect else { return }
             let state = await sessionStateRegistry.currentState(for: .llm)
             guard target == selectedLlmProvider, state.phase != .connected else { return }
@@ -44,13 +38,8 @@ extension CapabilitySessionRegistry {
         await teardownLlmConnection(reason: reconnect ? .explicitReset : .selectionChanged, transitioningToNewProvider: target != nil)
         // Both selection and provider-settings observers can replace the target while the old session drains.
         guard let provider = target, provider == selectedLlmProvider else { return }
-        if let issue {
-            switch issue {
-            case .skip(let reason):
-                await skipLlmConnection(provider: provider, reason: reason)
-            case .failure(let failure):
-                await failLlmConnectionPreflight(provider: provider, failure: failure)
-            }
+        if provider.connectionType == .serverBacked, !provider.hasConfiguredEndpoint {
+            await skipLlmConnection(provider: provider, reason: "server-backed provider has no endpoint")
             return
         }
 
@@ -126,62 +115,6 @@ extension CapabilitySessionRegistry {
         }
         periodicProbeTasks[.llm]?.cancel()
         periodicProbeTasks.removeValue(forKey: .llm)
-    }
-
-    private func failLlmConnectionPreflight(
-        provider: ProviderSnapshot,
-        failure: SessionFailure
-    ) async {
-        logger.warning(
-            "Failing LLM connection preflight",
-            metadata: [
-                "providerID": .string(provider.id.uuidString),
-                "message": .string(failure.displayMessage)
-            ]
-        )
-        emitEvent(.activeProviderChanged(capability: .llm, provider: provider))
-        await sessionStateRegistry.updateState(for: .llm) { state in
-            state.provider = provider
-            state.phase = .failed
-            state.failure = failure
-        }
-        periodicProbeTasks[.llm]?.cancel()
-        periodicProbeTasks.removeValue(forKey: .llm)
-    }
-
-    private func getPreflightIssue(provider: ProviderSnapshot) -> LlmPreflightIssue? {
-        if provider.connectionType == .serverBacked, provider.hasConfiguredEndpoint == false {
-            return .skip("server-backed provider has no endpoint")
-        }
-        if provider.kind == .ollama, provider.baseURL.nonEmpty == nil {
-            return .skip("ollama provider has no endpoint")
-        }
-        if provider.failsPreflightOnCredentialReadError == false {
-            return nil
-        }
-        let resolvedAuth: ResolvedAuth
-        do {
-            resolvedAuth = try provider.authCredentials.resolved(using: keychain)
-        } catch {
-            return .failure(
-                SessionFailure(
-                    reason: nil,
-                    message: nil,
-                    occurredAt: .now,
-                    appError: AppError(
-                        code: .provider(.credentialUnavailable),
-                        details: AppErrorDetails([
-                            "provider_error": "credential_unavailable",
-                            "provider_kind": provider.kind.rawValue
-                        ])
-                    )
-                )
-            )
-        }
-        if provider.failsPreflightOnCredentialReadError, resolvedAuth == .none {
-            return .skip("HTTP provider has no credentials")
-        }
-        return nil
     }
 
     func performLlmHandshake(
@@ -523,103 +456,5 @@ extension CapabilitySessionRegistry {
             session: session,
             snapshot: entry.snapshot
         )
-    }
-
-    func scheduleModelUnloadIfNeeded(
-        capability: Capability,
-        previousProvider: ProviderSnapshot?,
-        previousRecord: RoleSelectionRecord?,
-        nextProvider: ProviderSnapshot?,
-        nextRecord: RoleSelectionRecord?,
-        previousEntry: ConnectionEntry<LlmSession>?
-    ) {
-        guard capability == .llm else { return }
-        guard
-            let previousProvider,
-            previousProvider.kind == .ollama,
-            let previousRecord,
-            let previousModelID = previousRecord.resourceID.nonEmpty
-        else { return }
-
-        let providerChanged = previousProvider != nextProvider
-        let modelChanged = nextRecord?.resourceID != previousRecord.resourceID
-        guard providerChanged || modelChanged else { return }
-
-        Task { [weak self] in
-            await self?.performLlmModelUnload(
-                provider: previousProvider,
-                modelID: previousModelID,
-                entry: previousEntry
-            )
-        }
-    }
-
-    private func performLlmModelUnload(
-        provider: ProviderSnapshot,
-        modelID: String,
-        entry previousEntry: ConnectionEntry<LlmSession>?
-    ) async {
-        let metadata: Logger.Metadata = [
-            "providerId": .string(provider.id.uuidString),
-            "modelId": .string(modelID)
-        ]
-        emitModelLifecycleEvent(
-            capability: .llm,
-            provider: provider,
-            modelID: modelID,
-            action: .unload,
-            status: .started
-        )
-        logger.info("LLM model unload scheduled", metadata: metadata)
-        do {
-            guard
-                let entry = previousEntry ?? llmConnection,
-                entry.snapshot.id == provider.id,
-                let session = await resolveSession(from: entry)
-            else {
-                logger.info("Skipping LLM model unload: no active session", metadata: metadata)
-                emitModelLifecycleEvent(
-                    capability: .llm,
-                    provider: provider,
-                    modelID: modelID,
-                    action: .unload,
-                    status: .failed,
-                    message: "Session unavailable"
-                )
-                return
-            }
-
-            try await session.unloadModel(modelID)
-            logger.info("LLM model unload succeeded", metadata: metadata)
-            emitModelLifecycleEvent(
-                capability: .llm,
-                provider: provider,
-                modelID: modelID,
-                action: .unload,
-                status: .succeeded
-            )
-        } catch is CancellationError {
-            logger.warning("LLM model unload cancelled", metadata: metadata)
-            emitModelLifecycleEvent(
-                capability: .llm,
-                provider: provider,
-                modelID: modelID,
-                action: .unload,
-                status: .failed,
-                message: "Cancelled"
-            )
-        } catch {
-            var failureMetadata = metadata
-            failureMetadata["error"] = .string(String(describing: error))
-            logger.warning("LLM model unload failed", metadata: failureMetadata)
-            emitModelLifecycleEvent(
-                capability: .llm,
-                provider: provider,
-                modelID: modelID,
-                action: .unload,
-                status: .failed,
-                message: error.localizedDescription
-            )
-        }
     }
 }

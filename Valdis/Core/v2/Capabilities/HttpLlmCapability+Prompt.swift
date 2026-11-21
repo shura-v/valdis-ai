@@ -33,9 +33,7 @@ extension HttpLlmCapability {
     private func imageSegments(for chunk: PromptChunk) async throws -> [Transcript.ImageSegment] {
         guard !chunk.attachmentIDs.isEmpty else { return [] }
         let binaries = try await attachmentBinaryResolver.resolve(chunk.attachmentIDs)
-        let payloads = try AttachmentPayloadEncoders.localLlmDefaults.encodeImagePayloads(
-            binaries, config: configuration.apiType == .anthropic ? .anthropic : .openAICompatible
-        )
+        let payloads = try AttachmentPayloadEncoders.localLlmDefaults.encodeImagePayloads(binaries)
         return payloads.map { .init(data: $0.bytes, mimeType: $0.mimeType) }
     }
 }

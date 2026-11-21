@@ -8,12 +8,6 @@
 import ComposableArchitecture
 import SwiftUI
 
-private struct SessionTaskKey: Equatable {
-    var providerID: UUID?
-    var phase: SessionPhase
-    var inventoryIDs: [String]
-}
-
 struct ProviderSettingsSetupView: View {
     enum Mode: Equatable {
         case modelSettings
@@ -41,11 +35,6 @@ struct ProviderSettingsSetupView: View {
         let capabilityEntry = capabilityStore.state.entry(for: .llm)
         let sessionState = sessionStateStore.state.sessionState(for: .llm)
         let sharedLanguage = appSettingsStore.languageCode
-        let sessionTaskID = SessionTaskKey(
-            providerID: sessionState?.provider?.id,
-            phase: sessionState?.phase ?? .idle,
-            inventoryIDs: sessionState?.inventory.map(\.id) ?? []
-        )
 
         return
             content
@@ -58,7 +47,7 @@ struct ProviderSettingsSetupView: View {
             .task(id: capabilityEntry) {
                 await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
             }
-            .task(id: sessionTaskID) {
+            .task(id: sessionState) {
                 guard let sessionState else { return }
                 await store.send(.sessionStateUpdated(sessionState)).finish()
             }
@@ -131,13 +120,13 @@ struct ProviderSettingsSetupView: View {
                 emptyState
             }
         } else {
-            Group {
-                modelPicker
-                temperatureControl
-                if store.showsPromptControls {
-                    promptTokensControl
-                    outputTokensControl
-                }
+            modelPicker
+        }
+        if !store.models.isEmpty || providerKind == .http {
+            temperatureControl
+            if store.showsPromptControls {
+                promptTokensControl
+                outputTokensControl
             }
         }
     }
@@ -190,12 +179,8 @@ struct ProviderSettingsSetupView: View {
                 emptyStateMessage,
                 systemImage: "exclamationmark.triangle.fill"
             )
-            if providerKind == .ollama {
-                Text(
-                    .init(
-                        "[Download models](https://ollama.com/library). Good starters: `llama3`, `qwen` and `mistral` — try and see what clicks 😉"
-                    )
-                )
+            if providerKind == .http, let selected = store.selectedModel {
+                Text("Selected model: \(selected)")
             }
             refreshButton
         }
@@ -212,6 +197,9 @@ struct ProviderSettingsSetupView: View {
                             set: { store.send(.selectModel($0.nonEmpty)) }
                         )
                     ) {
+                        if store.selectedModel == nil {
+                            Text("Choose a model").tag("")
+                        }
                         if let missing = store.missingPreviouslySelectedModel {
                             Text(missing).tag(missing)
                         }
@@ -221,7 +209,7 @@ struct ProviderSettingsSetupView: View {
                     }
                     .disabled(store.isLoading || store.provider == nil)
 
-                    if store.missingPreviouslySelectedModel == store.selectedModel {
+                    if let missing = store.missingPreviouslySelectedModel, missing == store.selectedModel {
                         Label(
                             "“\(store.currentSelection)” isn’t available. Install/enable it or pick another model, then Refresh.",
                             systemImage: "exclamationmark.triangle.fill"
@@ -308,7 +296,7 @@ struct ProviderSettingsSetupView: View {
                 set: { store.send(.updateMaxOutputTokens($0)) }
             ),
             min: LLMSelectionFeature.State.minOutputTokens,
-            max: store.outputTokensMax,
+            max: LLMSelectionFeature.State.maxOutputTokens,
             step: LLMSelectionFeature.State.outputTokensStep,
             isEnabled: store.isOutputSliderEnabled,
             onEditingChanged: { isEditing in
@@ -349,10 +337,8 @@ struct ProviderSettingsSetupView: View {
 
     private func errorMessage(for message: String) -> String {
         switch providerKind {
-        case .ollama:
-            return "No response from your llama. Maybe it’s chewing grass… 🦙🌱 \(message)"
-        case .openAICompatible:
-            return "No response from your provider. \(message)"
+        case .http:
+            return message
         case .apple:
             if showsAppleIntelligenceHelp {
                 return ProviderDefaults.LLM.Apple.unavailableErrorMessage
@@ -367,10 +353,6 @@ struct ProviderSettingsSetupView: View {
 
     private var emptyStateMessage: String {
         switch providerKind {
-        case .ollama:
-            return "Try `ollama pull` and press Refresh."
-        case .openAICompatible:
-            return "No models available yet. Please check API key."
         case .apple:
             return "No Apple Foundation models available yet. Try Refresh."
         case .serverBacked:
@@ -406,19 +388,4 @@ struct ProviderSettingsSetupView: View {
         }
     }
 
-    var footerContent: some View {
-        Group {
-            SetupFooterText("Install models with Ollama:")
-                .foregroundStyle(.secondary)
-            SetupFooterText("ollama pull llama3")
-                .font(.callout)
-                .monospaced()
-            SetupFooterText("Then come back and refresh the list.")
-                .foregroundStyle(.secondary)
-            SetupFooterLink(
-                title: "Models library",
-                url: URL(string: "https://ollama.com/library")!
-            )
-        }
-    }
 }

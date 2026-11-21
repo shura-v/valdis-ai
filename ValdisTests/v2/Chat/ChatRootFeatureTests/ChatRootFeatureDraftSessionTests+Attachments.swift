@@ -263,7 +263,8 @@ extension ChatRootFeatureDraftSessionTests {
 
         XCTAssertEqual(deletedIDs.withValue { $0 }, [])
 
-        await store.send(.conversation(._sendTextValidated("hello")))
+        let provider = ProviderSnapshot(id: UUID(), capability: .llm, kind: .serverBacked, label: "Server", baseURL: "wss://example.test")
+        await store.send(.conversation(._sendTextValidated("hello", provider: provider, selection: nil)))
 
         await store.finish()
         XCTAssertEqual(
@@ -446,7 +447,8 @@ extension ChatRootFeatureDraftSessionTests {
         }
         store.exhaustivity = .off
 
-        await store.send(.conversation(._sendTextValidated("hello")))
+        let provider = ProviderSnapshot(id: UUID(), capability: .llm, kind: .serverBacked, label: "Server", baseURL: "wss://example.test")
+        await store.send(.conversation(._sendTextValidated("hello", provider: provider, selection: nil)))
         await store.finish()
 
         XCTAssertEqual(deletedIDs.withValue { $0 }, [deletedAttachmentID])

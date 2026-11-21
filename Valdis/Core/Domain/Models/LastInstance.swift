@@ -24,13 +24,13 @@ import Foundation
 @Model final class LastInstance {
     var id: UUID = IdGenerator.null
     var capabilityRaw: String = Capability.llm.rawValue
-    var providerKindRaw: String = ProviderKind.ollama.rawValue
+    var providerKindRaw: String = ProviderKind.http.rawValue
     var lastInstanceId: UUID = IdGenerator.null                      // ProviderInstance.id
     var metadataJSON: Data = Data()
     var updatedAt: Date = Date.init()
 
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }
-    var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .ollama } set { providerKindRaw = newValue.rawValue } }
+    var providerKind: ProviderKind? { ProviderKind(rawValue: providerKindRaw) }
 
 
     init() {}
@@ -44,7 +44,7 @@ import Foundation
         let x = LastInstance()
         x.id = UUID()
         x.capability = capability
-        x.providerKind = providerKind
+        x.providerKindRaw = providerKind.rawValue
         x.lastInstanceId = lastInstanceId
         x.touch()
         return x
