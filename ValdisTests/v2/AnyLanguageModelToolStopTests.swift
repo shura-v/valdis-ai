@@ -34,12 +34,15 @@ final class AnyLanguageModelToolStopTests: XCTestCase {
         assertStopped(turn)
     }
 
-    func testMissingClientOutputStopsBeforeSecondCall() async throws { try await checkClientWait(cancel: false) }
-    func testCancellationDuringClientWaitStopsBeforeSecondCall() async throws { try await checkClientWait(cancel: true) }
+    func testMissingClientOutputStopsBeforeSecondCall() async throws { try await checkClientWait(.missingOutput) }
+    func testCancellationDuringClientWaitStopsBeforeSecondCall() async throws { try await checkClientWait(.cancelTurn) }
+    func testRevokingClientRequestStopsBeforeSecondCall() async throws { try await checkClientWait(.revokeRequest) }
 
-    private func checkClientWait(cancel: Bool) async throws {
+    private enum ClientWaitEnd { case missingOutput, cancelTurn, revokeRequest }
+
+    private func checkClientWait(_ end: ClientWaitEnd) async throws {
         let sent = expectation(description: "Client received first tool request")
-        let abort = cancel ? expectation(description: "Client received abort") : nil
+        let abort = end == .cancelTurn ? expectation(description: "Client received abort") : nil
         let first = LockedValue<ToolExecuteRequestEvent?>(nil)
         let broker = ClientToolExecutionBroker(sendRequest: { _, event in
             first.set(event)
@@ -53,9 +56,12 @@ final class AnyLanguageModelToolStopTests: XCTestCase {
         defer { task.cancel() }
         await fulfillment(of: [sent], timeout: 2)
         let request = try XCTUnwrap(first.get())
-        if cancel {
+        switch end {
+        case .cancelTurn:
             task.cancel()
-        } else {
+        case .revokeRequest:
+            await broker.cancelPending(requestID: request.request_id)
+        case .missingOutput:
             await broker.handleResult(clientId: client, event: .init(
                 request_id: request.request_id, conversation_id: conversation, response_id: response,
                 tool_call_id: request.tool_call_id, tool_name: request.tool_name,
@@ -66,7 +72,7 @@ final class AnyLanguageModelToolStopTests: XCTestCase {
             _ = try await task.value
             XCTFail("Stopped turn produced a completed answer")
         } catch let error as AppError {
-            XCTAssertEqual(error.code, cancel ? .inference(.cancelled) : .realtime(.invalidPayload))
+            XCTAssertEqual(error.code, end == .missingOutput ? .realtime(.invalidPayload) : .inference(.cancelled))
         }
         if let abort { await fulfillment(of: [abort], timeout: 2) }
         let pending = await broker.pendingClientIDs(responseID: response)

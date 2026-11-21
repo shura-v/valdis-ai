@@ -60,6 +60,42 @@ final class RealtimeRoutesHttpTurnTests: XCTestCase {
         }
     }
 
+    func testHttpTurnAcceptsClientResultDuringBrokerGraceAndSkipsRemainingTools() async throws {
+        let api = AnyLanguageModelFixtureAPI.completions
+        let host = try Host(responses: [api.toolCallsResponse, api.secondToolRound, api.finalResponse])
+        try await host.withClient { socket in
+            // При нулевом таймауте инструмента ответ по сокету возможен только в запас времени брокера.
+            try await host.advertiseWeather(on: socket, policy: .init(timeout_seconds: 0))
+            let turn = host.turn()
+            try await socket.sendEvent(turn)
+            try await socket.expectState(.streaming, in: host.conversationID)
+            let first = try await socket.nextEvent(ToolExecuteRequestEvent.self)
+            XCTAssertEqual(first.execution_policy.timeout_seconds, 0)
+            XCTAssertEqual(first.arguments, .object(["city": .string("Paris")]))
+            try await socket.sendEvent(host.result(for: first, value: "18 C"))
+
+            let pending = try await socket.nextEvent(ToolExecuteRequestEvent.self)
+            XCTAssertEqual(pending.response_id, turn.response_id)
+            XCTAssertEqual(pending.arguments, .object(["city": .string("London")]))
+            let skip = ConversationToolsSkipEvent(conversation_id: host.conversationID, response_id: turn.response_id)
+            try await socket.sendEvent(skip)
+            let forwarded = try await socket.nextEvent(ConversationToolsSkipEvent.self)
+            XCTAssertEqual(forwarded, skip)
+
+            // После skip следующий раунд проходит без запроса клиенту.
+            let answer = try await socket.nextEvent(ConversationItemAddedEvent.self)
+            XCTAssertEqual(answer.message.text, "Checking both cities.Paris is warmer.")
+            try await socket.expectState(.idle, in: host.conversationID)
+            let posts = host.transport.requests
+            XCTAssertEqual(posts.count, 3)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(posts.last?.body)) as? [String: Any])
+            let history = try XCTUnwrap(body["messages"] as? [[String: Any]])
+            let outputs = history.filter { $0["role"] as? String == "tool" }
+            XCTAssertEqual(outputs.compactMap { $0["tool_call_id"] as? String }, ["call_1", "call_2", "call_3"])
+            XCTAssertEqual(outputs.compactMap { $0["content"] as? String }, ["18 C", "{}", "{}"])
+        }
+    }
+
     func testReplacementWaitingForSessionDropsPreviousClientResultBeforeNextPOST() async throws {
         try await exerciseReplacementWaitingForSession(failAcquisition: false)
     }
@@ -807,8 +843,8 @@ private final class Host {
         try await app.asyncShutdown()
     }
 
-    func advertiseWeather(on socket: URLSessionWebSocketTask) async throws {
-        let tool = ToolDefinitionDTO(id: "weather", name: "get_weather", display_name: "Weather", description: "Get city weather", input_schema: .object(["type": .string("object"), "properties": .object(["city": .object(["type": .string("string")])])]), enabled: true)
+    func advertiseWeather(on socket: URLSessionWebSocketTask, policy: ToolExecutionPolicyDTO = .init()) async throws {
+        let tool = ToolDefinitionDTO(id: "weather", name: "get_weather", display_name: "Weather", description: "Get city weather", input_schema: .object(["type": .string("object"), "properties": .object(["city": .object(["type": .string("string")])])]), enabled: true, execution_policy: policy)
         let catalog = ClientToolsUpdatedEvent(request_id: UUID(), use_server_tools: false, tools: [tool])
         try await socket.sendEvent(catalog)
         try await waitForHandling(catalog)

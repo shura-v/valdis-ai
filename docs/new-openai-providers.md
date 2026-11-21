@@ -1,3 +1,5 @@
+> **Deprecated:** This checklist is superseded by unified `ProviderKind.http` + `LlmAPIType` (`.completions`, `.responses`, `.anthropic`), configured by the user via `HttpConnectionsFeature` / `HttpConnectionEditorFeature`. See [docs/inference.md](inference.md) and [docs/architecture/setup.md](architecture/setup.md).
+
 Adding OpenAI-Compatible LLM Providers
 ======================================
 

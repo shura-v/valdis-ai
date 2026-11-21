@@ -19,8 +19,9 @@ extension LocalMessageFacetTests {
         )
         let enteredA = expectation(description: "A preparing"), enteredB = expectation(description: "B preparing")
         let gates = LockedValue<[CheckedContinuation<Void, Never>]>([])
+        let runner = InferenceRunnerStub()
         let facet = LocalMessageFacet(
-            conversationRepo: storage.conversations, messageRepo: storage.messages, inferenceRunner: InferenceRunnerStub(),
+            conversationRepo: storage.conversations, messageRepo: storage.messages, inferenceRunner: runner,
             promptContext: context, eventEmitter: emitter, runtimeStore: store, dateProvider: .live,
             inferenceSessions: .init(withSession: { _, body in try await body(session, state) }),
             toolCatalog: .init(snapshot: { _, _ in
@@ -54,6 +55,8 @@ extension LocalMessageFacetTests {
         let messages = try await storage.messages.orderedMessages(conversationId: conversation)
         XCTAssertEqual(messages.filter { $0.role == .assistant }.map(\.text), ["Paris is warmer."])
         XCTAssertEqual(transport.requests.count, 1)
+        let runnerRequests = await runner.recordedRequests()
+        XCTAssertTrue(runnerRequests.isEmpty)
     }
 
     func testReplacementWaitsForPendingTerminalPublicationBeforeStreaming() async throws {
@@ -322,6 +325,57 @@ extension LocalMessageFacetTests {
         XCTAssertEqual(transport.requests.map(\.http.method), [.post], response)
     }
 
+    func testSkipClearsActiveLocalToolAndSendsItsNeutralOutputToHttpProvider() async throws {
+        let tool = CurrentDateTimeTool.definition(enabled: true)
+        let call = #"{"id":"chat_1","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"date_1","type":"function","function":{"name":"\#(tool.name)","arguments":"{}"}}]}}]}"#
+        let started = expectation(description: "Локальный инструмент начал выполнение")
+        let cancelled = LockedValue(false)
+        let turn = try HttpToolTurn(call: call, tool: tool, executor: .init { _ in
+            started.fulfill()
+            defer { cancelled.set(Task.isCancelled) }
+            try await Task.sleep(for: .seconds(10))
+            return .failure(AppError(code: .inference(.toolExecutionTimedOut)))
+        })
+        let task = Task<Void, Error> { () async throws -> Void in try await turn.submit() }
+        defer { task.cancel() }
+        await fulfillment(of: [started], timeout: 5)
+        let active = await turn.tracker.snapshot(conversationID: turn.id)
+        XCTAssertEqual(active.map(\.toolName), [tool.name])
+        XCTAssertEqual(active.map(\.displayName), [tool.display_name])
+        let visible = await turn.facet.inferenceEventHandler.ephemeralStateStore.snapshot(responseID: turn.responseID)
+        XCTAssertEqual(visible?.activeToolCall?.toolCallID, try XCTUnwrap(active.first).id)
+        let skipped = await turn.runtime.requestToolSkip(conversationId: turn.id, responseID: turn.responseID)
+        XCTAssertTrue(skipped)
+        try await task.value
+
+        let remaining = await turn.tracker.snapshot(conversationID: turn.id)
+        XCTAssertTrue(cancelled.get())
+        XCTAssertTrue(remaining.isEmpty)
+        let outputs = try turn.toolOutputs()
+        XCTAssertEqual(outputs.compactMap { $0["tool_call_id"] as? String }, ["date_1"])
+        XCTAssertEqual(outputs.compactMap { $0["content"] as? String }, [""])
+        let messages = try await turn.storage.messages.orderedMessages(conversationId: turn.id)
+        XCTAssertEqual(messages.filter { $0.role == .assistant }.map(\.text), ["Paris is warmer."])
+    }
+
+    func testNearbyPlacesFailureBecomesRecoverableOutputInHttpTurn() async throws {
+        let api = AnyLanguageModelFixtureAPI.completions
+        let tool = NearbyPlacesTool.definition(enabled: true)
+        let call = api.secondToolRound.replacingOccurrences(of: "get_weather", with: tool.name).replacingOccurrences(of: "city", with: "query")
+        let error = AppError(code: .location(.networkUnavailable))
+        let turn = try HttpToolTurn(call: call, tool: tool, executor: .init { _ in .failure(error) })
+        try await turn.submit()
+
+        let outputs = try turn.toolOutputs()
+        XCTAssertEqual(outputs.compactMap { $0["tool_call_id"] as? String }, ["call_3"])
+        let content = try XCTUnwrap(outputs.first?["content"] as? String)
+        XCTAssertEqual(try JSONValue(data: Data(content.utf8)), .object([
+            "status": .string("error"), "error": .object(["code": .string(error.code.stableCode), "message": .string(error.userFacingMessage)])
+        ]))
+        let messages = try await turn.storage.messages.orderedMessages(conversationId: turn.id)
+        XCTAssertEqual(messages.filter { $0.role == .assistant }.map(\.text), ["Paris is warmer."])
+    }
+
     func testHttpSessionUsesSummaryImagesAndToolResultsThenRereadsEditedHistory() async throws {
         let api = AnyLanguageModelFixtureAPI.completions
         let summary = "The itinerary includes two cities."
@@ -404,6 +458,41 @@ extension LocalMessageFacetTests {
         for stale in [summary, "Earlier itinerary", "Compare this photo", "Paris is warmer.", "call_1"] { XCTAssertFalse(revised.contains(stale), stale) }
         let legacyRequests = await runner.recordedRequests()
         XCTAssertTrue(legacyRequests.isEmpty)
+    }
+}
+
+@MainActor
+private struct HttpToolTurn {
+    let id = UUID(), responseID = UUID()
+    let storage: Storage
+    let runtime = ConversationRuntimeStore(), tracker = ToolExecutionStatusTracker()
+    let transport: AnyLanguageModelFixtureTransport
+    let facet: LocalMessageFacet
+
+    init(call: String, tool: ToolDefinitionDTO, executor: ToolExecutorClient) throws {
+        transport = AnyLanguageModelFixtureTransport(responses: [call, AnyLanguageModelFixtureAPI.completions.finalResponse])
+        let provider = makeProviderSnapshot(kind: .http, baseURL: "https://fixture.invalid/v1"), state = makeSessionState(provider: provider)
+        let http = HttpLlmCapability(configuration: try .init(apiType: .completions, baseURL: provider.baseURL), transport: transport, runtimeStore: runtime)
+        let session = LlmSession(snapshot: provider, capability: http, policy: .init())
+        storage = try Storage.makeInMemoryTestStorage()
+        let emitter = TestEventEmitter()
+        let prompt = StatelessPromptContext(promptOrchestrator: .testValue, promptConfigResolver: { _, _ in nil }, languageResolver: { "en" }, defaultSummarizer: nil,
+                                            conversationRepo: storage.conversations, messageRepo: storage.messages, eventEmitter: emitter, idGenerator: .live, dateProvider: .live, logger: .init(label: "Tests.HttpTurn"))
+        facet = LocalMessageFacet(conversationRepo: storage.conversations, messageRepo: storage.messages, inferenceRunner: InferenceRunnerStub(),
+                                  promptContext: prompt, toolExecution: .init(executor: executor, broker: nil, tracker: tracker),
+                                  eventEmitter: emitter, runtimeStore: runtime, dateProvider: .live,
+                                  inferenceSessions: .init(withSession: { _, body in try await body(session, state) }),
+                                  toolCatalog: .init(snapshot: { _, _ in [tool] }, observeChanges: { AsyncStream { $0.finish() } }))
+    }
+
+    func submit() async throws {
+        try await facet.submit(.init(conversationID: id, items: [.init(text: "Compare both cities.", id: UUID())], model: "fixture-model", params: nil, source: .ui, responseID: responseID))
+    }
+
+    func toolOutputs() throws -> [[String: Any]] {
+        XCTAssertEqual(transport.requests.count, 2)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(transport.requests.last?.body)) as? [String: Any])
+        return try XCTUnwrap(body["messages"] as? [[String: Any]]).filter { $0["role"] as? String == "tool" }
     }
 }
 
