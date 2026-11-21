@@ -33,13 +33,16 @@ actor LocalMessageFacet {
     private var latestRequests: [UUID: InferenceRequest] = [:]
 
     private struct Admission {
-        enum Turn: Equatable { case waitingForSession, running, runningHttp, runningApple(Task<Void, Error>), stopped }
+        enum Turn: Equatable { case waitingForSession, runningHttp, runningApple(Task<Void, Error>), stopped }
         var turns: [UInt64: Turn] = [:]
+        var expectedProviders: [UInt64: ProviderSnapshot] = [:]
         var httpStreamingOwner: UInt64?
         var appleStreamingOwners: Set<UInt64> = []
 
-        mutating func stopWaitingTurns(before limit: UInt64 = .max) {
-            for (id, turn) in turns where id < limit && turn == .waitingForSession { turns[id] = .stopped }
+        mutating func stopWaitingTurns(before limit: UInt64 = .max, matching provider: ProviderSnapshot? = nil) {
+            for (id, turn) in turns where id < limit && turn == .waitingForSession {
+                if provider == nil || expectedProviders[id] == nil || expectedProviders[id] == provider { turns[id] = .stopped }
+            }
         }
 
         mutating func stop() {
@@ -164,12 +167,38 @@ actor LocalMessageFacet {
             throw AppError(code: .inference(.invalidRequest))
         }
 
+        if request.expectedProvider != nil {
+            let commit = InferenceSessionResultBox<Void>()
+            do {
+                try await inferenceSessions.withSession(.llm) { _, state in
+                    await commit.run { try await self.commitEdit(request, trimmedText: trimmedText, sessionState: state) }
+                }
+            } catch {
+                throw AppError.llmProviderUnavailable(capability: .llm)
+            }
+            try await commit.resolve(capability: .llm)
+        } else {
+            try await commitEdit(request, trimmedText: trimmedText)
+        }
+    }
+
+    private func commitEdit(_ request: LocalMessageEditRequest, trimmedText: String, sessionState: SessionState? = nil) async throws {
         let id = request.conversationID
         try requireAdmission(for: id)
+        if let expected = request.expectedProvider {
+            guard sessionState?.capability == .llm, sessionState?.phase == .connected,
+                  sessionState?.provider == expected, !expected.conversationAuthority.isServerBacked,
+                  activeInferences[id].map({ $0.sessionState.provider == expected }) != false else {
+                throw AppError.llmProviderUnavailable(capability: .llm)
+            }
+        }
         admissions[id, default: Admission()].writers += 1
         defer { finishWrite(for: id) }
 
-        await cancelActiveInferenceIfNeeded(for: id, reason: .historyEdit)
+        // A bound edit can cancel only an inference owned by the lease checked above.
+        if request.expectedProvider == nil || activeInferences[id] != nil {
+            await cancelActiveInferenceIfNeeded(for: id, reason: .historyEdit)
+        }
 
         let now = dateProvider.now()
         guard let snapshot = try await messageRepo.snapshot(request.messageID) else {
@@ -347,7 +376,10 @@ actor LocalMessageFacet {
         let admission = nextAdmission
         nextAdmission += 1
         admissions[id, default: Admission()].turns[admission] = .waitingForSession
+        let provider = request.expectedProvider ?? request.session?.provider
+        admissions[id]?.expectedProviders[admission] = provider
         defer {
+            admissions[id]?.expectedProviders[admission] = nil
             if admissions[id]?.httpStreamingOwner == admission { admissions[id]?.httpStreamingOwner = nil }
             admissions[id]?.turns[admission] = nil
             removeIdleAdmission(for: id)
@@ -362,14 +394,10 @@ actor LocalMessageFacet {
         }
         guard let turn = admissions[id]?.turns[admission] else { throw CancellationError() }
         guard turn == .waitingForSession else { return }
-        // Only a request that will generate a response replaces earlier waiters; duplicate input is a no-op.
-        admissions[id]?.stopWaitingTurns(before: admission)
-        // A replacement inherits streaming even if its predecessor finishes before it acquires a session.
-        if admissions[id]?.httpStreamingOwner != nil { admissions[id]?.httpStreamingOwner = admission }
-
+        // A matching active lease identifies whose tool results must be revoked before the next acquisition.
+        let canReplace = !request.isProviderBound || (activeInferences[id].map { request.matchesProvider($0.sessionState.provider) } == true)
         let publication: Task<Void, Never>?
-        if let previous = activeInferences[id], previous.sessionState.provider?.kind == .http {
-            admissions[id]?.turns[previous.admission] = .stopped
+        if canReplace, let previous = replaceEarlierTurns(for: id, admission: admission, matching: provider) {
             publication = await previous.session.supersedeHttpTurns(for: id, responseID: previous.responseID)
             guard let turn = admissions[id]?.turns[admission] else { throw CancellationError() }
             guard turn == .waitingForSession else { return }
@@ -385,7 +413,8 @@ actor LocalMessageFacet {
                     model: model,
                     session: session,
                     sessionState: state,
-                    admission: admission
+                    admission: admission,
+                    ingestFirst: ingestFirst
                 )
             }
         } catch {
@@ -399,6 +428,8 @@ actor LocalMessageFacet {
             if let handled = error as? HandledConversationStateError {
                 throw handled.appError
             }
+            // Only the replacement that inherited streaming may publish an acquisition failure.
+            if request.isProviderBound, admissions[id]?.httpStreamingOwner != admission { throw error }
             guard let appError = appErrorForConversationState(from: error) else { throw error }
             logger.error(
                 "Failed to start local inference",
@@ -413,6 +444,18 @@ actor LocalMessageFacet {
             )
             throw appError
         }
+    }
+
+    private func replaceEarlierTurns(for id: UUID, admission: UInt64, matching provider: ProviderSnapshot?) -> ActiveInference? {
+        admissions[id]?.stopWaitingTurns(before: admission, matching: provider)
+        if let owner = admissions[id]?.httpStreamingOwner, owner < admission,
+           provider == nil || admissions[id]?.expectedProviders[owner] == nil || admissions[id]?.expectedProviders[owner] == provider {
+            admissions[id]?.httpStreamingOwner = admission
+        }
+        guard let previous = activeInferences[id], previous.admission < admission,
+              previous.sessionState.provider?.kind == .http, admissions[id]?.turns[previous.admission] != .stopped else { return nil }
+        admissions[id]?.turns[previous.admission] = .stopped
+        return previous
     }
 
     deinit {
@@ -513,8 +556,9 @@ private extension LocalMessageFacet {
         }
 
         let canCancelActive = admission.map { admissions[id]?.turns[$0] == .waitingForSession } ?? true
-        if canCancelActive {
-            await cancelActiveInferenceIfNeeded(for: id)
+        // Bound submits cancel only after acquisition; ingest alone can address the observed lease directly.
+        if canCancelActive, admission == nil || !request.isProviderBound {
+            await cancelActiveInferenceIfNeeded(for: id, request: request)
         }
 
         if conversationResult == .restored {
@@ -555,8 +599,12 @@ private extension LocalMessageFacet {
         return enriched
     }
 
-    private func cancelActiveInferenceIfNeeded(for conversationId: UUID, reason: CancellationReason = .userMessage) async {
-        guard let inference = activeInferences[conversationId] else {
+    private func cancelActiveInferenceIfNeeded(for conversationId: UUID, reason: CancellationReason = .userMessage, request: LocalMessageRequest? = nil) async {
+        let inference = activeInferences[conversationId]
+        if let request, request.isProviderBound {
+            guard let inference, request.matchesProvider(inference.sessionState.provider) else { return }
+        }
+        guard let inference else {
             if await runtimeStore.hasActiveInference(for: conversationId) {
                 logger.debug(
                     "Clearing orphaned inference before ingest",
@@ -668,14 +716,30 @@ private extension LocalMessageFacet {
         model: String,
         session: LlmSession,
         sessionState: SessionState,
-        admission: UInt64
+        admission: UInt64,
+        ingestFirst: Bool
     ) async throws {
         guard let turn = admissions[request.conversationID]?.turns[admission] else { throw CancellationError() }
         guard turn == .waitingForSession else { return }
-        admissions[request.conversationID]?.turns[admission] = sessionState.provider?.kind == .http ? .runningHttp : .running
+        if request.isProviderBound, !request.matchesProvider(sessionState.provider) {
+            throw AppError.llmProviderUnavailable(capability: .llm)
+        }
+        try validate(state: sessionState)
+        if request.isProviderBound {
+            let id = request.conversationID
+            if let active = activeInferences[id], !request.matchesProvider(active.sessionState.provider) {
+                throw AppError.llmProviderUnavailable(capability: .llm)
+            }
+            if let previous = replaceEarlierTurns(for: id, admission: admission, matching: sessionState.provider) {
+                _ = await previous.session.supersedeHttpTurns(for: id, responseID: previous.responseID)
+            } else if ingestFirst, let active = activeInferences[id], active.sessionState.provider?.kind == .apple {
+                _ = await cancelInferenceOnProvider(conversationId: id, inference: active, reason: .userMessage)
+            }
+            guard let current = admissions[id]?.turns[admission] else { throw CancellationError() }
+            guard current == .waitingForSession else { return }
+        }
         admissions[request.conversationID]?.writers += 1
         defer { finishWrite(for: request.conversationID) }
-        try validate(state: sessionState)
 
         var enrichedRequest = request
         enrichedRequest.session = sessionState
@@ -717,11 +781,11 @@ private extension LocalMessageFacet {
                 realtimeClientID: enrichedRequest.realtimeClientID,
                 clientTools: enrichedRequest.clientTools
             )
-            if sessionState.provider?.kind == .http {
+            switch sessionState.provider?.kind {
+            case .http:
+                admissions[conversationId]?.turns[admission] = .runningHttp
                 try await runHttpTurn(for: inferenceRequest, source: enrichedRequest, responseID: responseID, session: session, admission: admission)
-                return
-            }
-            if sessionState.provider?.kind == .apple {
+            case .apple:
                 let task = Task {
                     let prepared = try await prepareInferenceRequest(inferenceRequest, source: enrichedRequest, appleAdmission: admission)
                     try await inferenceRunner.run(prepared, lifecycleHandler: inferenceEventHandler)
@@ -729,11 +793,12 @@ private extension LocalMessageFacet {
                 admissions[conversationId]?.turns[admission] = .runningApple(task)
                 defer { admissions[conversationId]?.appleStreamingOwners.remove(admission) }
                 try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-            } else {
-                try await runPreparedResponse(inferenceRequest, source: enrichedRequest, responseID: responseID)
+            default:
+                throw AppError(code: .provider(.capabilityUnavailable))
             }
         } catch {
             if admissions[conversationId]?.turns[admission] == .stopped { return }
+            if request.isProviderBound, activeInferences[conversationId]?.admission != admission { throw error }
             guard let appError = appErrorForConversationState(from: error) else { throw error }
             logger.error(
                 "Inference runner failed",
@@ -748,13 +813,6 @@ private extension LocalMessageFacet {
             )
             throw HandledConversationStateError(appError: appError)
         }
-    }
-
-    func runPreparedResponse(_ request: InferenceRequest, source: LocalMessageRequest, responseID: UUID) async throws {
-        let prepared = try await prepareInferenceRequest(request, source: source)
-        let events = try await inferenceRunner.runEvents(prepared)
-        try Task.checkCancellation()
-        await inferenceEventHandler.consume(events: events, request: prepared, responseId: responseID)
     }
 
     func refreshStatefulSessionIfNeeded(
@@ -995,6 +1053,14 @@ private extension MessageSnapshot {
             updatedAt: updatedAt,
             attachmentIDs: attachmentIDs
         )
+    }
+}
+
+private extension LocalMessageRequest {
+    var isProviderBound: Bool { expectedProvider != nil || session != nil }
+
+    func matchesProvider(_ provider: ProviderSnapshot?) -> Bool {
+        (expectedProvider ?? session?.provider) == provider
     }
 }
 

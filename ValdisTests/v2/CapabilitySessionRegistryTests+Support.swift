@@ -173,51 +173,6 @@ extension CapabilitySessionRegistry {
     }
 }
 
-final actor RecordingUnloadLlmCapability: LlmCapability, @unchecked Sendable {
-    nonisolated var modelProvisioning: ModelProvisioning? { nil }
-    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
-
-    private var unloadedModels: [String] = []
-
-    func listModels(_ request: LlmModelListRequest) async throws -> [LlmModel] {
-        _ = request
-        return []
-    }
-
-    func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        LlmResponseResult.cancelled(
-            ConversationResponseCancelledEvent(
-                conversationID: request.conversationID,
-                responseID: request.responseID,
-                updatedAt: Date()
-            )
-        ).stream()
-    }
-
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        _ = cancellation
-    }
-
-    func unloadModel(_ modelID: String) async throws {
-        unloadedModels.append(modelID)
-    }
-
-    func waitForUnloadCount(_ target: Int, timeout: Duration = .seconds(1)) async -> Bool {
-        let deadline = ContinuousClock().now + timeout
-        while unloadedModels.count < target {
-            if ContinuousClock().now >= deadline {
-                return false
-            }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return true
-    }
-
-    func recordedUnloads() -> [String] {
-        unloadedModels
-    }
-}
-
 final class CountingLlmCapability: LlmCapability, @unchecked Sendable {
     enum CountingError: Error {
         case probeFailed

@@ -9,112 +9,35 @@ import Logging
 
 actor SelectionBootstrapper {
     private let storage: Storage
-    private let isCloudProviderBootstrapEnabled: @Sendable () async -> Bool
     private let log = Logger(label: "SelectionBootstrapper")
 
-    init(
-        storage: Storage,
-        isCloudProviderBootstrapEnabled: @escaping @Sendable () async -> Bool = {
-            SelectionBootstrapper.cloudProviderBootstrapEnabledByBuildFlag()
-        }
-    ) {
+    init(storage: Storage) {
         self.storage = storage
-        self.isCloudProviderBootstrapEnabled = isCloudProviderBootstrapEnabled
     }
 
     func bootstrapSelectionsIfNeeded() async {
         log.debug("Bootstrapping selections if needed")
+        // Only Setup chooses an LLM. An empty selection also survives deletion and restart.
         await ensureLLMProviders()
         await ensureSTTProviders()
         await ensureTTSProviders()
-        await ensureLLMSelection()
         await ensureSTTSelection()
         await ensureTTSSelection()
     }
 
     private func ensureLLMProviders() async {
         let existing = await storage.providerInstances.list(capability: .llm)
-        let existingKinds = Set(existing.map(\.kind))
-        let shouldSeedCloudProviders = await isCloudProviderBootstrapEnabled()
-        var appleInstanceIds = existing.compactMap { snapshot in
-            snapshot.kind == .apple ? snapshot.id : nil
+        if !existing.contains(where: { $0.kind == .serverBacked }) {
+            await storage.providerInstances.create(capability: .llm, providerKind: .serverBacked)
         }
-        let existingOpenAICompatible = existing.filter { $0.kind == .openAICompatible }
-        let hasOpenAISeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openai" }
-        let hasOpenAICompatibleSeed = existingOpenAICompatible.contains {
-            $0.params.openAICompatibleKind?.lowercased() == "openai-compatible"
-        }
-        let hasOpenRouterSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "openrouter" }
-        let hasDeepSeekSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "deepseek" }
-        let hasGrokSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "grok" }
-        let hasLMStudioSeed = existingOpenAICompatible.contains { $0.params.openAICompatibleKind?.lowercased() == "lmstudio" }
-        let hasAnthropicSeed = existing.contains { $0.kind == .anthropic }
-        #if os(macOS)
-            let requiredKinds: [ProviderKind] = [.ollama, .apple, .serverBacked]
-        #else
-            let requiredKinds: [ProviderKind] = [.serverBacked, .apple, .ollama]
-        #endif
-
-        for kind in requiredKinds where existingKinds.contains(kind) == false {
-            switch kind {
-            case .ollama:
-                _ = await storage.providerInstances.create(
-                    capability: .llm,
-                    providerKind: .ollama,
-                    baseURL: ProviderDefaults.LLM.Ollama.localBaseURL,
-                    authKind: AuthKind.bearer
-                )
-            case .serverBacked:
-                _ = await storage.providerInstances.create(
-                    capability: .llm,
-                    providerKind: .serverBacked,
-                    baseURL: ""
-                )
-            case .openAICompatible:
-                // handled below per-kind seeds
-                break
-            case .http, .anthropic:
-                break
-            case .apple:
-                let appleId = await storage.providerInstances.create(
-                    capability: .llm,
-                    providerKind: .apple,
-                    label: "Apple Foundation"
-                )
-                appleInstanceIds.append(appleId)
-            case .whisper, .ttsKit:
-                break
+        let appleProviders = existing.filter { $0.kind == .apple }
+        if appleProviders.isEmpty {
+            let id = await storage.providerInstances.create(capability: .llm, providerKind: .apple, label: "Apple Foundation")
+            await ensureAppleLlmDefaults(for: id)
+        } else {
+            for provider in appleProviders {
+                await ensureAppleLlmDefaults(for: provider.id)
             }
-        }
-
-        #if os(macOS)
-            if shouldSeedCloudProviders, hasOpenAISeed == false {
-                await createOpenAISeed(storage: storage)
-            }
-            if hasOpenAICompatibleSeed == false {
-                await createOpenAICompatibleSeed(storage: storage)
-            }
-            if shouldSeedCloudProviders, hasOpenRouterSeed == false {
-                await createOpenRouterSeed(storage: storage)
-            }
-            if shouldSeedCloudProviders, hasDeepSeekSeed == false {
-                await createDeepSeekSeed(storage: storage)
-            }
-            if shouldSeedCloudProviders, hasGrokSeed == false {
-                await createGrokSeed(storage: storage)
-            }
-        #endif
-        if hasLMStudioSeed == false {
-            await createLMStudioSeed(storage: storage)
-        }
-        #if os(macOS)
-            if shouldSeedCloudProviders, hasAnthropicSeed == false {
-                await createAnthropicSeed(storage: storage)
-            }
-        #endif
-
-        for instanceId in appleInstanceIds {
-            await ensureLlmDefaults(for: instanceId)
         }
     }
 
@@ -146,54 +69,6 @@ actor SelectionBootstrapper {
                 providerKind: .ttsKit
             )
         }
-    }
-
-    private func ensureLLMSelection() async {
-        let currentSelection = await storage.roleSelection.snapshot(capability: .llm)
-        let hasProvider: Bool
-        if let record = currentSelection {
-            hasProvider = (await storage.providerInstances.snapshot(id: record.instanceId)) != nil
-        } else {
-            hasProvider = false
-        }
-
-        guard hasProvider == false else { return }
-
-        #if os(macOS)
-            guard let instanceId = await providerInstanceId(
-                capability: .llm,
-                kind: .openAICompatible,
-                openAICompatibleKind: "openai-compatible"
-            ) else { return }
-            await storage.applySelection(
-                capability: .llm,
-                providerKind: .openAICompatible,
-                instanceId: instanceId,
-                params: LLMParams(
-                    maxPromptTokens: ProviderDefaults.LLM.OpenAICompatible.maxPromptTokens,
-                    maxOutputTokens: LLMParams.defaultMaxOutputTokens
-                )
-            )
-        #else
-            guard let instanceId = await providerInstanceId(capability: .llm, kind: .serverBacked) else { return }
-            await storage.applySelection(
-                capability: .llm,
-                providerKind: .serverBacked,
-                instanceId: instanceId,
-                params: LLMParams(
-                    maxPromptTokens: ProviderDefaults.LLM.Ollama.maxPromptTokens,
-                    maxOutputTokens: LLMParams.defaultMaxOutputTokens
-                )
-            )
-        #endif
-    }
-
-    private static func cloudProviderBootstrapEnabledByBuildFlag() -> Bool {
-        #if ENABLE_CLOUD_BOOTSTRAP
-            return true
-        #else
-            return false
-        #endif
     }
 
     private func ensureSTTSelection() async {
@@ -244,52 +119,20 @@ actor SelectionBootstrapper {
         )
     }
 
-    private func providerInstanceId(
-        capability: Capability,
-        kind: ProviderKind,
-        openAICompatibleKind: String? = nil
-    ) async -> UUID? {
-        let instances = await storage.providerInstances.list(capability: capability)
-        return instances.first { snapshot in
-            guard snapshot.kind == kind else { return false }
-            guard let openAICompatibleKind else { return true }
-            return snapshot.params.openAICompatibleKind?.lowercased() == openAICompatibleKind
-        }?.id
+    private func providerInstanceId(capability: Capability, kind: ProviderKind) async -> UUID? {
+        let instances = await storage.providerInstances.list(capability: capability, providerKind: kind)
+        return instances.first?.id
     }
 
-    private func ensureLlmDefaults(for instanceId: UUID) async {
-        let instance = await storage.providerInstances.snapshot(id: instanceId)
-        let defaultTokens: Int
-        let maxOutputTokens: Int
-        switch instance?.kind {
-        case .apple:
-            defaultTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
-            maxOutputTokens = LLMParams.defaultMaxOutputTokens
-        case .openAICompatible:
-            defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
-            maxOutputTokens = ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
-        case .anthropic:
-            defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
-            maxOutputTokens = ProviderDefaults.LLM.Anthropic.maxOutputTokens
-        default:
-            defaultTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
-            maxOutputTokens = ProviderDefaults.LLM.Ollama.maxOutputTokens
-        }
+    private func ensureAppleLlmDefaults(for instanceId: UUID) async {
         let snapshot = await storage.lastResource.snapshot(instanceId: instanceId)
         var params = snapshot?.decodeParams(LLMParams.self) ?? LLMParams()
-        let needsPromptTokens = params.maxPromptTokens == nil
-        let needsOutput = params.maxOutputTokens == nil
-        guard needsPromptTokens || needsOutput else { return }
-        let resourceID = snapshot?.resourceID ?? ""
-        if params.maxPromptTokens == nil {
-            params.maxPromptTokens = defaultTokens
-        }
-        if params.maxOutputTokens == nil {
-            params.maxOutputTokens = params.sanitizedMaxOutputTokens(maxCap: maxOutputTokens)
-        }
+        guard params.maxPromptTokens == nil || params.maxOutputTokens == nil else { return }
+        params.maxPromptTokens = params.maxPromptTokens ?? ProviderDefaults.LLM.Apple.maxPromptTokens
+        params.maxOutputTokens = params.maxOutputTokens ?? LLMParams.defaultMaxOutputTokens
         await storage.lastResource.upsert(
             instanceId: instanceId,
-            resourceID: resourceID,
+            resourceID: snapshot?.resourceID ?? "",
             params: params
         )
     }

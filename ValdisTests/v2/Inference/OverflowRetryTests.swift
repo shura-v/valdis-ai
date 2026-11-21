@@ -166,8 +166,8 @@ final class OverflowRetryTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         let sessionState = SessionState(
@@ -1543,9 +1543,6 @@ private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapabil
         _ = cancellation
     }
 
-    func unloadModel(_ modelID: String) async throws {
-        _ = modelID
-    }
 
     func ensureSession(
         conversationID: UUID,

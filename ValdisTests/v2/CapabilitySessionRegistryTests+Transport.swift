@@ -16,7 +16,7 @@ extension CapabilitySessionRegistryTests {
         await registry.updateState(for: .llm) { state in
             state.provider = makeSnapshot(
                 capability: .llm,
-                kind: .ollama,
+                kind: .http,
                 baseURL: "http://example.local"
             )
             state.phase = .connecting

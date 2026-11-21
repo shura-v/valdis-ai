@@ -43,7 +43,7 @@ final class AppErrorMappingTests: XCTestCase {
 
         let payload = appError.realtimePayload(
             extraDetails: [
-                "providerKind": ProviderKind.ollama.rawValue,
+                "providerKind": ProviderKind.http.rawValue,
                 "connectionType": ConnectionType.http.rawValue
             ]
         )
@@ -52,7 +52,7 @@ final class AppErrorMappingTests: XCTestCase {
         XCTAssertEqual(payload.details["app_error_code"], "attachment.corruptImageInput")
         XCTAssertEqual(payload.details["attachment_id"], attachmentID.uuidString)
         XCTAssertEqual(payload.details["image_input_failure"], "encode_failed")
-        XCTAssertEqual(payload.details["providerKind"], ProviderKind.ollama.rawValue)
+        XCTAssertEqual(payload.details["providerKind"], ProviderKind.http.rawValue)
         XCTAssertEqual(payload.details["connectionType"], ConnectionType.http.rawValue)
     }
 
@@ -77,7 +77,7 @@ final class AppErrorMappingTests: XCTestCase {
 
         let payload = appError.realtimePayload(
             extraDetails: [
-                "providerKind": ProviderKind.openAICompatible.rawValue
+                "providerKind": ProviderKind.http.rawValue
             ]
         )
 

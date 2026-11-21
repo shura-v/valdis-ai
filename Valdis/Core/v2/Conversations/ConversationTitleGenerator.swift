@@ -316,6 +316,7 @@ private extension ConversationTitleGenerator {
 
         let context = await chatSelection.llmContext()
         guard let selection = context.selection,
+              sessionState.provider?.id == selection.instanceId,
               let modelID = selection.resourceID.nonEmpty else {
             logger.debug(
                 "title_generation_skipped_missing_selection",

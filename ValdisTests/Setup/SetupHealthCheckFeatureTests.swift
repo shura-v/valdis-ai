@@ -8,7 +8,7 @@ import XCTest
 final class SetupHealthCheckFeatureTests: XCTestCase {
     func testLLMLocalModelSelectionMissingShowsError() async {
         let store = makeStore()
-        let session = makeSession(capability: .llm, provider: makeProvider(.llm, .ollama, "Local"))
+        let session = makeSession(capability: .llm, provider: makeProvider(.llm, .http, "Local"))
         let snapshot = makeSnapshot([
             .llm: makeChannel(.llm, session: session, resource: .missing("Model not selected"))
         ])
@@ -21,7 +21,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
 
     func testLLMLocalModelUnavailableWhenInventoryMissing() async {
         let store = makeStore()
-        let provider = makeProvider(.llm, .ollama, "Local")
+        let provider = makeProvider(.llm, .http, "Local")
         let session = makeSession(
             capability: .llm,
             provider: provider,
@@ -139,14 +139,14 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
     func testAnnouncesSuccessWhenAllCapabilitiesHealthy() async {
         let (store, clock) = makeStoreWithClock()
         let snapshot = makeSnapshot([
-            .llm: makeChannel(.llm, session: makeSession(capability: .llm, provider: makeProvider(.llm, .ollama, "Ollama")), resource: .ok),
+            .llm: makeChannel(.llm, session: makeSession(capability: .llm, provider: makeProvider(.llm, .http, "Work")), resource: .ok),
             .stt: makeChannel(.stt, session: makeSession(capability: .stt, provider: makeProvider(.stt, .whisper, "Whisper")), resource: .ok),
             .tts: makeChannel(.tts, session: makeSession(capability: .tts, provider: makeProvider(.tts, .apple, "Voice")), resource: .ok, params: .ok)
         ])
 
         await store.send(.snapshotUpdated(snapshot)) {
             $0.items[id: .llm]?.status = .ok
-            $0.items[id: .llm]?.detail = "Ollama"
+            $0.items[id: .llm]?.detail = "Work"
             $0.items[id: .stt]?.status = .ok
             $0.items[id: .stt]?.detail = "Whisper"
             $0.items[id: .tts]?.status = .ok
@@ -206,7 +206,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         await store.send(.start)
         await store.receive(.snapshotUpdated(harness.initialSnapshot))
 
-        let provider = makeProvider(.llm, .ollama, "Local")
+        let provider = makeProvider(.llm, .http, "Local")
         let session = makeSession(capability: .llm, provider: provider)
         let snapshot = makeSnapshot([
             .llm: makeChannel(.llm, session: session, resource: .missing("Model not selected"))
@@ -250,7 +250,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
     func testHealthCheckDeniedBlocksSuccess() async {
         let (store, clock) = makeStoreWithClock()
         let snapshot = makeSnapshot([
-            .llm: makeChannel(.llm, session: makeSession(capability: .llm, provider: makeProvider(.llm, .ollama, "Ollama")), resource: .ok),
+            .llm: makeChannel(.llm, session: makeSession(capability: .llm, provider: makeProvider(.llm, .http, "Work")), resource: .ok),
             .stt: makeChannel(.stt, session: makeSession(capability: .stt, provider: makeProvider(.stt, .whisper, "Whisper")), resource: .ok),
             .tts: makeChannel(.tts, session: makeSession(capability: .tts, provider: makeProvider(.tts, .apple, "Voice")), resource: .ok, params: .ok)
         ])
@@ -267,7 +267,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         }
         await store.send(.snapshotUpdated(snapshot)) {
             $0.items[id: .llm]?.status = .ok
-            $0.items[id: .llm]?.detail = "Ollama"
+            $0.items[id: .llm]?.detail = "Work"
             $0.items[id: .stt]?.status = .ok
             $0.items[id: .stt]?.detail = "Whisper"
             $0.items[id: .tts]?.status = .ok
@@ -281,7 +281,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
 
     func testFirstFailedStepPrefersCapabilityBeforeTools() async {
         let store = makeStore()
-        let session = makeSession(capability: .llm, provider: makeProvider(.llm, .ollama, "Local"))
+        let session = makeSession(capability: .llm, provider: makeProvider(.llm, .http, "Local"))
         let snapshot = makeSnapshot([
             .llm: makeChannel(.llm, session: session, resource: .missing("Model not selected"))
         ])

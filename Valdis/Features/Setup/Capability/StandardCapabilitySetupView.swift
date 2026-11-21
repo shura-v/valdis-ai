@@ -58,7 +58,6 @@ struct StandardCapabilitySetupView: View {
                             footer: CapabilitySetupFooter(
                                 capability: store.capability,
                                 providerKind: visibleProviderKind,
-                                provider: selectedProvider,
                                 systemSettingsClient: systemSettingsClient
                             )
                         ) {
@@ -72,7 +71,6 @@ struct StandardCapabilitySetupView: View {
                 CapabilitySetupFooter(
                     capability: store.capability,
                     providerKind: visibleProviderKind,
-                    provider: selectedProvider,
                     systemSettingsClient: systemSettingsClient
                 )
             #endif

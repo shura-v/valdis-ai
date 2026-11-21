@@ -153,11 +153,12 @@ private extension InferenceSessionsClient {
                 throw AppError.inferenceUnsupportedCapability(capability)
             }
 
-            do {
-                try await capabilitySessions.withLlmSession { session, state in
-                    try validate(state: state)
-                    try await body(session, state)
+            try await capabilitySessions.withLlmSession { session, state in
+                try validate(state: state)
+                if let expected = fallbackState, expected.provider != state.provider {
+                    throw AppError.llmProviderUnavailable(capability: capability)
                 }
+                try await body(session, state)
             }
         }
 
@@ -166,9 +167,8 @@ private extension InferenceSessionsClient {
             return try await withActiveEventsSession(
                 command.sessionState.capability,
                 fallbackState: command.sessionState
-            ) { session, state in
-                try validate(state: state)
-                return try await session.createResponseEvents(command.request)
+            ) { session, _ in
+                try await session.createResponseEvents(command.request)
             }
         }
 
@@ -177,9 +177,8 @@ private extension InferenceSessionsClient {
             return try await withActiveEventsSession(
                 command.sessionState.capability,
                 fallbackState: command.sessionState
-            ) { session, state in
-                try validate(state: state)
-                return try await session.resumeResponseEvents(command.request)
+            ) { session, _ in
+                try await session.resumeResponseEvents(command.request)
             }
         }
 
@@ -188,8 +187,7 @@ private extension InferenceSessionsClient {
             try await withSession(
                 capability: cancellation.sessionState.capability,
                 fallbackState: cancellation.sessionState
-            ) { session, state in
-                try validate(state: state)
+            ) { session, _ in
                 try await session.cancelResponse(
                     LlmResponseCancellation(
                         conversationID: cancellation.conversationID,

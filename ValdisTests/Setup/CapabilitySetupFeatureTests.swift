@@ -4,37 +4,25 @@ import XCTest
 
 final class CapabilitySetupFeatureTests: XCTestCase {
     @MainActor
-    func testCapabilityEntryUpdateHydratesProvider() async throws {
+    func testDeletingSelectedHttpConnectionRequiresChoosingAnotherProvider() async {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "Work",
             baseURL: "http://localhost",
             authKind: .none
         )
         let selectionRecord = RoleSelectionRecord(
             capability: .llm,
             instanceId: provider.id,
-            resourceID: "",
+            resourceID: "work-model",
             paramsJSON: Data(),
             updatedAt: Date()
         )
-        let entry = CapabilityStore.State.Entry(
-            selection: selectionRecord,
-            provider: provider,
-            providers: [provider]
-        )
-        let hydrationPayload = CapabilitySetupFeature.ProviderHydration.ollama(
-            .init(
-                instanceId: provider.id,
-                providerKind: provider.kind,
-                baseURL: provider.baseURL,
-                keychainRef: provider.keychainRef,
-                hasStoredSecret: false,
-                authKind: provider.authKind
-            )
-        )
+        let other = ProviderSnapshot(id: UUID(), capability: .llm, kind: .apple, label: "Apple", baseURL: "")
+        let entry = CapabilityStore.State.Entry(selection: selectionRecord, provider: provider, providers: [provider, other])
+        let hydrationPayload = CapabilitySetupFeature.ProviderHydration.http(provider.id)
 
         let store = TestStore(
             initialState: CapabilitySetupFeature.State(
@@ -52,24 +40,19 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         }
 
         await store.receive(.hydrate(hydrationPayload)) { state in
-            state.providerKind = .ollama
-            state.mode = .ollama(OllamaSetupFeature.State())
+            state.providerKind = .http
+            state.mode = .http(provider.id)
         }
 
-        guard case let .ollama(initialPayload) = hydrationPayload else {
-            return XCTFail("Expected ollama hydration payload")
+        let remaining = CapabilityStore.State.Entry(providers: [other])
+        await store.send(.capabilityEntryUpdated(remaining)) {
+            $0.capabilityEntry = remaining
+            $0.selectedProviderId = nil
+            $0.lastHydration = .some(.none)
         }
-
-        await store.receive(.mode(.ollama(.loadInitial(initialPayload)))) { state in
-            guard case var .ollama(childState) = state.mode else {
-                return XCTFail("Expected ollama child state")
-            }
-            childState.instanceId = initialPayload.instanceId
-            childState.providerKind = initialPayload.providerKind
-            childState.baseURL = initialPayload.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL
-            childState.keychainRef = initialPayload.keychainRef
-            childState.hasStoredSecret = initialPayload.hasStoredSecret
-            state.mode = .ollama(childState)
+        await store.receive(.hydrate(.none)) {
+            $0.providerKind = nil
+            $0.mode = .idle
         }
 
         await store.finish()
@@ -81,8 +64,8 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         let snapshot = ProviderSnapshot(
             id: providerID,
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "Work",
             baseURL: "http://localhost"
         )
 
@@ -101,17 +84,9 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         }
 
         store.dependencies.storageClient = storage.client()
+        store.dependencies.storageClient.providerInstances.snapshot = { $0 == providerID ? snapshot : nil }
 
-        let hydrationPayload = CapabilitySetupFeature.ProviderHydration.ollama(
-            .init(
-                instanceId: providerID,
-                providerKind: snapshot.kind,
-                baseURL: snapshot.baseURL,
-                keychainRef: snapshot.keychainRef,
-                hasStoredSecret: false,
-                authKind: snapshot.authKind
-            )
-        )
+        let hydrationPayload = CapabilitySetupFeature.ProviderHydration.http(providerID)
 
         await store.send(.selectProvider(providerID)) { state in
             state.pendingProviderId = providerID
@@ -119,34 +94,117 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             state.lastHydration = hydrationPayload
         }
         await store.receive(.hydrate(hydrationPayload)) { state in
-            state.providerKind = .ollama
-            state.mode = .ollama(OllamaSetupFeature.State())
+            state.providerKind = .http
+            state.mode = .http(providerID)
         }
-        guard case let .ollama(initialPayload) = hydrationPayload else {
-            return XCTFail("Expected ollama payload")
-        }
-        await store.receive(.mode(.ollama(.loadInitial(initialPayload)))) { state in
-            guard case var .ollama(childState) = state.mode else {
-                return XCTFail("Expected ollama child state")
-            }
-            childState.instanceId = initialPayload.instanceId
-            childState.providerKind = initialPayload.providerKind
-            childState.baseURL = initialPayload.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL
-            childState.keychainRef = initialPayload.keychainRef
-            childState.hasStoredSecret = initialPayload.hasStoredSecret
-            state.mode = .ollama(childState)
-        }
-
-        await store.send(.selectProvider(providerID))
 
         await store.finish()
 
         let applyCalls = await storage.selectionWrites()
-        XCTAssertEqual(applyCalls.count, 2)
+        XCTAssertEqual(applyCalls.count, 1)
+        XCTAssertEqual(applyCalls.first?.resourceID, "")
         XCTAssertEqual(applyCalls.first?.instanceId, providerID)
         XCTAssertEqual(applyCalls.first?.capability, .llm)
-        XCTAssertEqual(applyCalls.last?.instanceId, providerID)
-        XCTAssertEqual(applyCalls.last?.capability, .llm)
+    }
+
+    @MainActor
+    func testLateRememberedResourceCannotOverwriteNewerPick() async {
+        let a = httpProvider("A"), b = httpProvider("B")
+        let store = pickerStore([a, b])
+        let readingA = PausedStorageCall(started: expectation(description: "A started reading its remembered model"))
+        let writes = LockIsolated<[StorageSelectionWrite]>([])
+        store.dependencies.storageClient.lastResource.snapshot = { id in
+            if id == a.id { await readingA.pause() }
+            return .init(instanceId: id, resourceID: id == a.id ? "model-a" : "model-b", paramsJSON: Data(), updatedAt: .now)
+        }
+        store.dependencies.storageClient.selections.apply = { write in writes.withValue { $0.append(write) } }
+
+        await store.send(.selectProvider(a.id))
+        await fulfillment(of: [readingA.started], timeout: 2)
+        await store.send(.selectProvider(b.id)).finish()
+        readingA.resume()
+        await store.finish()
+
+        XCTAssertEqual(writes.value.map(\.instanceId), [b.id])
+        XCTAssertEqual(writes.value.map(\.resourceID), ["model-b"])
+        XCTAssertEqual(store.state.selectedProviderId, b.id)
+    }
+
+    @MainActor
+    func testNewPickPersistsAfterAlreadyStartedWrite() async {
+        let a = httpProvider("A"), b = httpProvider("B")
+        let store = pickerStore([a, b])
+        let writingA = PausedStorageCall(started: expectation(description: "A entered storage.apply"))
+        let readingB = expectation(description: "B started restoring its model")
+        let writes = LockIsolated<[UUID]>([])
+        store.dependencies.storageClient.lastResource.snapshot = { id in
+            if id == b.id { readingB.fulfill() }
+            return nil
+        }
+        store.dependencies.storageClient.selections.apply = { write in
+            if write.instanceId == a.id { await writingA.pause() }
+            writes.withValue { $0.append(write.instanceId) }
+        }
+
+        await store.send(.selectProvider(a.id))
+        await fulfillment(of: [writingA.started], timeout: 2)
+        await store.send(.selectProvider(b.id))
+        await fulfillment(of: [readingB], timeout: 2)
+        writingA.resume()
+        await store.finish()
+
+        XCTAssertEqual(writes.value, [a.id, b.id])
+        XCTAssertEqual(store.state.selectedProviderId, b.id)
+    }
+
+    @MainActor
+    func testConfirmedDeleteOutlastsStartedWriteAndStalePicker() async {
+        let a = httpProvider("A")
+        let row = HttpConnectionsFeature.Connection(id: a.id, alias: a.label, apiType: .completions, baseURL: a.baseURL, hasAPIKey: false)
+        let store = pickerStore([a], connections: [row])
+        let writing = PausedStorageCall(started: expectation(description: "Selection write started"))
+        let exists = LockIsolated(true)
+        let persisted = LockIsolated<UUID?>(nil)
+        store.dependencies.storageClient.providerInstances.snapshot = { _ in exists.value ? a : nil }
+        store.dependencies.storageClient.selections.apply = { write in
+            if exists.value { await writing.pause() }
+            persisted.setValue(write.instanceId)
+        }
+        store.dependencies.storageClient.httpConnections = .init(list: { [] }, save: { _ in XCTFail("Unexpected save") }, delete: { id in
+            XCTAssertEqual(id, a.id)
+            exists.setValue(false)
+            persisted.setValue(nil)
+        })
+
+        await store.send(.selectProvider(a.id))
+        await fulfillment(of: [writing.started], timeout: 2)
+        await store.send(.httpConnections(.deleteTapped(a.id)))
+        await store.send(.httpConnections(.deleteAlert(.presented(.confirm(a.id)))))
+        writing.resume()
+        await store.receive(\.httpConnections.loaded)
+        // The provider-list observation has not delivered the deletion to the picker yet.
+        await store.send(.selectProvider(a.id)).finish()
+        await store.send(.capabilityEntryUpdated(.init()))
+        await store.finish()
+
+        XCTAssertNil(persisted.value)
+        XCTAssertNil(store.state.selectedProviderId)
+    }
+
+    private func httpProvider(_ label: String) -> ProviderSnapshot {
+        .init(id: UUID(), capability: .llm, kind: .http, label: label, baseURL: "https://fixture.test/v1")
+    }
+
+    @MainActor
+    private func pickerStore(_ providers: [ProviderSnapshot], connections: [HttpConnectionsFeature.Connection] = []) -> TestStoreOf<CapabilitySetupFeature> {
+        let store = TestStore(initialState: CapabilitySetupFeature.State(capability: .llm,
+            httpConnections: .init(connections: connections), capabilityEntry: .init(providers: providers))) {
+            CapabilitySetupFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.storageClient = .testNoop
+        store.dependencies.storageClient.providerInstances.snapshot = { id in providers.first { $0.id == id } }
+        return store
     }
 
     @MainActor
@@ -177,7 +235,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         let instanceId = UUID()
         var state = CapabilitySetupFeature.State(
             capability: .llm,
-            providerKind: .ollama
+            providerKind: .http
         )
         state.capabilityEntry.selection = RoleSelectionRecord(
             capability: .llm,
@@ -187,21 +245,18 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             updatedAt: .now
         )
 
-        var child = OllamaSetupFeature.State()
-        child.instanceId = instanceId
-        child.providerKind = .ollama
-        child.baseURL = "http://localhost:11434"
-        state.mode = .ollama(child)
+        state.mode = .http(instanceId)
 
         let snapshot = ProviderSnapshot(
             id: instanceId,
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
+            kind: .http,
+            label: "Work",
+            baseURL: "https://work.test/v1",
             authKind: .bearer
         )
 
+        state.capabilityEntry.provider = snapshot
         var sessionState = SessionState(
             capability: .llm,
             provider: snapshot,
@@ -212,6 +267,13 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         XCTAssertTrue(state.isProviderConfigured(sessionState: sessionState))
 
         sessionState.phase = .connecting
+        XCTAssertFalse(state.isProviderConfigured(sessionState: sessionState))
+
+        sessionState.phase = .failed
+        XCTAssertTrue(state.isProviderConfigured(sessionState: sessionState))
+
+        sessionState.phase = .connected
+        state.capabilityEntry.provider?.apiType = .responses
         XCTAssertFalse(state.isProviderConfigured(sessionState: sessionState))
     }
 
@@ -303,8 +365,8 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "Work",
             baseURL: "http://localhost"
         )
         let selection = RoleSelectionRecord(
@@ -351,8 +413,8 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "Work",
             baseURL: "http://localhost"
         )
         let selection = RoleSelectionRecord(
@@ -423,6 +485,23 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         }
     }
 
+}
+
+// Models a storage call that has started and finishes even if its task is cancelled.
+private struct PausedStorageCall: Sendable {
+    let started: XCTestExpectation
+    private let continuation = LockIsolated<CheckedContinuation<Void, Never>?>(nil)
+
+    init(started: XCTestExpectation) { self.started = started }
+
+    func pause() async {
+        await withCheckedContinuation {
+            continuation.setValue($0)
+            started.fulfill()
+        }
+    }
+
+    func resume() { continuation.value?.resume() }
 }
 
 private final class StorageDependencySpy: @unchecked Sendable {

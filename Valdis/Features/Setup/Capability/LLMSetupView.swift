@@ -45,6 +45,7 @@ struct LLMSetupView: View {
                             providerSnapshots: availableProviders,
                             isLocalRealtimeServerEnabled: appSettingsStore.isLocalRealtimeServerEnabled
                         )
+                        HttpConnectionsSection(store: store.scope(state: \.httpConnections, action: \.httpConnections))
                         ProviderConfigurationSection(
                             store: store,
                             capability: .llm,
@@ -76,7 +77,6 @@ struct LLMSetupView: View {
                 CapabilitySetupFooter(
                     capability: .llm,
                     providerKind: visibleProviderKind,
-                    provider: selectedProvider,
                     systemSettingsClient: systemSettingsClient
                 )
             #endif

@@ -11,7 +11,7 @@ extension ChatConversationFeatureHistoryTests {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             label: "Local",
             baseURL: "http://localhost"
         )
@@ -116,6 +116,7 @@ extension ChatConversationFeatureHistoryTests {
         XCTAssertEqual(capturedRequests.first?.replyTo, userMessageID)
         XCTAssertEqual(capturedRequests.first?.items.count, 0)
         XCTAssertEqual(capturedRequests.first?.model, "llama3")
+        XCTAssertEqual(capturedRequests.first?.expectedProvider, provider)
     }
 
     func testRetryActiveInferenceIgnoresTempHistoryForLocalProvider() async {
@@ -124,7 +125,7 @@ extension ChatConversationFeatureHistoryTests {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             label: "Local",
             baseURL: "http://localhost"
         )

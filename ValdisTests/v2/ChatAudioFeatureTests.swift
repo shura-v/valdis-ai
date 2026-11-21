@@ -1135,8 +1135,7 @@ private extension ChatAudioFeatureTests {
             authKind: .none,
             keychainRef: "",
             credentials: nil,
-            updatedAt: Date(),
-            params: .default
+            updatedAt: Date()
         )
     }
 

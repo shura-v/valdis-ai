@@ -16,7 +16,7 @@ final class ProviderSnapshotConversationAuthorityTests: XCTestCase {
     }
 
     func testClientLedProvidersReportLocalAuthority() {
-        let cases: [ProviderKind] = [.ollama, .apple, .whisper]
+        let cases: [ProviderKind] = [.http, .apple, .whisper]
         for kind in cases {
             let snapshot = ProviderSnapshot(
                 id: UUID(),

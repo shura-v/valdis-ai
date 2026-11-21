@@ -124,10 +124,6 @@ actor LlmSession {
         )
     }
 
-    func unloadModel(_ modelID: String) async throws {
-        try await capability.unloadModel(modelID)
-    }
-
     func ensureStatefulSession(
         conversationID: UUID,
         instructions: [String],

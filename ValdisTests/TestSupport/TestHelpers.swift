@@ -79,23 +79,35 @@ extension Storage {
     ///
     /// Tests can call this helper to ensure each run starts from a clean persistence layer.
     static func makeInMemoryTestStorage() throws -> Storage {
-        let schema: Schema = Schema([
-            Conversation.self,
-            Message.self,
-            Attachment.self,
-            ProviderInstance.self,
-            RoleSelection.self,
-            LastInstance.self,
-            LastResource.self,
-            InstallableResource.self,
-            HistoryState.self
-        ])
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
+        let schema = Schema(versionedSchema: AppSchemaV6.self)
+        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         let container = try ModelContainer(
             for: schema,
             configurations: [configuration]
         )
-        return Storage(container: container)
+        let secrets = LockedValue<[String: HttpConnectionRepo.SecretClient.Item]>([:])
+        return Storage(container: container, httpSecrets: .init(
+            read: { key in secrets.withValue { $0[key] } },
+            write: { edit in
+                let result: Result<Void, any Error> = secrets.withValue { store in
+                    switch edit {
+                    case let .add(key, item):
+                        guard store[key] == nil else {
+                            return .failure(AppError(code: .provider(.credentialUnavailable)))
+                        }
+                        store[key] = item
+                        return .success(())
+                    case let .remove(key, item):
+                        guard store[key] == item else {
+                            return .failure(AppError(code: .provider(.credentialUnavailable)))
+                        }
+                        store.removeValue(forKey: key)
+                        return .success(())
+                    }
+                }
+                try result.get()
+            }
+        ))
     }
 }
 

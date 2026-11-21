@@ -181,6 +181,7 @@ enum AppErrorCode: Equatable, Sendable {
     }
 
     enum Storage: String, Sendable {
+        case openFailed = "store_open_failed"
         case conversationListFailed = "conversation_list_failed"
         case conversationRenameFailed = "conversation_rename_failed"
         case conversationDeleteFailed = "conversation_delete_failed"
@@ -584,6 +585,8 @@ extension AppErrorCode {
             return "The MCP tool reported an error."
         case .mcp(.toolCallFailed):
             return "Couldn't call the MCP tool."
+        case .storage(.openFailed):
+            return "Valdis couldn't open its data store."
         case .storage(.conversationListFailed):
             return "Couldn't load the conversation list."
         case .storage(.conversationRenameFailed):
@@ -879,6 +882,8 @@ extension AppErrorCode {
             }
         case .storage:
             switch self {
+            case .storage(.openFailed):
+                return "Quit Valdis and keep a copy of your data before retrying or restoring a backup."
             case .storage(.conversationListFailed):
                 return "Refresh the conversation list and try again."
             case .storage(.conversationRenameFailed):

@@ -1647,8 +1647,8 @@ final class InferenceRunnerEventStreamTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         let sessionState = SessionState(
@@ -2102,8 +2102,8 @@ private actor MultiRoundToolLoopInferenceSessions {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         self.sessionState = SessionState(
@@ -2152,8 +2152,8 @@ private actor ToolLoopInferenceSessions {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         self.sessionState = SessionState(
@@ -2240,8 +2240,8 @@ private actor EventStreamInferenceSessions {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         self.sessionState = SessionState(
@@ -2286,8 +2286,8 @@ private actor CancellableInferenceSessions {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         self.sessionState = SessionState(

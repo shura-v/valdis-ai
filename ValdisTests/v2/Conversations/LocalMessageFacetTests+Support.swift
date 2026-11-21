@@ -6,7 +6,7 @@ let localFacetFixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
 func makeProviderSnapshot(
     id: UUID = UUID(),
-    kind: ProviderKind = .ollama,
+    kind: ProviderKind = .apple,
     baseURL: String = "http://localhost"
 ) -> ProviderSnapshot {
     ProviderSnapshot(
