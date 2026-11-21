@@ -7,8 +7,8 @@
     {"id": "routes", "type": "backend", "label": "RealtimeRoutes", "sublabel": "на сервере", "pos": [330, 50], "size": [180, 66]},
     {"id": "chat", "type": "frontend", "label": "Локальный чат", "pos": [42, 204], "size": [156, 66]},
     {"id": "facet", "type": "backend", "label": "LocalMessageFacet", "sublabel": "владелец разговора", "pos": [330, 204], "size": [180, 66]},
-    {"id": "runner", "type": "backend", "label": "InferenceRunner", "sublabel": "рабочий путь", "pos": [620, 204], "size": [160, 66]},
-    {"id": "model", "type": "backend", "label": "Адаптер модели", "sublabel": "Apple или HTTP", "pos": [900, 204], "size": [190, 66]},
+    {"id": "runner", "type": "backend", "label": "InferenceRunner", "sublabel": "путь Apple", "pos": [620, 204], "size": [160, 66]},
+    {"id": "model", "type": "backend", "label": "AppleFoundation", "sublabel": "на устройстве", "pos": [900, 204], "size": [190, 66]},
     {"id": "session", "type": "backend", "label": "LlmSession", "sublabel": "ProviderKind.http", "pos": [330, 355], "size": [180, 66]},
     {"id": "sdk", "type": "backend", "label": "AnyLanguageModel", "sublabel": "генерация и раунды", "pos": [900, 355], "size": [190, 66]}
   ],
@@ -16,13 +16,13 @@
     {"from": "client", "to": "routes", "label": "WebSocket"},
     {"from": "routes", "to": "facet", "fromSide": "bottom", "toSide": "top"},
     {"from": "chat", "to": "facet"},
-    {"from": "facet", "to": "runner"},
+    {"from": "facet", "to": "runner", "label": "Apple"},
     {"from": "runner", "to": "model"},
-    {"from": "facet", "to": "session", "fromSide": "bottom", "toSide": "top", "label": "Только в тестах", "labelAt": [499, 312], "variant": "dashed"},
-    {"from": "session", "to": "sdk", "label": "HttpLlmCapability", "variant": "dashed"}
+    {"from": "facet", "to": "session", "fromSide": "bottom", "toSide": "top", "label": "HTTP", "labelAt": [455, 312]},
+    {"from": "session", "to": "sdk", "label": "HttpLlmCapability"}
   ],
   "cards": [
-    {"dot": "cyan", "title": "Рабочая фабрика", "items": ["Apple выполняет запрос на устройстве. Для Ollama, OpenAI-compatible и Anthropic фабрика выбирает отдельные HTTP-адаптеры."]},
-    {"dot": "violet", "title": "Общий HTTP-путь", "items": ["Проверен на fixtures, в фабрику не включён. SDK ведёт раунды; Valdis исполняет инструменты и сохраняет ответ."]}
+    {"dot": "cyan", "title": "Apple-путь", "items": ["LocalMessageFacet передаёт ход в InferenceRunner. AppleFoundationLlmCapability ведёт stateful-сессию на устройстве."]},
+    {"dot": "violet", "title": "Общий HTTP-путь", "items": ["LlmCapabilityFactory выбирает HttpLlmCapability для ProviderKind.http. StatelessPromptContext готовит контекст; SDK ведёт раунды, Valdis исполняет инструменты и сохраняет ответ."]}
   ]
 }

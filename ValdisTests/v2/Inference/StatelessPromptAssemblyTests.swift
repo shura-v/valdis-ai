@@ -1,49 +1,13 @@
+import Logging
 import XCTest
 @testable import Valdis
-import FoundationModels
-import Vapor
 
-@available(iOS 26, macOS 26, *)
 final class StatelessPromptAssemblyTests: XCTestCase {
     func testStatelessPromptIncludesSummaryAndAnchoredTail() async throws {
-        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
-        let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
-            guard provider != nil else { return nil }
-            return PromptOrchestratorConfig(
-                maxPromptTokens: 40,
-                tokenizer: .init { _ in 1 }
-            )
-        }
-
-        let capture = CapturingInferenceSessions()
-        let runner = InferenceRunner(
-            conversationRepo: makeConversationRepo(),
-            messageRepo: makeMessageRepo(),
-            runtimeStore: ConversationRuntimeStore(),
-            eventEmitter: NoopEventEmitter(),
-            idGenerator: .deterministic,
-            inferenceSessions: capture.client(),
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: configResolver,
-            languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
-        )
-
+        let context = try makePromptContext(maxPromptTokens: 40)
+        let (session, sessionState) = try makeSession(kind: .http)
         let conversationId = UUID()
         let responseId = UUID()
-        let inferenceId = UUID()
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .http,
-            label: "HTTP",
-            baseURL: ""
-        )
-        let sessionState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected
-        )
 
         let summary = MessageSnapshot(
             id: UUID(),
@@ -101,11 +65,6 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             )
         ]
 
-        await runner.runtimeStore.setActive(
-            conversationId: conversationId,
-            inferenceId: inferenceId
-        )
-
         let request = InferenceRequest(
             session: sessionState,
             conversationId: conversationId,
@@ -118,26 +77,10 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             promptMode: .text
         )
 
-        let events = try await runner.runStateless(
-            request: request,
-            requestId: responseId,
-            replyToMessageID: responseId,
-            responseId: responseId,
-            inferenceId: inferenceId,
-            currentState: sessionState
-        )
-        _ = await LlmResponseResult.collect(from: events)
+        let promptEnvelope = try await context.prepare(request: request, session: session)
+        let historyChunks = promptEnvelope.history
+        let systemPrompts = promptEnvelope.systemPrompts
 
-        let promptEnvelope = await capture
-            .allRequests()
-            .compactMap(\.promptEnvelope)
-            .first(where: { envelope in
-                envelope.systemPrompts.contains(where: { $0.content == "SUMMARY" })
-            })
-        let historyChunks = promptEnvelope?.history ?? []
-        let systemPrompts = promptEnvelope?.systemPrompts ?? []
-
-        let recordedRequestsCount = await capture.allRequests().count
         XCTAssertEqual(
             systemPrompts.map(\.content),
             [
@@ -146,57 +89,23 @@ final class StatelessPromptAssemblyTests: XCTestCase {
                 "SUMMARY",
                 "If the conversation transcript contradicts the summary, trust the transcript; the summary may be incomplete."
             ],
-            "Recorded requests: \(recordedRequestsCount), prompt envelope: \(String(describing: promptEnvelope))"
+            "Prompt envelope: \(promptEnvelope)"
         )
 
         XCTAssertEqual(historyChunks.last, PromptChunk(role: .user, content: "U2"))
         XCTAssertEqual(
             historyChunks.filter { $0.role == .user && $0.content == "U2" }.count,
             1,
-            "Trailing user should appear only once as anchor"
+            "Последнее сообщение пользователя должно присутствовать в истории один раз"
         )
         XCTAssertTrue(historyChunks.contains(PromptChunk(role: .assistant, content: "A2")))
     }
 
     func testStatelessPromptMapsUnknownVoiceHintToMasculineInstruction() async throws {
-        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
-        let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
-            guard provider != nil else { return nil }
-            return PromptOrchestratorConfig(
-                maxPromptTokens: 64,
-                tokenizer: .init { _ in 1 }
-            )
-        }
-
-        let capture = CapturingInferenceSessions()
-        let runner = InferenceRunner(
-            conversationRepo: makeConversationRepo(),
-            messageRepo: makeMessageRepo(),
-            runtimeStore: ConversationRuntimeStore(),
-            eventEmitter: NoopEventEmitter(),
-            idGenerator: .deterministic,
-            inferenceSessions: capture.client(),
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: configResolver,
-            languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
-        )
-
+        let context = try makePromptContext(maxPromptTokens: 64)
+        let (session, sessionState) = try makeSession(kind: .http)
         let conversationId = UUID()
         let responseId = UUID()
-        let inferenceId = UUID()
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .http,
-            label: "HTTP",
-            baseURL: ""
-        )
-        let sessionState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected
-        )
 
         let history: [MessageSnapshot] = [
             MessageSnapshot(
@@ -221,11 +130,6 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             )
         ]
 
-        await runner.runtimeStore.setActive(
-            conversationId: conversationId,
-            inferenceId: inferenceId
-        )
-
         let request = InferenceRequest(
             session: sessionState,
             conversationId: conversationId,
@@ -239,21 +143,8 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             voiceGenderHint: .unknown
         )
 
-        let events = try await runner.runStateless(
-            request: request,
-            requestId: responseId,
-            replyToMessageID: responseId,
-            responseId: responseId,
-            inferenceId: inferenceId,
-            currentState: sessionState
-        )
-        _ = await LlmResponseResult.collect(from: events)
-
-        let systemPrompts = await capture
-            .allRequests()
-            .compactMap(\.promptEnvelope)
-            .flatMap(\.systemPrompts)
-            .map(\.content)
+        let promptEnvelope = try await context.prepare(request: request, session: session)
+        let systemPrompts = promptEnvelope.systemPrompts.map(\.content)
         let joinedPrompts = systemPrompts.joined(separator: "\n")
         XCTAssertTrue(
             joinedPrompts.localizedCaseInsensitiveContains("masculine"),
@@ -265,44 +156,10 @@ final class StatelessPromptAssemblyTests: XCTestCase {
     }
 
     func testStatelessPromptSkipsVoiceGenderInstructionForAppleProvider() async throws {
-        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
-        let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
-            guard provider != nil else { return nil }
-            return PromptOrchestratorConfig(
-                maxPromptTokens: 64,
-                tokenizer: .init { _ in 1 }
-            )
-        }
-
-        let capture = CapturingInferenceSessions()
-        let runner = InferenceRunner(
-            conversationRepo: makeConversationRepo(),
-            messageRepo: makeMessageRepo(),
-            runtimeStore: ConversationRuntimeStore(),
-            eventEmitter: NoopEventEmitter(),
-            idGenerator: .deterministic,
-            inferenceSessions: capture.client(),
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: configResolver,
-            languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
-        )
-
+        let context = try makePromptContext(maxPromptTokens: 64)
+        let (session, sessionState) = try makeSession(kind: .apple)
         let conversationId = UUID()
         let responseId = UUID()
-        let inferenceId = UUID()
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .apple,
-            label: "Apple",
-            baseURL: ""
-        )
-        let sessionState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected
-        )
 
         let history: [MessageSnapshot] = [
             MessageSnapshot(
@@ -317,11 +174,6 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             )
         ]
 
-        await runner.runtimeStore.setActive(
-            conversationId: conversationId,
-            inferenceId: inferenceId
-        )
-
         let request = InferenceRequest(
             session: sessionState,
             conversationId: conversationId,
@@ -335,66 +187,18 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             voiceGenderHint: .female
         )
 
-        let events = try await runner.runStateless(
-            request: request,
-            requestId: responseId,
-            replyToMessageID: responseId,
-            responseId: responseId,
-            inferenceId: inferenceId,
-            currentState: sessionState
-        )
-        _ = await LlmResponseResult.collect(from: events)
-
-        let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
+        let promptEnvelope = try await context.prepare(request: request, session: session)
+        let systemPrompts = promptEnvelope.systemPrompts.map(\.content)
         XCTAssertFalse(systemPrompts.contains {
             $0.contains("voice style")
         })
     }
 
     func testStatelessPromptAddsNearbyPlacesInstructionWhenToolEnabled() async throws {
-        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
-        let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
-            guard provider != nil else { return nil }
-            return PromptOrchestratorConfig(
-                maxPromptTokens: 64,
-                tokenizer: .init { _ in 1 }
-            )
-        }
-
-        let capture = CapturingInferenceSessions()
-        let runner = InferenceRunner(
-            conversationRepo: makeConversationRepo(),
-            messageRepo: makeMessageRepo(),
-            runtimeStore: ConversationRuntimeStore(),
-            eventEmitter: NoopEventEmitter(),
-            idGenerator: .deterministic,
-            inferenceSessions: capture.client(),
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: configResolver,
-            languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
-        )
-
+        let context = try makePromptContext(maxPromptTokens: 64)
+        let (session, sessionState) = try makeSession(kind: .http)
         let conversationId = UUID()
         let responseId = UUID()
-        let inferenceId = UUID()
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .http,
-            label: "HTTP",
-            baseURL: ""
-        )
-        let sessionState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected
-        )
-
-        await runner.runtimeStore.setActive(
-            conversationId: conversationId,
-            inferenceId: inferenceId
-        )
 
         let request = InferenceRequest(
             session: sessionState,
@@ -419,17 +223,8 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
         )
 
-        let events = try await runner.runStateless(
-            request: request,
-            requestId: responseId,
-            replyToMessageID: responseId,
-            responseId: responseId,
-            inferenceId: inferenceId,
-            currentState: sessionState
-        )
-        _ = await LlmResponseResult.collect(from: events)
-
-        let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
+        let promptEnvelope = try await context.prepare(request: request, session: session)
+        let systemPrompts = promptEnvelope.systemPrompts.map(\.content)
         XCTAssertTrue(systemPrompts.contains {
             $0.contains("Tools are optional.")
         })
@@ -439,49 +234,10 @@ final class StatelessPromptAssemblyTests: XCTestCase {
     }
 
     func testStatelessPromptOmitsNearbyPlacesInstructionWhenToolUnavailable() async throws {
-        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
-        let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
-            guard provider != nil else { return nil }
-            return PromptOrchestratorConfig(
-                maxPromptTokens: 64,
-                tokenizer: .init { _ in 1 }
-            )
-        }
-
-        let capture = CapturingInferenceSessions()
-        let runner = InferenceRunner(
-            conversationRepo: makeConversationRepo(),
-            messageRepo: makeMessageRepo(),
-            runtimeStore: ConversationRuntimeStore(),
-            eventEmitter: NoopEventEmitter(),
-            idGenerator: .deterministic,
-            inferenceSessions: capture.client(),
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: configResolver,
-            languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
-        )
-
+        let context = try makePromptContext(maxPromptTokens: 64)
+        let (session, sessionState) = try makeSession(kind: .http)
         let conversationId = UUID()
         let responseId = UUID()
-        let inferenceId = UUID()
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .http,
-            label: "HTTP",
-            baseURL: ""
-        )
-        let sessionState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected
-        )
-
-        await runner.runtimeStore.setActive(
-            conversationId: conversationId,
-            inferenceId: inferenceId
-        )
 
         let request = InferenceRequest(
             session: sessionState,
@@ -506,17 +262,8 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             tools: []
         )
 
-        let events = try await runner.runStateless(
-            request: request,
-            requestId: responseId,
-            replyToMessageID: responseId,
-            responseId: responseId,
-            inferenceId: inferenceId,
-            currentState: sessionState
-        )
-        _ = await LlmResponseResult.collect(from: events)
-
-        let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
+        let promptEnvelope = try await context.prepare(request: request, session: session)
+        let systemPrompts = promptEnvelope.systemPrompts.map(\.content)
         XCTAssertFalse(systemPrompts.contains {
             $0.contains("Tools are optional.")
         })
@@ -526,49 +273,10 @@ final class StatelessPromptAssemblyTests: XCTestCase {
     }
 
     func testStatelessPromptIncludesToolPolicyWhenEnabledToolHasNoInstruction() async throws {
-        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
-        let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
-            guard provider != nil else { return nil }
-            return PromptOrchestratorConfig(
-                maxPromptTokens: 64,
-                tokenizer: .init { _ in 1 }
-            )
-        }
-
-        let capture = CapturingInferenceSessions()
-        let runner = InferenceRunner(
-            conversationRepo: makeConversationRepo(),
-            messageRepo: makeMessageRepo(),
-            runtimeStore: ConversationRuntimeStore(),
-            eventEmitter: NoopEventEmitter(),
-            idGenerator: .deterministic,
-            inferenceSessions: capture.client(),
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: configResolver,
-            languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
-        )
-
+        let context = try makePromptContext(maxPromptTokens: 64)
+        let (session, sessionState) = try makeSession(kind: .http)
         let conversationId = UUID()
         let responseId = UUID()
-        let inferenceId = UUID()
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .http,
-            label: "HTTP",
-            baseURL: ""
-        )
-        let sessionState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected
-        )
-
-        await runner.runtimeStore.setActive(
-            conversationId: conversationId,
-            inferenceId: inferenceId
-        )
 
         let tool = ToolDefinitionDTO(
             id: "current_date_time",
@@ -603,62 +311,19 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             tools: [tool]
         )
 
-        let events = try await runner.runStateless(
-            request: request,
-            requestId: responseId,
-            replyToMessageID: responseId,
-            responseId: responseId,
-            inferenceId: inferenceId,
-            currentState: sessionState
-        )
-        _ = await LlmResponseResult.collect(from: events)
-
-        let systemPrompts = await capture.lastRequest?.promptEnvelope?.systemPrompts.map(\.content) ?? []
+        let promptEnvelope = try await context.prepare(request: request, session: session)
+        let systemPrompts = promptEnvelope.systemPrompts.map(\.content)
         XCTAssertTrue(systemPrompts.contains {
             $0.contains("Tools are optional.")
         })
     }
 
     func testStatelessPromptPreservesAttachmentOnlyLatestUserTurn() async throws {
-        let promptOrchestrator = PromptOrchestrator(promptTemplates: .testValue)
-        let configResolver: @Sendable (ProviderSnapshot?, LLMParams?) -> PromptOrchestratorConfig? = { provider, _ in
-            guard provider != nil else { return nil }
-            return PromptOrchestratorConfig(
-                maxPromptTokens: 64,
-                tokenizer: .init { _ in 1 }
-            )
-        }
-
-        let capture = CapturingInferenceSessions()
-        let runner = InferenceRunner(
-            conversationRepo: makeConversationRepo(),
-            messageRepo: makeMessageRepo(),
-            runtimeStore: ConversationRuntimeStore(),
-            eventEmitter: NoopEventEmitter(),
-            idGenerator: .deterministic,
-            inferenceSessions: capture.client(),
-            promptOrchestrator: promptOrchestrator,
-            promptConfigResolver: configResolver,
-            languageResolver: { "en" },
-            statefulPromptAssembler: StatefulPromptAssemblerPassthrough()
-        )
-
+        let context = try makePromptContext(maxPromptTokens: 64)
+        let (session, sessionState) = try makeSession(kind: .http)
         let conversationId = UUID()
         let responseId = UUID()
-        let inferenceId = UUID()
         let attachmentID = UUID()
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .http,
-            label: "HTTP",
-            baseURL: ""
-        )
-        let sessionState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected
-        )
 
         let history: [MessageSnapshot] = [
             MessageSnapshot(
@@ -684,11 +349,6 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             )
         ]
 
-        await runner.runtimeStore.setActive(
-            conversationId: conversationId,
-            inferenceId: inferenceId
-        )
-
         let request = InferenceRequest(
             session: sessionState,
             conversationId: conversationId,
@@ -701,92 +361,58 @@ final class StatelessPromptAssemblyTests: XCTestCase {
             promptMode: .text
         )
 
-        let events = try await runner.runStateless(
-            request: request,
-            requestId: responseId,
-            replyToMessageID: responseId,
-            responseId: responseId,
-            inferenceId: inferenceId,
-            currentState: sessionState
-        )
-        _ = await LlmResponseResult.collect(from: events)
-
-        let promptHistory = await capture
-            .allRequests()
-            .compactMap(\.promptEnvelope)
-            .flatMap(\.history)
+        let promptEnvelope = try await context.prepare(request: request, session: session)
+        let promptHistory = promptEnvelope.history
         XCTAssertTrue(promptHistory.contains { chunk in
             chunk.role == .user && chunk.content.isEmpty && chunk.attachmentIDs == [attachmentID]
         }, "Prompt history: \(promptHistory)")
     }
 }
 
-private actor CapturingInferenceSessions {
-    private var requests: [LlmInferenceRequest] = []
-    private let sessionState: SessionState
-
-    init() {
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .http,
-            label: "HTTP",
-            baseURL: ""
-        )
-        self.sessionState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected
-        )
-    }
-
-    nonisolated func client() -> InferenceSessionsClient {
-        let actor = self
-        return InferenceSessionsClient(
-            current: { _ in await actor.sessionStateValue() },
-            observeStream: { _, _ in AsyncStream { $0.finish() } },
-            withSession: { _, body in
-                let state = await actor.sessionStateValue()
-                guard let provider = state.provider else {
-                    throw AppError.inferenceSessionUnavailable(state, capability: .llm)
-                }
-                let session = LlmSession(
-                    snapshot: provider,
-                    capability: CapturingStatelessCapability { request in
-                        await actor.record(request)
-                    },
-                    policy: SessionPolicy()
-                )
-                try await body(session, state)
-            },
-            resumeInferenceEvents: { _ in
-                let state = await actor.sessionStateValue()
-                throw AppError.inferenceSessionUnavailable(state, capability: .llm)
-            },
-            cancelInference: { _ in }
-        )
-    }
-
-    private func record(_ request: LlmInferenceRequest) {
-        requests.append(request)
-    }
-
-    private func sessionStateValue() -> SessionState {
-        sessionState
-    }
-
-    func allRequests() -> [LlmInferenceRequest] {
-        requests
-    }
-
-    var lastRequest: LlmInferenceRequest? {
-        requests.last
-    }
+private func makePromptContext(maxPromptTokens: Int) throws -> StatelessPromptContext {
+    let storage = try Storage.makeInMemoryTestStorage()
+    return StatelessPromptContext(
+        promptOrchestrator: PromptOrchestrator(promptTemplates: .testValue),
+        promptConfigResolver: { provider, _ in
+            guard provider != nil else { return nil }
+            return PromptOrchestratorConfig(
+                maxPromptTokens: maxPromptTokens,
+                tokenizer: .init { _ in 1 }
+            )
+        },
+        languageResolver: { "en" },
+        defaultSummarizer: nil,
+        conversationRepo: storage.conversations,
+        messageRepo: storage.messages,
+        eventEmitter: TestEventEmitter(),
+        idGenerator: .deterministic,
+        dateProvider: .live,
+        logger: Logger(label: "Tests.StatelessPromptAssembly")
+    )
 }
 
-private struct CapturingStatelessCapability: LlmCapability {
-    let recordRequest: @Sendable (LlmInferenceRequest) async -> Void
+private func makeSession(kind: ProviderKind) throws -> (LlmSession, SessionState) {
+    let provider = ProviderSnapshot(
+        id: UUID(),
+        capability: .llm,
+        kind: kind,
+        label: kind == .apple ? "Apple" : "HTTP",
+        baseURL: kind == .http ? "https://fixture.invalid/v1" : ""
+    )
+    let capability: any LlmCapability = if kind == .http {
+        HttpLlmCapability(
+            configuration: try .init(apiType: .completions, baseURL: provider.baseURL),
+            transport: AnyLanguageModelFixtureTransport(responses: [])
+        )
+    } else {
+        StubStatelessLlmCapability()
+    }
+    let session = LlmSession(snapshot: provider, capability: capability, policy: SessionPolicy())
+    let state = SessionState(capability: .llm, provider: provider, phase: .connected)
+    return (session, state)
+}
 
+private struct StubStatelessLlmCapability: LlmCapability {
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
 
@@ -796,53 +422,11 @@ private struct CapturingStatelessCapability: LlmCapability {
     }
 
     func createResponseEvents(_ request: LlmInferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        await recordRequest(request)
-        return AsyncStream { continuation in
-            continuation.yield(
-                .completed(
-                    message: ConversationItemAddedEvent(
-                        conversation_id: request.conversationID,
-                        message: MessageDTO(
-                            id: UUID(),
-                            conversation_id: request.conversationID,
-                            seq: 0,
-                            role: .assistant,
-                            text: "ok",
-                            created_at: Date(),
-                            updated_at: Date()
-                        )
-                    ),
-                    completion: ConversationResponseCompletedEvent(
-                        conversation_id: request.conversationID,
-                        response_id: request.responseID,
-                        updated_at: Date()
-                    )
-                )
-            )
-            continuation.finish()
-        }
+        _ = request
+        return AsyncStream { $0.finish() }
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         _ = cancellation
     }
-}
-
-private func makeConversationRepo() -> ConversationRepo {
-    let storage = try! Storage.makeInMemoryTestStorage()
-    return storage.conversations
-}
-
-private func makeMessageRepo() -> MessageRepo {
-    let storage = try! Storage.makeInMemoryTestStorage()
-    return storage.messages
-}
-
-private struct NoopEventEmitter: RealtimeEventEmitting {
-    func sendMessageIgnored(id: UUID) async {}
-    func sendMessageCreated(_ dto: MessageDTO, conversationId: UUID) async throws {}
-    func sendMessageUpdated(_ dto: MessageDTO, conversationId: UUID) async throws {}
-    func sendConversationDeleted(conversationId: UUID) async {}
-    func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
-    func sendError(appError: AppError, ws: WebSocket?, conversationId: UUID?, requestId: String?, fallbackDetails: [String: String]) async {}
 }

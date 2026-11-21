@@ -5036,10 +5036,10 @@
         <path data-edge-from="client" data-edge-to="routes" data-edge-label="WebSocket" data-edge-key="0" data-composition-points="198,83;330,83" d="M 198 83 L 330 83" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="routes" data-edge-to="facet" data-edge-key="1" data-composition-points="420,116;420,204" d="M 420 116 L 420 204" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="chat" data-edge-to="facet" data-edge-key="2" data-composition-points="198,237;330,237" d="M 198 237 L 330 237" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="facet" data-edge-to="runner" data-edge-key="3" data-composition-points="510,237;620,237" d="M 510 237 L 620 237" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="facet" data-edge-to="runner" data-edge-label="Apple" data-edge-key="3" data-composition-points="510,237;620,237" d="M 510 237 L 620 237" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="runner" data-edge-to="model" data-edge-key="4" data-composition-points="780,237;900,237" d="M 780 237 L 900 237" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="facet" data-edge-to="session" data-edge-label="Только в тестах" data-edge-key="5" data-composition-points="420,270;420,355" d="M 420 270 L 420 355" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="session" data-edge-to="sdk" data-edge-label="HttpLlmCapability" data-edge-key="6" data-composition-points="510,388;900,388" d="M 510 388 L 900 388" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="facet" data-edge-to="session" data-edge-label="HTTP" data-edge-key="5" data-composition-points="420,270;420,355" d="M 420 270 L 420 355" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="session" data-edge-to="sdk" data-edge-label="HttpLlmCapability" data-edge-key="6" data-composition-points="510,388;900,388" d="M 510 388 L 900 388" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
 
         <!-- Components -->
         <g id="node-client" data-node-id="client" data-node-label="Клиент" tabindex="0" role="button" aria-label="Focus Клиент, iOS или macOS, Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="iOS или macOS" data-node-context="Architecture component">
@@ -5091,26 +5091,26 @@
         <text data-detail="context" x="420" y="251" class="t-muted" font-size="9" text-anchor="middle">владелец разговора</text>
         </g>
 
-        <g id="node-runner" data-node-id="runner" data-node-label="InferenceRunner" tabindex="0" role="button" aria-label="Focus InferenceRunner, рабочий путь, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="рабочий путь" data-node-context="Architecture component">
-          <title>InferenceRunner · рабочий путь · Architecture component</title>
+        <g id="node-runner" data-node-id="runner" data-node-label="InferenceRunner" tabindex="0" role="button" aria-label="Focus InferenceRunner, путь Apple, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="путь Apple" data-node-context="Architecture component">
+          <title>InferenceRunner · путь Apple · Architecture component</title>
           <rect x="620" y="204" width="160" height="66" rx="6" class="c-mask"/>
           <rect x="620" y="204" width="160" height="66" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(626 210) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="700" y="235" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">InferenceRunner</text>
-        <text data-detail="context" x="700" y="251" class="t-muted" font-size="9" text-anchor="middle">рабочий путь</text>
+        <text data-detail="context" x="700" y="251" class="t-muted" font-size="9" text-anchor="middle">путь Apple</text>
         </g>
 
-        <g id="node-model" data-node-id="model" data-node-label="Адаптер модели" tabindex="0" role="button" aria-label="Focus Адаптер модели, Apple или HTTP, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Apple или HTTP" data-node-context="Architecture component">
-          <title>Адаптер модели · Apple или HTTP · Architecture component</title>
+        <g id="node-model" data-node-id="model" data-node-label="AppleFoundation" tabindex="0" role="button" aria-label="Focus AppleFoundation, на устройстве, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="на устройстве" data-node-context="Architecture component">
+          <title>AppleFoundation · на устройстве · Architecture component</title>
           <rect x="900" y="204" width="190" height="66" rx="6" class="c-mask"/>
           <rect x="900" y="204" width="190" height="66" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(906 210) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="995" y="235" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Адаптер модели</text>
-        <text data-detail="context" x="995" y="251" class="t-muted" font-size="9" text-anchor="middle">Apple или HTTP</text>
+          <text data-node-label="" data-detail-anchor="" x="995" y="235" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">AppleFoundation</text>
+        <text data-detail="context" x="995" y="251" class="t-muted" font-size="9" text-anchor="middle">на устройстве</text>
         </g>
 
         <g id="node-session" data-node-id="session" data-node-label="LlmSession" tabindex="0" role="button" aria-label="Focus LlmSession, ProviderKind.http, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="ProviderKind.http" data-node-context="Architecture component">
@@ -5142,15 +5142,18 @@
         </g>
 
 
+        <g data-detail="context" data-edge-from="facet" data-edge-to="runner" data-edge-label="Apple" data-edge-key="3">
+          <rect x="548" y="217" width="34" height="14" rx="3" class="c-mask"/>
+          <text x="565" y="227" class="t-muted" font-size="8" text-anchor="middle">Apple</text>
+        </g>
 
-
-        <g data-detail="context" data-edge-from="facet" data-edge-to="session" data-edge-label="Только в тестах" data-edge-key="5">
-          <rect x="458" y="302" width="82" height="14" rx="3" class="c-mask"/>
-          <text x="499" y="312" class="t-messagebus" font-size="8" text-anchor="middle">Только в тестах</text>
+        <g data-detail="context" data-edge-from="facet" data-edge-to="session" data-edge-label="HTTP" data-edge-key="5">
+          <rect x="440" y="302" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="455" y="312" class="t-muted" font-size="8" text-anchor="middle">HTTP</text>
         </g>
         <g data-detail="context" data-edge-from="session" data-edge-to="sdk" data-edge-label="HttpLlmCapability" data-edge-key="6">
           <rect x="659.2" y="368" width="91.6" height="14" rx="3" class="c-mask"/>
-          <text x="705" y="378" class="t-messagebus" font-size="8" text-anchor="middle">HttpLlmCapability</text>
+          <text x="705" y="378" class="t-muted" font-size="8" text-anchor="middle">HttpLlmCapability</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
@@ -5357,10 +5360,10 @@
       <div class="card">
         <div class="card-header">
           <div class="card-dot cyan"></div>
-          <h3>Рабочая фабрика</h3>
+          <h3>Apple-путь</h3>
         </div>
         <ul>
-          <li>&bull; Apple выполняет запрос на устройстве. Для Ollama, OpenAI-compatible и Anthropic фабрика выбирает отдельные HTTP-адаптеры.</li>
+          <li>&bull; LocalMessageFacet передаёт ход в InferenceRunner. AppleFoundationLlmCapability ведёт stateful-сессию на устройстве.</li>
         </ul>
       </div>
 
@@ -5370,7 +5373,7 @@
           <h3>Общий HTTP-путь</h3>
         </div>
         <ul>
-          <li>&bull; Проверен на fixtures, в фабрику не включён. SDK ведёт раунды; Valdis исполняет инструменты и сохраняет ответ.</li>
+          <li>&bull; LlmCapabilityFactory выбирает HttpLlmCapability для ProviderKind.http. StatelessPromptContext готовит контекст; SDK ведёт раунды, Valdis исполняет инструменты и сохраняет ответ.</li>
         </ul>
       </div>
     </div>
