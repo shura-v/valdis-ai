@@ -21,13 +21,13 @@ struct LLMSelectionFeature {
         static let promptTokensStep = 500
         static let minOutputTokens = LLMParams.minMaxOutputTokens
         static let defaultOutputTokens = LLMParams.defaultMaxOutputTokens
+        static let maxOutputTokens = 5_000
         static let outputTokensStep = LLMParams.outputTokensStep
 
         var instanceId: UUID?
         var provider: ProviderSnapshot?
         var sessionState: SessionState?
         var models: [CapabilityInventoryItem] = []
-        var languageCode: String?
         var selectedModel: String?
         var missingPreviouslySelectedModel: String?
         var isLoading: Bool = false
@@ -38,46 +38,9 @@ struct LLMSelectionFeature {
         var params: LLMParams = LLMParams()
         var currentSelection: String { selectedModel ?? "" }
 
-        var languageMismatchMessage: String? {
-            appleLanguageMismatchMessage()
-        }
-
-        func appleLanguageMismatchMessage(
-            inventoryOverride: [CapabilityInventoryItem]? = nil
-        ) -> String? {
-            guard provider?.kind == .apple else { return nil }
-            guard let languageCode = languageCode?.nonEmpty else { return nil }
-            guard let supportedLanguages = selectedModelMetadata(inventoryOverride: inventoryOverride)?.supportedLanguages else {
-                return nil
-            }
-
-            let isSupported = supportedLanguages.contains { supportedLanguage in
-                AppLanguage.matchesNormalizedLanguageIdentifier(
-                    languageCode,
-                    supportedLanguageCode: supportedLanguage
-                )
-            }
-            guard isSupported == false else { return nil }
-            return "\(AppLanguage.displayName(for: languageCode)) is not supported for this model."
-        }
-
-        private func selectedModelMetadata(
-            inventoryOverride: [CapabilityInventoryItem]? = nil
-        ) -> LLMModelMetadata? {
-            let inventories = [inventoryOverride ?? [], models, sessionState?.inventory ?? []]
-            for inventory in inventories where inventory.isEmpty == false {
-                if let metadata = inventory
-                    .first(where: { $0.capability == .llm && $0.id == selectedModel })?
-                    .llmModelMetadata {
-                    return metadata
-                }
-            }
-            return nil
-        }
-
         var showsPromptControls: Bool {
             guard let kind = provider?.kind else { return false }
-            return kind == .ollama || kind == .openAICompatible || kind == .anthropic || kind == .serverBacked
+            return kind == .http || kind == .serverBacked
         }
 
         var temperatureSliderValue: Double {
@@ -103,14 +66,7 @@ struct LLMSelectionFeature {
         }
 
         var outputTokensSliderValue: Int {
-            LLMSelectionFeature.sanitizeMaxOutputTokens(
-                params.maxOutputTokens ?? Self.defaultOutputTokens,
-                maxCap: outputTokensMax
-            )
-        }
-
-        var outputTokensMax: Int {
-            LLMSelectionFeature.outputTokensCap(for: provider?.kind)
+            LLMSelectionFeature.sanitizeMaxOutputTokens(params.maxOutputTokens ?? Self.defaultOutputTokens)
         }
 
         var isOutputSliderEnabled: Bool {
@@ -124,27 +80,8 @@ struct LLMSelectionFeature {
         return clamped - remainder
     }
 
-    private static func outputTokensCap(for kind: ProviderKind?) -> Int {
-        switch kind {
-        case .ollama:
-            return ProviderDefaults.LLM.Ollama.maxOutputTokens
-        case .openAICompatible:
-            return ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
-        case .anthropic:
-            return ProviderDefaults.LLM.Anthropic.maxOutputTokens
-        default:
-            return ProviderDefaults.LLM.OpenAICompatible.maxOutputTokens
-        }
-    }
-
-    private static func sanitizeMaxOutputTokens(
-        _ value: Int,
-        maxCap: Int
-    ) -> Int {
-        let clamped = max(
-            State.minOutputTokens,
-            min(value, maxCap)
-        )
+    private static func sanitizeMaxOutputTokens(_ value: Int) -> Int {
+        let clamped = max(State.minOutputTokens, min(value, State.maxOutputTokens))
         let remainder = clamped % State.outputTokensStep
         return clamped - remainder
     }
@@ -159,7 +96,6 @@ struct LLMSelectionFeature {
         case task
         case sessionStateUpdated(SessionState)
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
-        case sharedLanguageUpdated(String?)
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
         case updateTemperature(Double)
@@ -190,7 +126,7 @@ struct LLMSelectionFeature {
             state.sessionState = sessionState
             var effects: [Effect<Action>] = []
 
-            let providerMatches = state.provider?.id == sessionState.provider?.id
+            let providerMatches = state.provider?.matchesSetupSession(sessionState.provider) == true
             if
                 providerMatches,
                 sessionState.phase == .failed,
@@ -231,7 +167,7 @@ struct LLMSelectionFeature {
                     )
                     return effects.isEmpty ? .none : .merge(effects)
                 }
-                guard sessionState.inventory.isEmpty == false else {
+                guard state.provider?.kind == .http || !sessionState.inventory.isEmpty else {
                     logger.debug(
                         "llm_inventory_skipped_empty",
                         metadata: ["instanceId": .string(instanceId.uuidString)]
@@ -262,6 +198,7 @@ struct LLMSelectionFeature {
 
         case let .capabilityEntryUpdated(entry):
             let previousInstance = state.instanceId
+            let httpSourceChanged = entry.provider?.kind == .http && entry.provider?.matchesSetupSession(state.provider) != true
             let selection = entry.selection
             let nextInstance = selection?.instanceId
             state.instanceId = nextInstance
@@ -271,24 +208,16 @@ struct LLMSelectionFeature {
             state.missingPreviouslySelectedModel = nil
             state.pendingSelection = nil
             state.params = LLMParams.from(data: selection?.paramsJSON) ?? LLMParams()
-            switch entry.provider?.kind {
-            case .ollama:
-                state.params.maxPromptTokens = state.params.maxPromptTokens.map(Self.sanitizeMaxPromptTokens)
-            case .apple:
+            if entry.provider?.kind == .apple {
                 state.params.maxPromptTokens = Self.sanitizeMaxPromptTokens(
                     ProviderDefaults.LLM.Apple.maxPromptTokens
                 )
-            default:
-                break
             }
             state.params.temperature = Self.sanitizeTemperature(
                 state.params.temperature ?? State.defaultTemperature
             )
-            state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
-                state.params.maxOutputTokens ?? State.defaultOutputTokens,
-                maxCap: Self.outputTokensCap(for: state.provider?.kind)
-            )
-            if previousInstance != nextInstance {
+            state.params.maxOutputTokens = state.params.maxOutputTokens.map(Self.sanitizeMaxOutputTokens)
+            if previousInstance != nextInstance || httpSourceChanged {
                 state.models = []
             }
 
@@ -296,6 +225,10 @@ struct LLMSelectionFeature {
             state.selectedModel = selectedResource
             state.lastPersistedModel = selectedResource
             state.isSelectionValid = selectedResource != nil
+            if state.provider?.kind == .http, let selectedResource, !state.models.isEmpty,
+               !state.models.contains(where: { $0.id == selectedResource }) {
+                state.missingPreviouslySelectedModel = selectedResource
+            }
 
             let cancelPrevious: Effect<Action>
             if let previousInstance, previousInstance != nextInstance {
@@ -318,10 +251,6 @@ struct LLMSelectionFeature {
             }
 
             return .merge(cancelPrevious, validationEffect)
-
-        case let .sharedLanguageUpdated(languageCode):
-            state.languageCode = languageCode?.nonEmpty
-            return .none
 
         case let .refreshModels(forceRefresh):
             guard forceRefresh else { return .none }
@@ -410,10 +339,7 @@ struct LLMSelectionFeature {
 
         case let .updateMaxOutputTokens(rawValue):
             guard state.showsPromptControls else { return .none }
-            let sanitized = Self.sanitizeMaxOutputTokens(
-                rawValue,
-                maxCap: Self.outputTokensCap(for: state.provider?.kind)
-            )
+            let sanitized = Self.sanitizeMaxOutputTokens(rawValue)
             if state.params.maxOutputTokens == sanitized {
                 return .none
             }
@@ -428,13 +354,7 @@ struct LLMSelectionFeature {
             else {
                 return .none
             }
-            if state.params.maxPromptTokens == nil {
-                state.params.maxPromptTokens = State.minPromptTokens
-            }
-            state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(
-                state.params.maxOutputTokens ?? State.defaultOutputTokens,
-                maxCap: Self.outputTokensCap(for: state.provider?.kind)
-            )
+            state.params.maxOutputTokens = Self.sanitizeMaxOutputTokens(state.params.maxOutputTokens ?? State.defaultOutputTokens)
             return runPersistParams(
                 instanceId: instanceId,
                 providerKind: provider.kind,
@@ -495,12 +415,8 @@ struct LLMSelectionFeature {
                     return .send(.validateSelection)
                 }
 
-                guard let first = modelsLoaded.models.first?.id else {
-                    if let selected = state.selectedModel?.nonEmpty {
-                        state.missingPreviouslySelectedModel = selected
-                    } else {
-                        state.missingPreviouslySelectedModel = nil
-                    }
+                guard state.provider?.kind != .http, let first = modelsLoaded.models.first?.id else {
+                    state.missingPreviouslySelectedModel = nil
                     return .send(.validateSelection)
                 }
 
@@ -531,11 +447,10 @@ struct LLMSelectionFeature {
     private func replayInventoryIfAvailable(state: inout State) -> Effect<Action>? {
         guard
             let sessionState = state.sessionState,
-            let sessionProviderId = sessionState.provider?.id,
-            let entryProviderId = state.provider?.id,
-            sessionProviderId == entryProviderId,
+            state.provider?.matchesSetupSession(sessionState.provider) == true,
             let instanceId = state.instanceId,
-            sessionState.inventory.isEmpty == false,
+            sessionState.phase == .connected,
+            state.provider?.kind == .http || !sessionState.inventory.isEmpty,
             sessionState.inventory != state.models
         else {
             return nil

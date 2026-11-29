@@ -10,9 +10,7 @@ struct TestSystem {
 }
 
 @MainActor
-func makeSystem(
-    registryClient: CapabilitySessionRegistryClient? = nil
-) async throws -> TestSystem {
+func makeSystem() async throws -> TestSystem {
     let storage = try Valdis.Storage.makeInMemoryTestStorage()
     let conversationRepo = storage.conversations
     let messageRepo = storage.messages
@@ -27,7 +25,7 @@ func makeSystem(
     let selectionHarness = SelectionHarness()
     let capabilitySessions = makeCapabilitySessions(selectionHarness: selectionHarness)
 
-    let sessionRegistryClient = registryClient ?? CapabilitySessionRegistryClient(
+    let sessionRegistryClient = CapabilitySessionRegistryClient(
         events: {
             AsyncStream { continuation in
                 continuation.finish()
@@ -228,7 +226,6 @@ actor RealtimeRoutesTestEventEmitter: RealtimeEventEmitting {
     private(set) var errors: [String] = []
     private(set) var createdMessages: [MessageDTO] = []
     private(set) var stateChanges: [ConversationDTO] = []
-    private var lifecycleEventsStorage: [ProviderModelLifecycleEvent] = []
 
     func sendMessageIgnored(id _: UUID) async {}
 
@@ -244,16 +241,10 @@ actor RealtimeRoutesTestEventEmitter: RealtimeEventEmitting {
         conversationId _: UUID
     ) async throws {}
 
-    func sendConversationStateChanged(_ dto: ConversationDTO) async {
-        stateChanges.append(dto)
-    }
-
     func sendConversationDeleted(conversationId _: UUID) async {}
 
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {
-        if let lifecycle = event as? ProviderModelLifecycleEvent {
-            lifecycleEventsStorage.append(lifecycle)
-        }
+        if let update = event as? ConversationUpdatedEvent { stateChanges.append(update.conversation) }
     }
 
     func sendError(
@@ -269,87 +260,25 @@ actor RealtimeRoutesTestEventEmitter: RealtimeEventEmitting {
     func messages() -> [MessageDTO] { createdMessages }
 
     func states() -> [ConversationDTO] { stateChanges }
-
-    func lifecycleEvents() -> [ProviderModelLifecycleEvent] {
-        lifecycleEventsStorage
-    }
 }
 
 @MainActor
 final class SelectionHarness {
     private var provider: ProviderSnapshot?
 
-    func setProvider(
-        kind: ProviderKind,
-        baseURL: String? = nil,
-        id: UUID = UUID()
-    ) async {
+    func setHTTPProvider(baseURL: String = "https://example.invalid/v1", id: UUID = UUID()) {
         provider = ProviderSnapshot(
             id: id,
             capability: .llm,
-            kind: kind,
+            kind: .http,
             label: "Provider",
-            baseURL: baseURL ?? defaultBaseURL(for: kind)
+            baseURL: baseURL,
+            apiType: .completions
         )
     }
 
     func currentProvider() -> ProviderSnapshot? {
         provider
-    }
-
-    private func defaultBaseURL(for kind: ProviderKind) -> String {
-        switch kind {
-        case .ollama:
-            return "http://localhost"
-        case .openAICompatible:
-            return ProviderDefaults.LLM.OpenAICompatible.openAIBaseURL
-        case .anthropic:
-            return ProviderDefaults.LLM.Anthropic.baseURL
-        case .serverBacked:
-            return "https://example.invalid"
-        case .apple, .whisper, .ttsKit:
-            return "http://localhost"
-        }
-    }
-}
-
-final class CapabilityRegistryClientHarness: @unchecked Sendable {
-    lazy var client: CapabilitySessionRegistryClient = {
-        CapabilitySessionRegistryClient(
-            events: { [weak self] in
-                guard let self else {
-                    return AsyncStream { $0.finish() }
-                }
-                guard self.streamConsumed == false else {
-                    return AsyncStream { $0.finish() }
-                }
-                self.streamConsumed = true
-                return self.stream
-            },
-            sessionEvents: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            }
-        )
-    }()
-    private let stream: AsyncStream<CapabilitySessionRegistryEvent>
-    private let continuation: AsyncStream<CapabilitySessionRegistryEvent>.Continuation
-    private var streamConsumed = false
-
-    init() {
-        var continuation: AsyncStream<CapabilitySessionRegistryEvent>.Continuation!
-        let stream = AsyncStream<CapabilitySessionRegistryEvent> { continuation = $0 }
-        self.stream = stream
-        self.continuation = continuation
-    }
-
-    func send(_ event: CapabilitySessionRegistryEvent) {
-        continuation.yield(event)
-    }
-
-    func finish() {
-        continuation.finish()
     }
 }
 
@@ -416,7 +345,7 @@ func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem {
         conversations: conversationsClient,
         conversationDeletion: conversationDeletionClient,
         eventEmitter: eventEmitter,
-        runtimeStore: runtimeStore,
+        withConversationDeletion: localFacetActor.withConversationDeletion,
         dateProvider: .live
     )
 
@@ -475,14 +404,15 @@ struct RealtimeInferenceTestSystem {
     func configureProvider(
         kind: ProviderKind,
         providerID: UUID = UUID(),
-        baseURL: String? = nil
+        baseURL: String
     ) async throws -> ProviderSnapshot {
         let snapshot = ProviderSnapshot(
             id: providerID,
             capability: .llm,
             kind: kind,
-            label: "\(kind.rawValue.capitalized)",
-            baseURL: baseURL ?? defaultBaseURL(for: kind)
+            label: kind.label,
+            baseURL: baseURL,
+            apiType: kind == .http ? .completions : nil
         )
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         try await waitUntilConnected()
@@ -513,15 +443,6 @@ struct RealtimeInferenceTestSystem {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         throw RealtimeInferenceTestError.timeout("Assistant message was not persisted")
-    }
-}
-
-private func defaultBaseURL(for kind: ProviderKind) -> String {
-    switch kind {
-    case .serverBacked:
-        return "https://example.invalid"
-    case .ollama, .openAICompatible, .anthropic, .apple, .whisper, .ttsKit:
-        return "http://localhost"
     }
 }
 

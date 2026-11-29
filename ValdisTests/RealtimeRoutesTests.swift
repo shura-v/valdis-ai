@@ -20,7 +20,7 @@ final class RealtimeRoutesTests: XCTestCase {
             params: LLMParams(maxPromptTokens: 16)
         )
 
-        await system.selection.setProvider(kind: .ollama)
+        system.selection.setHTTPProvider()
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         let started = await system.facet.recordedStartRequests()
@@ -49,7 +49,7 @@ final class RealtimeRoutesTests: XCTestCase {
             prompt_mode: .voice
         )
 
-        await system.selection.setProvider(kind: .ollama)
+        system.selection.setHTTPProvider()
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         let started = await system.facet.recordedStartRequests()
@@ -75,7 +75,7 @@ final class RealtimeRoutesTests: XCTestCase {
             voice_gender_hint: .female
         )
 
-        await system.selection.setProvider(kind: .ollama)
+        system.selection.setHTTPProvider()
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         let started = await system.facet.recordedStartRequests()
@@ -90,7 +90,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let requestId = UUID()
         let responseId = UUID()
 
-        await system.selection.setProvider(kind: .ollama)
+        system.selection.setHTTPProvider()
         let provider = system.selection.currentProvider()
 
         let event = ConversationResponseCreateEvent(
@@ -129,7 +129,7 @@ final class RealtimeRoutesTests: XCTestCase {
         )
 
         await system.routes.handleClientToolsUpdated(toolsEvent, clientId: clientId)
-        await system.selection.setProvider(kind: .ollama)
+        system.selection.setHTTPProvider()
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         let started = await system.facet.recordedStartRequests()
@@ -155,7 +155,7 @@ final class RealtimeRoutesTests: XCTestCase {
             params: nil
         )
 
-        await system.selection.setProvider(kind: .ollama)
+        system.selection.setHTTPProvider()
         await system.facet.setError(AppError(code: .inference(.modelSelectionMissing)))
 
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
@@ -179,7 +179,7 @@ final class RealtimeRoutesTests: XCTestCase {
             params: nil
         )
 
-        await system.selection.setProvider(kind: .ollama)
+        system.selection.setHTTPProvider()
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
@@ -209,7 +209,7 @@ final class RealtimeRoutesTests: XCTestCase {
         var started = await system.facet.recordedStartRequests()
         XCTAssertTrue(started.isEmpty)
 
-        await system.selection.setProvider(kind: .ollama)
+        system.selection.setHTTPProvider()
 
         let retriedEvent = ConversationResponseCreateEvent(
             request_id: UUID(),
@@ -292,46 +292,6 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(typed, event)
     }
 
-
-    func testModelLifecycleEventsBroadcastToRealtimeClients() async throws {
-        let registryHarness = CapabilityRegistryClientHarness()
-        let system = try await makeSystem(registryClient: registryHarness.client)
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost"
-        )
-        let started = ModelLifecycleEvent(
-            capability: .llm,
-            provider: provider,
-            modelID: "llama3.2",
-            action: .unload,
-            status: .started,
-            message: "queued"
-        )
-        let succeeded = ModelLifecycleEvent(
-            capability: .llm,
-            provider: provider,
-            modelID: "llama3.2",
-            action: .unload,
-            status: .succeeded,
-            message: nil
-        )
-        registryHarness.send(.modelLifecycle(started))
-        registryHarness.send(.modelLifecycle(succeeded))
-
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        let lifecycleEvents = await system.eventEmitter.lifecycleEvents()
-        XCTAssertEqual(lifecycleEvents.count, 2)
-        XCTAssertEqual(lifecycleEvents.first?.status, .started)
-        XCTAssertEqual(lifecycleEvents.first?.message, "queued")
-        XCTAssertEqual(lifecycleEvents.last?.status, .succeeded)
-        XCTAssertEqual(lifecycleEvents.last?.provider_id, provider.id)
-    }
-
     func testRoutesUseLatestProviderAfterSelectionChange() async throws {
         let system = try await makeSystem()
         let clientId = UUID()
@@ -349,9 +309,8 @@ final class RealtimeRoutesTests: XCTestCase {
         )
 
         let firstProviderID = UUID()
-        await system.selection.setProvider(
-            kind: .ollama,
-            baseURL: "http://localhost:11434",
+        system.selection.setHTTPProvider(
+            baseURL: "https://first.invalid/v1",
             id: firstProviderID
         )
         await system.routes.handleConversationResponseCreate(event, clientId: clientId)
@@ -359,12 +318,11 @@ final class RealtimeRoutesTests: XCTestCase {
         var started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
         XCTAssertEqual(started.last?.session?.provider?.id, firstProviderID)
-        XCTAssertEqual(started.last?.session?.provider?.baseURL, "http://localhost:11434")
+        XCTAssertEqual(started.last?.session?.provider?.baseURL, "https://first.invalid/v1")
 
         let secondProviderID = UUID()
-        await system.selection.setProvider(
-            kind: .ollama,
-            baseURL: "http://localhost:11435",
+        system.selection.setHTTPProvider(
+            baseURL: "https://second.invalid/v1",
             id: secondProviderID
         )
         let secondEvent = ConversationResponseCreateEvent(
@@ -380,7 +338,7 @@ final class RealtimeRoutesTests: XCTestCase {
         started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 2)
         XCTAssertEqual(started.last?.session?.provider?.id, secondProviderID)
-        XCTAssertEqual(started.last?.session?.provider?.baseURL, "http://localhost:11435")
+        XCTAssertEqual(started.last?.session?.provider?.baseURL, "https://second.invalid/v1")
     }
 
     func testHandleClientToolsUpdatedStoresSnapshotPerClient() async throws {

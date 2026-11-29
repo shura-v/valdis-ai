@@ -145,10 +145,11 @@ struct ChatConversationFeature {
             startup: SessionStartup?
         )
         case _localSubmissionFinished(UUID, [UUID])
-        case _sendTextValidated(String)
-        case _sendTextValidationFailed(String)
-        case _editValidated(text: String, attachmentIDs: [UUID])
-        case _editValidationFailed(String)
+        case _sendTextValidated(String, provider: ProviderSnapshot, selection: RoleSelectionSnapshot<LLMParams>?)
+        case _sendTextValidationFailed(String, appError: AppError? = nil)
+        case _editValidated(text: String, attachmentIDs: [UUID], provider: ProviderSnapshot, selection: RoleSelectionSnapshot<LLMParams>?)
+        case _editValidationFailed(String, appError: AppError? = nil)
+        case _localEditAccepted
         case _editRequestSucceeded
         case _editRequestFailed(String)
         case _localOperationFailed(AppError)

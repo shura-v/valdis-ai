@@ -11,7 +11,7 @@ This document captures the current state of the setup flow (November 2025) aft
 
 ## Core Building Blocks
 
-- **CapabilitySetupFeature** – per-capability reducer that lists provider instances, handles selection, hydrates provider-specific steps (Ollama, server-backed, Apple, Whisper), and observes `CapabilityStore.State.Entry` updates pushed in from the shared store.
+- **CapabilitySetupFeature** – per-capability reducer that lists provider instances, handles selection, hydrates provider-specific state via `CapabilitySetupFeature.ProviderHydration` (`.http(UUID)`, `.serverBacked`, `.apple`, `.whisper`, `.ttsKit`), embeds `HttpConnectionsFeature` / `HttpConnectionEditorFeature` for HTTP LLM connections, and observes `CapabilityStore.State.Entry` updates pushed in from the shared store.
 - **SetupAggregator** – actor that fuses `CapabilitySessionsClient`, `CapabilityStore`, `CapabilityEvents`, `StorageInstallablesClient`, and the live `AppSettings` store into a single readiness snapshot. Each `CapabilityChannels` entry reports `session`, `resource`, and `params` statuses (`ok/missing/unavailable/languageMismatch`), so every consumer sees identical diagnostics.
 - **SetupAggregatorClient** – dependency wrapper that starts/stops the aggregator and exposes `subscribe`/`current` helpers to reducers (`InitialSetupFeature`, `SetupTabsFeature`, `SetupHealthCheckFeature`, `ChatAudioFeature`) that need readiness snapshots.
 - **ModelProvisioningRouter** – orchestrates install/provision tasks and progress events used by the per-provider sub-features. Selection flows never talk directly to capability factories.
@@ -20,7 +20,7 @@ This document captures the current state of the setup flow (November 2025) aft
 
 ## Provider Selection Flow
 
-1. **Hydration** – When a setup screen appears it sends `CapabilitySetupFeature.Action.task`, which hydrates the reducer from the latest `CapabilityStore.State.Entry`. Provider snapshots come from `CapabilityStore`, so SwiftUI never fetches storage directly. Mode reducers (`OllamaSetupFeature`, `ServerBackedSetupFeature`, etc.) receive payloads built from that entry rather than view-managed state.
+1. **Hydration** – When a setup screen appears it sends `CapabilitySetupFeature.Action.task`, which hydrates the reducer from the latest `CapabilityStore.State.Entry`. Provider snapshots come from `CapabilityStore`, so SwiftUI never fetches storage directly. `CapabilitySetupFeature.ProviderHydration` drives `.http(UUID)` (managed via `HttpConnectionsFeature` / `HttpConnectionEditorFeature`), `.serverBacked` (`ServerBackedSetupFeature`), `.apple` (`AppleProviderSetupFeature`), `.whisper` (`WhisperProviderSetupFeature`), and `.ttsKit` (`TtsKitProviderSetupFeature`) from that entry rather than view-managed state.
 2. **Selection** – Choosing a provider updates `pendingProviderId` and immediately writes the selection via `StorageSelectionClient.apply`. `CapabilitySessionRegistry` observes that write per capability, resolves the new provider snapshot, and resets only the affected capability (LLM/STT/TTS) before reopening the session state streams.
 3. **Provisioning** – The nested provider reducer drives any additional configuration (e.g. entering a base URL, downloading models). All long-running actions operate through `ModelProvisioningRouter` and storage clients, keeping IO outside SwiftUI.
 4. **Readiness & validation** – Once the registry publishes the new session, `SetupAggregator` recomputes the channels for that capability: it validates provider/session alignment, checks inventory for the selected resource, validates Whisper installables, and enforces AppSettings language requirements for STT/TTS. `InitialSetupFeature` and `SetupTabsFeature` observe the resulting snapshot to mark steps complete and highlight blockers.
@@ -34,7 +34,7 @@ This document captures the current state of the setup flow (November 2025) aft
 ## Provider-Specific Notes
 
 - **Server-backed LLM** – Normalizes host/port input (via `ServerBackedEndpoint`), saves configuration, and relies on `SetupAggregator` to surface transport errors and loopback warnings.
-- **Ollama / Apple / Whisper** – Continue to hydrate credentials and installables via their reducers, but readiness toggles only through the aggregator: missing models, installables, or session mismatches surface via its channel statuses.
+- **`.http` / Apple / Whisper / TtsKit** – `.http` connections are managed via `HttpConnectionsFeature` and `HttpConnectionEditorFeature`; Apple, Whisper, and TtsKit hydrate credentials and installables via their reducers. Readiness toggles only through the aggregator: missing models, installables, or session mismatches surface via its channel statuses.
 - **History provider** – Selection is automatic based on the LLM choice (see Stage B docs). Setup UI doesn’t expose a separate picker, but `SetupAggregator` still computes health for history so diagnostics stay aligned.
 
 ## Health & Downstream Consumers

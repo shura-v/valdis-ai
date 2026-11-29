@@ -22,7 +22,7 @@ extension InferenceRunner {
             return proactiveEvents
         }
 
-        guard let promptEnvelope = await makeStatelessPromptEnvelope(
+        guard let promptEnvelope = await promptContext.makeStatelessPromptEnvelope(
             for: request
         ) else {
             throw AppError(code: .inference(.invalidRequest))
@@ -104,8 +104,12 @@ extension InferenceRunner {
         }
     }
 
-    private func makeStatelessPromptEnvelope(
-        for request: InferenceRequest
+}
+
+extension StatelessPromptContext {
+    func makeStatelessPromptEnvelope(
+        for request: InferenceRequest,
+        newSummary: String? = nil
     ) async -> PromptEnvelope? {
         guard let trailingUser = latestUserChunk(from: request.history) else {
             logger.error(
@@ -130,7 +134,7 @@ extension InferenceRunner {
             params: request.params
         ) ?? []
 
-        let summaryText = latestSummaryCheckpoint(from: request.history)
+        let summaryText = newSummary ?? latestSummaryCheckpoint(from: request.history)
         let instructions = makeInstructions(
             systemPrompts: baseSystemPrompts,
             summaryText: summaryText
@@ -147,7 +151,9 @@ extension InferenceRunner {
                 .filter { $0.kind == .chat }
                 .suffix(100)
         )
-        var historyChunks = promptOrchestrator.makeHistoryChunks(chatTail)
+        // A new checkpoint replaces earlier text, but selected images still need their user messages.
+        let contextTail = newSummary == nil ? chatTail : chatTail.filter { !$0.attachmentIDs.isEmpty || $0.id == chatTail.last?.id }
+        var historyChunks = promptOrchestrator.makeHistoryChunks(contextTail)
         if let lastUserIndex = historyChunks.lastIndex(where: { $0.role == .user }) {
             historyChunks.remove(at: lastUserIndex)
         }

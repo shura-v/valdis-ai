@@ -1,7 +1,28 @@
 import Foundation
 import Logging
+import struct os.OSAllocatedUnfairLock
+
+final class ConversationErrorDiagnostics: Sendable {
+    static let shared = ConversationErrorDiagnostics()
+
+    private let errors = OSAllocatedUnfairLock<[UUID: AppError]>(initialState: [:])
+
+    func record(_ error: AppError, for conversationId: UUID) {
+        errors.withLock { $0[conversationId] = error }
+    }
+
+    func clear(for conversationId: UUID) {
+        errors.withLock { _ = $0.removeValue(forKey: conversationId) }
+    }
+
+    func error(for conversationId: UUID) -> AppError? {
+        errors.withLock { $0[conversationId] }
+    }
+}
 
 protocol InferenceResponseLifecycleHandling: Sendable {
+    var ephemeralStateStore: any InferenceResponseEphemeralStateStoring { get }
+
     func consume(
         events: AsyncStream<InferenceEvent>,
         request: InferenceRequest,
@@ -51,6 +72,8 @@ struct InferenceResponseLifecycleHandler: InferenceResponseLifecycleHandling, Se
                 responseId: responseId
             )
         }
+        // A superseded stream finishes without a terminal conversation event.
+        await ephemeralStateStore.clear(responseID: responseId)
     }
 
     func handle(
@@ -156,6 +179,7 @@ private extension InferenceResponseLifecycleHandler {
         payload: ConversationResponseCompletedEvent,
         request: InferenceRequest
     ) async {
+        ConversationErrorDiagnostics.shared.clear(for: payload.conversationID)
         await applyConversationState(
             payload.conversationID,
             state: .idle
@@ -177,6 +201,8 @@ private extension InferenceResponseLifecycleHandler {
     }
 
     func finalizeFailure(payload: ConversationResponseFailedEvent) async {
+        let appError = AppError.from(realtimePayload: payload.error)
+        ConversationErrorDiagnostics.shared.record(appError, for: payload.conversationID)
         let appErrorCode = payload.error.details["app_error_code"]
             .flatMap(AppErrorCode.init(stableCode:))
         await applyConversationState(
@@ -191,14 +217,17 @@ private extension InferenceResponseLifecycleHandler {
                 "conversationId": .string(payload.conversationID.uuidString),
                 "responseId": .string(payload.responseID.uuidString),
                 "error": .string(payload.error.message),
+                "details": .string(appError.debugDetails ?? ""),
             ]
         )
     }
 
     func finalizeCancellation(payload: ConversationResponseCancelledEvent) async {
+        ConversationErrorDiagnostics.shared.clear(for: payload.conversationID)
         await applyConversationState(
             payload.conversationID,
-            state: .idle
+            state: .idle,
+            stateOnly: true
         )
         logger.debug(
             "Inference cancelled",
@@ -213,7 +242,8 @@ private extension InferenceResponseLifecycleHandler {
         _ conversationId: UUID,
         state: ConversationState,
         errorMessage: String? = nil,
-        appErrorCode: AppErrorCode? = nil
+        appErrorCode: AppErrorCode? = nil,
+        stateOnly: Bool = false
     ) async {
         do {
             try await conversationRepo.updateState(
@@ -223,7 +253,7 @@ private extension InferenceResponseLifecycleHandler {
                 lastAppErrorCode: appErrorCode
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
-                await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
+                await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot), stateOnly: stateOnly)
             }
         } catch {
             logger.error(

@@ -29,10 +29,7 @@ extension InferenceRunner {
                 inferenceId: inferenceId,
                 currentState: currentState
             )
-        case .ollama, .openAICompatible, .anthropic:
-            guard await shouldProactivelySummarizeStateless(request: request) else {
-                return nil
-            }
+        case .http:
             return await handleStatelessProactiveSummary(
                 request: request,
                 requestId: requestId,
@@ -81,7 +78,7 @@ extension InferenceRunner {
         if let instructions = statefulContext.instructions {
             summarizerSystemPrompts = instructions.map { PromptChunk(role: .system, content: $0) }
         } else {
-            summarizerSystemPrompts = await makeSystemPrompts(
+            summarizerSystemPrompts = await promptContext.makeSystemPrompts(
                 request: request,
                 provider: request.session.provider,
                 mode: request.promptMode,
@@ -104,6 +101,9 @@ extension InferenceRunner {
         return envelopeTokens >= ProviderDefaults.LLM.safeMinimumPromptTokens
     }
 
+}
+
+extension StatelessPromptContext {
     func shouldProactivelySummarizeStateless(
         request: InferenceRequest
     ) async -> Bool {
@@ -244,6 +244,9 @@ extension InferenceRunner {
         return false
     }
 
+}
+
+extension InferenceRunner {
     func handleStatelessProactiveSummary(
         request: InferenceRequest,
         requestId: UUID,
@@ -252,7 +255,7 @@ extension InferenceRunner {
         inferenceId: UUID,
         currentState: SessionState
     ) async -> AsyncStream<InferenceEvent>? {
-        guard await shouldProactivelySummarizeStateless(request: request) else {
+        guard await promptContext.shouldProactivelySummarizeStateless(request: request) else {
             return nil
         }
         guard await runtimeStore.matches(
@@ -286,7 +289,7 @@ extension InferenceRunner {
             return nil
         }
 
-        await persistSummaryCheckpoint(
+        await promptContext.persistSummaryCheckpoint(
             conversationId: request.conversationId,
             text: trimmedSummary
         )
@@ -298,7 +301,7 @@ extension InferenceRunner {
             return nil
         }
 
-        guard let baseSystemPrompts = await makeSystemPrompts(
+        guard let baseSystemPrompts = await promptContext.makeSystemPrompts(
             request: request,
             provider: request.session.provider,
             mode: request.promptMode,
@@ -306,7 +309,7 @@ extension InferenceRunner {
         ) else {
             return nil
         }
-        let instructions = makeInstructions(
+        let instructions = promptContext.makeInstructions(
             systemPrompts: baseSystemPrompts,
             summaryText: trimmedSummary
         )
@@ -373,7 +376,7 @@ extension InferenceRunner {
                 responseId: responseId,
                 inferenceId: inferenceId
             )
-        case .ollama, .openAICompatible, .anthropic:
+        case .http:
             return await handleStatelessProactiveSummary(
                 request: request,
                 requestId: requestId,
@@ -394,6 +397,9 @@ extension InferenceRunner {
         }
     }
 
+}
+
+extension StatelessPromptContext {
     func makeInstructions(
         systemPrompts: [PromptChunk],
         summaryText: String?
@@ -467,13 +473,16 @@ extension InferenceRunner {
         }
     }
 
+}
+
+extension InferenceRunner {
     private func summarizeSnapshotsWithProviderChoice(
         request: InferenceRequest,
         dropLastHistoryEntry: Bool,
         inferenceId: UUID? = nil
     ) async -> String? {
         guard let provider = request.session.provider else { return nil }
-        guard let envelopeParts = await makeSummarizerEnvelope(
+        guard let envelopeParts = await promptContext.makeSummarizerEnvelope(
             request: request,
             provider: provider,
             dropLastHistoryEntry: dropLastHistoryEntry
@@ -484,7 +493,7 @@ extension InferenceRunner {
 
         let logProviderFallback = provider.kind != .apple
         switch provider.kind {
-        case .apple, .ollama, .openAICompatible, .anthropic:
+        case .http, .apple:
             return await summarizeWithProviderSession(
                 request: request,
                 provider: provider,
@@ -531,30 +540,7 @@ extension InferenceRunner {
             let summary = try await inferenceSessions.withActiveLlmSession(
                 capability: .llm
             ) { session in
-                if let defaultSummarizer = self.defaultSummarizer {
-                    do {
-                        return try await defaultSummarizer.summarize(
-                            request: inferenceRequest,
-                            promptEnvelope: envelope
-                        )
-                    } catch is CancellationError {
-                        throw CancellationError()
-                    } catch {
-                        let metadata: Logger.Metadata = [
-                            "conversationId": .string(request.conversationId.uuidString),
-                            "providerKind": .string(provider.kind.rawValue),
-                            "error": .string(String(describing: error))
-                        ]
-                        self.logger.error(
-                            "Default summarizer failed; falling back to provider",
-                            metadata: metadata
-                        )
-                    }
-                }
-                return try await session.summarize(
-                    request: inferenceRequest,
-                    promptEnvelope: envelope
-                )
+                try await self.promptContext.summarize(inferenceRequest, envelope: envelope, session: session)
             }
             if isProviderFallback {
                 logger.info(
@@ -593,7 +579,10 @@ extension InferenceRunner {
         }
     }
 
-    private func makeSummarizerEnvelope(
+}
+
+extension StatelessPromptContext {
+    func makeSummarizerEnvelope(
         request: InferenceRequest,
         provider: ProviderSnapshot,
         dropLastHistoryEntry: Bool,
@@ -644,6 +633,9 @@ extension InferenceRunner {
         return (envelope, adjustedSnapshots)
     }
 
+}
+
+extension InferenceRunner {
     func makeSummarizerEnvelope(
         provider: ProviderSnapshot,
         systemPrompts: [PromptChunk],

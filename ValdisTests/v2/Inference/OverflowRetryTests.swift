@@ -72,7 +72,7 @@ final class OverflowRetryTests: XCTestCase {
             params: nil
         )
 
-        let systemPrompts = await runner.makeSystemPrompts(
+        let systemPrompts = await runner.promptContext.makeSystemPrompts(
             request: request,
             provider: provider,
             mode: .text,
@@ -83,7 +83,7 @@ final class OverflowRetryTests: XCTestCase {
             PromptChunk(role: .system, content: "APPLE_TEXT_PROMPT")
         ])
 
-        let instructions = await runner.makeInstructions(
+        let instructions = runner.promptContext.makeInstructions(
             systemPrompts: systemPrompts ?? [],
             summaryText: "SUMMARY_NEW"
         )
@@ -134,7 +134,7 @@ final class OverflowRetryTests: XCTestCase {
             params: nil
         )
 
-        let systemPrompts = await runner.makeSystemPrompts(
+        let systemPrompts = await runner.promptContext.makeSystemPrompts(
             request: request,
             provider: provider,
             mode: .text,
@@ -166,8 +166,8 @@ final class OverflowRetryTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
+            kind: .http,
+            label: "HTTP",
             baseURL: ""
         )
         let sessionState = SessionState(
@@ -184,7 +184,7 @@ final class OverflowRetryTests: XCTestCase {
             tools: [ClientToolRegistry.nearbyPlaces.definition(enabled: true)]
         )
 
-        let systemPrompts = await runner.makeSystemPrompts(
+        let systemPrompts = await runner.promptContext.makeSystemPrompts(
             request: request,
             provider: provider,
             mode: .text,
@@ -232,7 +232,7 @@ final class OverflowRetryTests: XCTestCase {
             state: .idle
         )
 
-        await runner.persistSummaryCheckpoint(
+        await runner.promptContext.persistSummaryCheckpoint(
             conversationId: conversationId,
             text: "  SUMMARY  "
         )
@@ -1440,7 +1440,6 @@ private actor CapturingEventEmitter: RealtimeEventEmitting {
         created.append(dto)
     }
     func sendMessageUpdated(_ dto: MessageDTO, conversationId: UUID) async throws {}
-    func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
     func sendError(appError: AppError, ws: WebSocket?, conversationId: UUID?, requestId: String?, fallbackDetails: [String: String]) async {}
@@ -1454,7 +1453,6 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
     func sendMessageIgnored(id: UUID) async {}
     func sendMessageCreated(_ dto: MessageDTO, conversationId: UUID) async throws {}
     func sendMessageUpdated(_ dto: MessageDTO, conversationId: UUID) async throws {}
-    func sendConversationStateChanged(_ dto: ConversationDTO) async {}
     func sendConversationDeleted(conversationId: UUID) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
     func sendError(appError: AppError, ws: WebSocket?, conversationId: UUID?, requestId: String?, fallbackDetails: [String: String]) async {}
@@ -1545,9 +1543,6 @@ private final class FakeOverflowCapability: StatefulToolLoopContinuingLlmCapabil
         _ = cancellation
     }
 
-    func unloadModel(_ modelID: String) async throws {
-        _ = modelID
-    }
 
     func ensureSession(
         conversationID: UUID,

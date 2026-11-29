@@ -21,22 +21,7 @@ struct CapabilitySetupView: View {
 
     var body: some View {
         let capabilityEntry = capabilityStore.state.entry(for: store.capability)
-        let visibleProviders = capabilityEntry.providers.filter(\.isVisibleInCapabilitySetup)
-        #if os(macOS)
-            let availableProviders: [ProviderSnapshot]
-            if store.capability == .llm {
-                let oMLXProviders = visibleProviders.filter {
-                    $0.params.openAICompatibleKind?.lowercased() == "openai-compatible"
-                }
-                availableProviders = oMLXProviders + visibleProviders.filter {
-                    $0.params.openAICompatibleKind?.lowercased() != "openai-compatible"
-                }
-            } else {
-                availableProviders = visibleProviders
-            }
-        #else
-            let availableProviders = visibleProviders
-        #endif
+        let availableProviders = capabilityEntry.providers
         let sessionState = sessionStateFeatureStore.state.sessionState(for: store.capability)
         let selectedProvider = availableProviders.first { $0.id == store.selectedProviderId }
         let visibleProviderKind = selectedProvider?.kind

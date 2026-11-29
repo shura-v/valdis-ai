@@ -170,12 +170,12 @@ private final class TestLogHandler: LogHandler, @unchecked Sendable {
         set { metadata[metadataKey] = newValue }
     }
 
-    func log(level: Logger.Level, message: Logger.Message, metadata: Logger.Metadata?, source: String, file: String, function: String, line: UInt) {
+    func log(event: LogEvent) {
         recorder.record(
             RecordedLogMessage(
-                level: level,
-                message: message.description,
-                metadata: metadata ?? self.metadata
+                level: event.level,
+                message: event.message.description,
+                metadata: event.metadata ?? self.metadata
             )
         )
     }

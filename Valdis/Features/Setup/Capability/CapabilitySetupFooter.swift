@@ -9,39 +9,10 @@ import SwiftUI
 struct CapabilitySetupFooter: View {
     let capability: Capability
     let providerKind: ProviderKind?
-    let provider: ProviderSnapshot?
     let systemSettingsClient: SystemSettingsClient
 
     var body: some View {
         switch (capability, providerKind) {
-        case (.llm, .ollama):
-            footerContainer {
-                SetupFooterText("Requires Ollama running locally or on your network.")
-                #if os(macOS)
-                    SetupFooterText("On this Mac: install and run Ollama, then press “Poke”.")
-                #endif
-                SetupFooterText("On another Mac/PC: keep Ollama running and enter its address here.")
-                SetupFooterText("Add a Bearer token if your server requires it.")
-                #if os(macOS)
-                    SetupFooterLink(
-                        title: "Download Ollama",
-                        url: URL(string: "https://ollama.com/download/mac")!
-                    )
-                #endif
-            }
-
-        case (.llm, .openAICompatible):
-            openAICompatibleFooter
-
-        case (.llm, .anthropic):
-            footerContainer {
-                SetupFooterText("Anthropic Claude is ready. Add your API key to start chatting.")
-                SetupFooterLink(
-                    title: "Get an Anthropic API key",
-                    url: URL(string: "https://platform.claude.com/settings/keys")!
-                )
-            }
-
         case (.llm, .serverBacked):
             footerContainer {
                 SetupFooterText(
@@ -51,30 +22,29 @@ struct CapabilitySetupFooter: View {
 
         case (.llm, .apple):
             footerContainer {
-                SetupFooterText("Apple Foundation Models support in Valdis is beta.")
-                SetupFooterText("Valdis is still taming the Apple llama 🦙🍏")
-                SetupFooterText("If you’re not sure, use Ollama or an API provider instead.")
+                SetupFooterText("On-device replies via Apple Foundation Models — works even offline.")
+                SetupFooterText("You can also use an HTTP connection.")
             }
 
         case (.stt, _):
             footerContainer {
                 SetupFooterText(
-                    "WhisperKit is an awesome open source library for on-device speech to text."
+                    "WhisperKit (part of Argmax OSS) is an awesome open source library for on-device speech to text."
                 )
                 SetupFooterLink(
-                    title: "Check out WhisperKit on GitHub",
-                    url: URL(string: "https://github.com/argmaxinc/WhisperKit")!
+                    title: "Check out Argmax OSS on GitHub",
+                    url: URL(string: "https://github.com/argmaxinc/argmax-oss-swift")!
                 )
             }
 
         case (.tts, .ttsKit):
             footerContainer {
                 SetupFooterText(
-                    "TTSKit is an awesome open source library for on-device text to speech."
+                    "TTSKit (part of Argmax OSS) is an awesome open source library for on-device text to speech."
                 )
                 SetupFooterLink(
-                    title: "Check out WhisperKit on GitHub",
-                    url: URL(string: "https://github.com/argmaxinc/WhisperKit")!
+                    title: "Check out Argmax OSS on GitHub",
+                    url: URL(string: "https://github.com/argmaxinc/argmax-oss-swift")!
                 )
             }
 
@@ -99,10 +69,7 @@ struct CapabilitySetupFooter: View {
 
     static func shouldShow(capability: Capability, providerKind: ProviderKind?) -> Bool {
         switch (capability, providerKind) {
-        case (.llm, .ollama),
-            (.llm, .openAICompatible),
-            (.llm, .anthropic),
-            (.llm, .serverBacked),
+        case (.llm, .serverBacked),
             (.llm, .apple),
             (.stt, _),
             (.tts, .apple),
@@ -110,53 +77,6 @@ struct CapabilitySetupFooter: View {
             return true
         default:
             return false
-        }
-    }
-
-    @ViewBuilder
-    private var openAICompatibleFooter: some View {
-        let kind = provider?.params.openAICompatibleKind?.lowercased()
-        footerContainer {
-            switch kind {
-            case "openrouter":
-                SetupFooterText("OpenRouter is ready. Just add your API key to start chatting.")
-                SetupFooterLink(
-                    title: "Get an OpenRouter API key",
-                    url: URL(string: "https://openrouter.ai")!
-                )
-            case "deepseek":
-                SetupFooterText("DeepSeek is ready. Add your API key to start chatting.")
-                SetupFooterLink(
-                    title: "Get a DeepSeek API key",
-                    url: URL(string: "https://platform.deepseek.com")!
-                )
-            case "openai":
-                SetupFooterText("OpenAI is ready. Just add your API key to start chatting.")
-                SetupFooterLink(
-                    title: "Get an OpenAI API key",
-                    url: URL(string: "https://platform.openai.com")!
-                )
-            case "openai-compatible":
-                SetupFooterText(
-                    "We recommend [oMLX](https://omlx.ai/) for model management. You can also use local OpenAI-compatible servers like [mlx-lm](https://machinelearning.apple.com/research/exploring-llms-mlx-m5) or [llama.cpp server](https://llama-cpp.com/getting-started/#how-to-install-llama-cpp-on-your-mac), or remote endpoints protected with a bearer token."
-                )
-            case "grok":
-                SetupFooterText("Grok is ready. Just add your API key to start chatting.")
-                SetupFooterLink(
-                    title: "Get an xAI API key",
-                    url: URL(string: "https://docs.x.ai/docs/tutorial")!
-                )
-            case "lmstudio":
-                SetupFooterText(
-                    "To let \(AppEnvironment.shared.appName) work with LM Studio, enable Local Server. [See the docs](https://lmstudio.ai/docs/developer/core/server#running-the-server)."
-                )
-                SetupFooterLink(
-                    title: "Download LM Studio",
-                    url: URL(string: "https://lmstudio.ai/download")!
-                )
-            default:
-                EmptyView()
-            }
         }
     }
 

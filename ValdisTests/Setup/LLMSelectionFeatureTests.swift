@@ -9,9 +9,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: instanceId,
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
+            kind: .http,
+            label: "Work",
+            baseURL: "https://work.test/v1",
             authKind: .none
         )
         let models = ["llama-3", "mixtral-8x7b"]
@@ -79,14 +79,67 @@ final class LLMSelectionFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testHttpInventoryNeedsExplicitModelSelection() async {
+        let provider = ProviderSnapshot(id: UUID(), capability: .llm, kind: .http, label: "",
+                                        baseURL: "https://fixture.test/v1", apiType: .responses)
+        let store = TestStore(initialState: LLMSelectionFeature.State(instanceId: provider.id, provider: provider)) {
+            LLMSelectionFeature()
+        }
+        let inventory = [CapabilityInventoryItem.llmModel(id: "listed-first")]
+        let session = SessionState(capability: .llm, provider: provider, phase: .connected, inventory: inventory)
+        await store.send(.sessionStateUpdated(session)) { $0.sessionState = session }
+        await store.receive(.response(.modelsLoaded(provider.id, .init(models: inventory)))) { $0.models = inventory }
+        await store.receive(.validateSelection)
+        await store.finish()
+        XCTAssertNil(store.state.selectedModel)
+        XCTAssertFalse(store.state.isSelectionValid)
+    }
+
+    func testEditingHttpEndpointKeepsModelAndDropsOldInventoryUntilNewSession() async {
+        let old = ProviderSnapshot(id: UUID(), capability: .llm, kind: .http, label: "Work",
+                                   baseURL: "https://fixture.test/v1", apiType: .completions)
+        var edited = old
+        edited.apiType = .responses
+        let inventory = [CapabilityInventoryItem.llmModel(id: "saved")]
+        let previous = SessionState(capability: .llm, provider: old, phase: .connected, inventory: inventory)
+        let selection = RoleSelectionRecord(capability: .llm, instanceId: old.id, resourceID: "saved", paramsJSON: Data(), updatedAt: .now)
+        let store = TestStore(initialState: LLMSelectionFeature.State(instanceId: old.id, provider: old,
+            sessionState: previous, models: inventory, selectedModel: "saved", isSelectionValid: true, lastPersistedModel: "saved")) {
+            LLMSelectionFeature()
+        }
+        await store.send(.capabilityEntryUpdated(.init(selection: selection, provider: edited, providers: [edited]))) {
+            $0.provider = edited
+            $0.models = []
+        }
+        await store.receive(.validateSelection)
+        await store.send(.sessionStateUpdated(previous))
+
+        let newModels = [CapabilityInventoryItem.llmModel(id: "other")]
+        let session = SessionState(capability: .llm, provider: edited, phase: .connected, inventory: newModels)
+        await store.send(.sessionStateUpdated(session)) { $0.sessionState = session }
+        await store.receive(.response(.modelsLoaded(old.id, .init(models: newModels)))) {
+            $0.models = newModels
+            $0.missingPreviouslySelectedModel = "saved"
+        }
+        await store.receive(.validateSelection)
+
+        var emptySession = session
+        emptySession.inventory = []
+        await store.send(.sessionStateUpdated(emptySession)) { $0.sessionState = emptySession }
+        await store.receive(.response(.modelsLoaded(old.id, .init(models: [])))) { $0.models = [] }
+        await store.receive(.validateSelection)
+        await store.finish()
+        XCTAssertEqual(store.state.selectedModel, "saved")
+    }
+
     func testSelectModelPersistsSelection() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
+            kind: .http,
+            label: "Work",
+            baseURL: "https://work.test/v1",
             authKind: .none
         )
         let models = ["llama-3", "mixtral-8x7b"]
@@ -213,55 +266,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertFalse(store.state.showsPromptControls)
     }
 
-    func testAppleLanguageMismatchMessageUsesSelectedModelMetadata() {
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .apple,
-            label: "Apple",
-            baseURL: ""
-        )
-
-        let state = LLMSelectionFeature.State(
-            provider: provider,
-            models: [
-                .llmModel(
-                    id: "apple-foundation",
-                    metadata: .init(
-                        supportedInputs: .unknown,
-                        supportedLanguages: ["en"]
-                    )
-                )
-            ],
-            languageCode: "zh",
-            selectedModel: "apple-foundation"
-        )
-
-        XCTAssertEqual(state.languageMismatchMessage, "Chinese is not supported for this model.")
-    }
-
-    func testAppleLanguageMismatchMessageIgnoresModelsWithoutLanguageMetadata() {
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .apple,
-            label: "Apple",
-            baseURL: ""
-        )
-
-        let state = LLMSelectionFeature.State(
-            provider: provider,
-            models: [
-                .llmModel(id: "apple-foundation", metadata: .unknown)
-            ],
-            languageCode: "zh",
-            selectedModel: "apple-foundation"
-        )
-
-        XCTAssertNil(state.languageMismatchMessage)
-    }
-
-    func testAppleSessionFailureStillSurfacesErrorWhenLanguageMismatchIsLocal() async {
+    func testAppleSessionFailureStillSurfacesError() async {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
             id: instanceId,
@@ -285,7 +290,6 @@ final class LLMSelectionFeatureTests: XCTestCase {
                 instanceId: instanceId,
                 provider: provider,
                 models: inventory,
-                languageCode: "zh",
                 selectedModel: "apple-foundation",
                 isLoading: true
             )
@@ -323,7 +327,6 @@ final class LLMSelectionFeatureTests: XCTestCase {
             state.isSelectionValid = true
         }
 
-        XCTAssertEqual(store.state.languageMismatchMessage, "Chinese is not supported for this model.")
         XCTAssertEqual(store.state.errorMessage, "Should be ignored")
     }
 
@@ -413,112 +416,44 @@ final class LLMSelectionFeatureTests: XCTestCase {
     }
 
     func testPromptTokensSliderPersistsParams() async throws {
-        let instanceId = UUID()
-        let provider = ProviderSnapshot(
-            id: instanceId,
-            capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
-            authKind: .none
-        )
-        let selectionRecorder = SelectionWriteRecorder()
-
-        let store = TestStore(
-            initialState: LLMSelectionFeature.State(
-                instanceId: instanceId,
-                provider: provider,
-                selectedModel: "llama",
-                isSelectionValid: true,
-                lastPersistedModel: "llama"
-            )
-        ) {
-            LLMSelectionFeature()
+        for output: Int? in [nil, 2_000] {
+            try await assertTokenCommit(from: LLMParams(maxOutputTokens: output), update: .updateMaxPromptTokens(8_192),
+                                        commit: .commitMaxPromptTokens, expected: LLMParams(maxPromptTokens: 8_000, maxOutputTokens: output))
         }
-        store.exhaustivity = .off
-
-        store.dependencies.storageClient = StorageClient(
-            selections: StorageSelectionClient(
-                apply: { write in
-                    await selectionRecorder.record(write)
-                },
-                snapshot: { _ in nil },
-                observe: { _, _ in AsyncStream { $0.finish() } }
-            ),
-            providerInstances: .unimplemented,
-            installables: .unimplemented,
-            conversations: .unimplemented,
-            lastResource: .init(snapshot: { _ in nil })
-        )
-
-        let expectedTokens = LLMSelectionFeature.sanitizeMaxPromptTokens(8_192)
-        await store.send(.updateMaxPromptTokens(expectedTokens)) { state in
-            state.params.maxPromptTokens = expectedTokens
-        }
-
-        await store.send(.commitMaxPromptTokens)
-        await store.finish()
-
-        let writes = await selectionRecorder.snapshot()
-        XCTAssertEqual(writes.count, 1)
-        let write = try XCTUnwrap(writes.first)
-        XCTAssertEqual(write.params, .llm(LLMParams(maxPromptTokens: expectedTokens)))
-        XCTAssertFalse(write.clearParams)
     }
 
     func testOutputTokensSliderPersistsParams() async throws {
-        let instanceId = UUID()
-        let provider = ProviderSnapshot(
-            id: instanceId,
-            capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
-            authKind: .none
-        )
-        let selectionRecorder = SelectionWriteRecorder()
-
-        var initialState = LLMSelectionFeature.State(
-            instanceId: instanceId,
-            provider: provider,
-            selectedModel: "llama",
-            isSelectionValid: true,
-            lastPersistedModel: "llama"
-        )
-        initialState.params = LLMParams(maxPromptTokens: LLMSelectionFeature.State.minPromptTokens)
-
-        let store = TestStore(initialState: initialState) {
-            LLMSelectionFeature()
+        for prompt: Int? in [nil, 8_000] {
+            try await assertTokenCommit(from: LLMParams(maxPromptTokens: prompt), update: .updateMaxOutputTokens(1_750),
+                                        commit: .commitMaxOutputTokens, expected: LLMParams(maxPromptTokens: prompt, maxOutputTokens: 1_750))
         }
-        store.exhaustivity = .off
+    }
 
-        store.dependencies.storageClient = StorageClient(
-            selections: StorageSelectionClient(
-                apply: { write in
-                    await selectionRecorder.record(write)
-                },
-                snapshot: { _ in nil },
-                observe: { _, _ in AsyncStream { $0.finish() } }
-            ),
-            providerInstances: .unimplemented,
-            installables: .unimplemented,
-            conversations: .unimplemented,
-            lastResource: .init(snapshot: { _ in nil })
-        )
-
-        let expectedTokens = 1_750
-        await store.send(.updateMaxOutputTokens(expectedTokens)) { state in
-            state.params.maxOutputTokens = expectedTokens
+    private func assertTokenCommit(from saved: LLMParams, update: LLMSelectionFeature.Action,
+                                   commit: LLMSelectionFeature.Action, expected: LLMParams) async throws {
+        let provider = ProviderSnapshot(id: UUID(), capability: .llm, kind: .http, label: "Work", baseURL: "https://work.test/v1")
+        let record = RoleSelectionRecord(capability: .llm, instanceId: provider.id, resourceID: "llama",
+                                         paramsJSON: try XCTUnwrap(saved.toData()), updatedAt: .now)
+        let recorder = SelectionWriteRecorder()
+        let store = TestStore(initialState: LLMSelectionFeature.State()) { LLMSelectionFeature() }
+        store.dependencies.storageClient = .testNoop
+        store.dependencies.storageClient.selections.apply = { await recorder.record($0) }
+        await store.send(.capabilityEntryUpdated(.init(selection: record, provider: provider, providers: [provider]))) {
+            $0.instanceId = provider.id
+            $0.provider = provider
+            $0.selectedModel = "llama"
+            $0.lastPersistedModel = "llama"
+            $0.isSelectionValid = true
+            $0.params = saved
         }
-
-        await store.send(.commitMaxOutputTokens)
+        await store.receive(.validateSelection)
+        await store.send(update) { $0.params = expected }
+        await store.send(commit)
         await store.finish()
 
-        let writes = await selectionRecorder.snapshot()
-        XCTAssertEqual(writes.count, 1)
-        let write = try XCTUnwrap(writes.first)
-        XCTAssertEqual(write.params, .llm(LLMParams(maxPromptTokens: LLMSelectionFeature.State.minPromptTokens, maxOutputTokens: expectedTokens)))
-        XCTAssertFalse(write.clearParams)
+        let writes = await recorder.snapshot()
+        XCTAssertEqual(writes.map(\.params), [.llm(expected)])
+        XCTAssertEqual(writes.map(\.clearParams), [false])
     }
 
     func testTemperatureSliderPersistsParams() async throws {
@@ -610,9 +545,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: instanceId,
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
+            kind: .http,
+            label: "Work",
+            baseURL: "https://work.test/v1",
             authKind: .none
         )
         var initialState = LLMSelectionFeature.State(
@@ -679,9 +614,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: instanceId,
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
+            kind: .http,
+            label: "Work",
+            baseURL: "https://work.test/v1",
             authKind: .none
         )
         let models = ["llama-3", "mixtral-8x7b"]
@@ -758,9 +693,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: instanceId,
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
+            kind: .http,
+            label: "Work",
+            baseURL: "https://work.test/v1",
             authKind: .none
         )
         let models = ["llama-3", "mixtral-8x7b"]
@@ -837,9 +772,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: instanceId,
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
+            kind: .http,
+            label: "Work",
+            baseURL: "https://work.test/v1",
             authKind: .none
         )
 
@@ -890,6 +825,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         await store.receive(.validateSelection) { state in
             state.isSelectionValid = true
         }
+        XCTAssertEqual(store.state.selectedModel, initialState.lastPersistedModel)
     }
 
     func testRefreshModelsTriggersCapabilityUpdate() async {
@@ -897,9 +833,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: instanceId,
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
+            kind: .http,
+            label: "Work",
+            baseURL: "https://work.test/v1",
             authKind: .none
         )
         let record = RoleSelectionRecord(
@@ -972,9 +908,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: instanceId,
             capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost:11434",
+            kind: .http,
+            label: "Work",
+            baseURL: "https://work.test/v1",
             authKind: .none
         )
         let record = RoleSelectionRecord(

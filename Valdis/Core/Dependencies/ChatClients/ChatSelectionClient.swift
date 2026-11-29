@@ -70,8 +70,9 @@ extension ChatSelectionClient {
             }
 
             let provider: ProviderSnapshot?
-            if let sessionProvider = state?.provider {
-                provider = sessionProvider
+            if let selectionSnapshot, let sessionProvider = state?.provider {
+                // While A retires, its session cannot serve B's model or history.
+                provider = sessionProvider.id == selectionSnapshot.instanceId ? sessionProvider : nil
             } else if let selectionSnapshot {
                 provider = await providerLookup(selectionSnapshot.instanceId)
             } else {

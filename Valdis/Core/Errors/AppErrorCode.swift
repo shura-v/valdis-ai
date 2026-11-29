@@ -102,6 +102,7 @@ enum AppErrorCode: Equatable, Sendable {
         case cancelled
         case invalidRequest = "invalid_request"
         case modelSelectionMissing = "model_selection_missing"
+        case conversationBeingDeleted = "conversation_being_deleted"
         case targetMessageNotFound = "target_message_not_found"
         case invalidMessageOperation = "invalid_message_operation"
         case messageConversationMismatch = "message_conversation_mismatch"
@@ -180,6 +181,7 @@ enum AppErrorCode: Equatable, Sendable {
     }
 
     enum Storage: String, Sendable {
+        case openFailed = "store_open_failed"
         case conversationListFailed = "conversation_list_failed"
         case conversationRenameFailed = "conversation_rename_failed"
         case conversationDeleteFailed = "conversation_delete_failed"
@@ -459,6 +461,8 @@ extension AppErrorCode {
             return "Request payload is invalid."
         case .inference(.modelSelectionMissing):
             return "No model is selected for this request."
+        case .inference(.conversationBeingDeleted):
+            return "This conversation is being deleted."
         case .inference(.targetMessageNotFound):
             return "The target message could not be found."
         case .inference(.invalidMessageOperation):
@@ -581,6 +585,8 @@ extension AppErrorCode {
             return "The MCP tool reported an error."
         case .mcp(.toolCallFailed):
             return "Couldn't call the MCP tool."
+        case .storage(.openFailed):
+            return "Valdis couldn't open its data store."
         case .storage(.conversationListFailed):
             return "Couldn't load the conversation list."
         case .storage(.conversationRenameFailed):
@@ -783,6 +789,8 @@ extension AppErrorCode {
             return "Review the request and try again."
         case .inference(.modelSelectionMissing):
             return "Choose a model and try again."
+        case .inference(.conversationBeingDeleted):
+            return "Choose another conversation or start a new one."
         case .inference(.targetMessageNotFound):
             return "Refresh the conversation and try again."
         case .inference(.invalidMessageOperation):
@@ -874,6 +882,8 @@ extension AppErrorCode {
             }
         case .storage:
             switch self {
+            case .storage(.openFailed):
+                return "Quit Valdis and keep a copy of your data before retrying or restoring a backup."
             case .storage(.conversationListFailed):
                 return "Refresh the conversation list and try again."
             case .storage(.conversationRenameFailed):

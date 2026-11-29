@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {"title": "Как чат запускает инференс", "quality_profile": "showcase", "viewBox": [1140, 490]},
+  "components": [
+    {"id": "client", "type": "frontend", "label": "Клиент", "sublabel": "iOS или macOS", "pos": [42, 50], "size": [156, 66]},
+    {"id": "routes", "type": "backend", "label": "RealtimeRoutes", "sublabel": "на сервере", "pos": [330, 50], "size": [180, 66]},
+    {"id": "chat", "type": "frontend", "label": "Локальный чат", "pos": [42, 204], "size": [156, 66]},
+    {"id": "facet", "type": "backend", "label": "LocalMessageFacet", "sublabel": "владелец разговора", "pos": [330, 204], "size": [180, 66]},
+    {"id": "runner", "type": "backend", "label": "InferenceRunner", "sublabel": "путь Apple", "pos": [620, 204], "size": [160, 66]},
+    {"id": "model", "type": "backend", "label": "AppleFoundation", "sublabel": "на устройстве", "pos": [900, 204], "size": [190, 66]},
+    {"id": "session", "type": "backend", "label": "LlmSession", "sublabel": "ProviderKind.http", "pos": [330, 355], "size": [180, 66]},
+    {"id": "sdk", "type": "backend", "label": "AnyLanguageModel", "sublabel": "генерация и раунды", "pos": [900, 355], "size": [190, 66]}
+  ],
+  "connections": [
+    {"from": "client", "to": "routes", "label": "WebSocket"},
+    {"from": "routes", "to": "facet", "fromSide": "bottom", "toSide": "top"},
+    {"from": "chat", "to": "facet"},
+    {"from": "facet", "to": "runner", "label": "Apple"},
+    {"from": "runner", "to": "model"},
+    {"from": "facet", "to": "session", "fromSide": "bottom", "toSide": "top", "label": "HTTP", "labelAt": [455, 312]},
+    {"from": "session", "to": "sdk", "label": "HttpLlmCapability"}
+  ],
+  "cards": [
+    {"dot": "cyan", "title": "Apple-путь", "items": ["LocalMessageFacet передаёт ход в InferenceRunner. AppleFoundationLlmCapability ведёт stateful-сессию на устройстве."]},
+    {"dot": "violet", "title": "Общий HTTP-путь", "items": ["LlmCapabilityFactory выбирает HttpLlmCapability для ProviderKind.http. StatelessPromptContext готовит контекст; SDK ведёт раунды, Valdis исполняет инструменты и сохраняет ответ."]}
+  ]
+}

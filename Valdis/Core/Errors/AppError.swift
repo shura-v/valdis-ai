@@ -61,7 +61,25 @@ struct AppError: Error, LocalizedError, Equatable, Sendable {
         }
 
         let nsError = error as NSError
-        let code = mapCode(from: nsError, context: context)
+        let description: String = {
+            if let localized = (error as? LocalizedError)?.errorDescription?.trimmingCharacters(in: .whitespacesAndNewlines),
+               localized.isEmpty == false {
+                return localized
+            }
+            if let explicit = nsError.userInfo[NSLocalizedDescriptionKey] as? String,
+               explicit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
+                return explicit
+            }
+            if error is DecodingError
+                || (type(of: error) is any CustomStringConvertible.Type && !(type(of: error) is NSError.Type)) {
+                let swiftDescription = String(describing: error).trimmingCharacters(in: .whitespacesAndNewlines)
+                if swiftDescription.isEmpty == false {
+                    return swiftDescription
+                }
+            }
+            return nsError.localizedDescription
+        }()
+        let code = mapCode(from: nsError, description: description, context: context)
         return AppError(
             code: code,
             context: context,
@@ -69,7 +87,7 @@ struct AppError: Error, LocalizedError, Equatable, Sendable {
             underlying: AppErrorUnderlying(
                 domain: nsError.domain,
                 code: nsError.code,
-                description: nsError.localizedDescription
+                description: description
             )
         )
     }

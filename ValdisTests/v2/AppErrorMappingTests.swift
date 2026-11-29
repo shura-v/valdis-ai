@@ -43,7 +43,7 @@ final class AppErrorMappingTests: XCTestCase {
 
         let payload = appError.realtimePayload(
             extraDetails: [
-                "providerKind": ProviderKind.ollama.rawValue,
+                "providerKind": ProviderKind.http.rawValue,
                 "connectionType": ConnectionType.http.rawValue
             ]
         )
@@ -52,7 +52,7 @@ final class AppErrorMappingTests: XCTestCase {
         XCTAssertEqual(payload.details["app_error_code"], "attachment.corruptImageInput")
         XCTAssertEqual(payload.details["attachment_id"], attachmentID.uuidString)
         XCTAssertEqual(payload.details["image_input_failure"], "encode_failed")
-        XCTAssertEqual(payload.details["providerKind"], ProviderKind.ollama.rawValue)
+        XCTAssertEqual(payload.details["providerKind"], ProviderKind.http.rawValue)
         XCTAssertEqual(payload.details["connectionType"], ConnectionType.http.rawValue)
     }
 
@@ -77,7 +77,7 @@ final class AppErrorMappingTests: XCTestCase {
 
         let payload = appError.realtimePayload(
             extraDetails: [
-                "providerKind": ProviderKind.openAICompatible.rawValue
+                "providerKind": ProviderKind.http.rawValue
             ]
         )
 
@@ -184,5 +184,31 @@ final class AppErrorMappingTests: XCTestCase {
         XCTAssertEqual(appError.context, .realtimeWebSocket)
         XCTAssertEqual(appError.details?.entries["payload_bytes"], "128")
         XCTAssertEqual(appError.underlying?.description, "Failed to decode event")
+    }
+
+    func testSwiftCustomStringConvertibleErrorPreservesDescriptionOverGenericNSErrorText() {
+        struct SampleTransportError: Error, CustomStringConvertible {
+            var description: String { "HTTPClientError.readTimeout" }
+        }
+
+        let appError = AppError.from(SampleTransportError())
+
+        XCTAssertEqual(appError.underlying?.description, "HTTPClientError.readTimeout")
+    }
+
+    func testAsyncHTTPClientErrorDescriptionMapsToNetworkAppErrorCodes() {
+        let timeout = AppError.mapCode(
+            from: NSError(domain: "AsyncHTTPClient.HTTPClientError", code: 1),
+            description: "HTTPClientError.readTimeout",
+            context: nil
+        )
+        let closed = AppError.mapCode(
+            from: NSError(domain: "AsyncHTTPClient.HTTPClientError", code: 1),
+            description: "HTTPClientError.remoteConnectionClosed",
+            context: nil
+        )
+
+        XCTAssertEqual(timeout, .network(.timedOut))
+        XCTAssertEqual(closed, .network(.connectionLost))
     }
 }

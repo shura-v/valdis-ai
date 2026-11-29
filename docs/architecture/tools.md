@@ -140,9 +140,10 @@ Responsibilities:
 - append tool results back to the provider in provider-native format;
 - continue the inference loop until terminal completion, cancellation, or failure.
 
-Current code anchor:
+Current code anchors:
 
-- [InferenceRunner+ToolLoop.swift](/Users/super/git/valdis-swift/Valdis/Core/v2/Inference/InferenceRunner+ToolLoop.swift)
+- [HttpLlmCapability+Session.swift](../../Valdis/Core/v2/Capabilities/HttpLlmCapability+Session.swift) and [HttpLlmToolDelegate.swift](../../Valdis/Core/v2/Capabilities/HttpLlmToolDelegate.swift) — for `.http`, tool loops run inside `HttpLlmCapability.complete(_:executeTool:)` via `AnyLanguageModel` and `HttpLlmToolDelegate`, calling into `ConversationToolExecution` / `ToolExecutorClient`.
+- [InferenceRunner+ToolLoop.swift](../../Valdis/Core/v2/Inference/InferenceRunner+ToolLoop.swift) — remains for `.apple` and legacy runner tool-loop paths.
 
 Actual tools are just business implementations. They validate input, call platform APIs, map failures into `AppError`, and produce structured results.
 
@@ -168,7 +169,8 @@ In practice there are two execution paths.
 
 ### Local Path
 
-- `InferenceRunner` calls the local executor directly.
+- For `.http`, `LocalMessageFacet+Http` passes a tool closure into `HttpLlmCapability.complete(_:executeTool:)`, where `AnyLanguageModel` + `HttpLlmToolDelegate` invoke `ConversationToolExecution` (`ToolExecutorClient`).
+- For `.apple` (and legacy runner paths), `InferenceRunner` calls `ConversationToolExecution` (`ToolExecutorClient`) directly.
 - No distributed broker is involved.
 - Device-context tools run on the same runtime that owns the conversation.
 
@@ -314,8 +316,10 @@ These are the intended owners in the current architecture:
   client-side lifecycle owner for advertised snapshot and inbound distributed execution
 - `ClientToolExecutionBroker`
   host-side distributed execution broker
+- `HttpLlmCapability` / `HttpLlmToolDelegate`
+  `.http` `AnyLanguageModel` tool loop calling `ConversationToolExecution` / `ToolExecutorClient`
 - `InferenceRunner`
-  provider step, tool loop, append-back, continuation
+  `.apple` / legacy runner step, tool loop, append-back, continuation
 - concrete tools
   business logic only
 

@@ -23,7 +23,6 @@ struct StorageProviderInstanceEdit: Equatable, Sendable {
     var authKind: AuthKind? = nil
     var secret: String?
     var secretSynchronizable: Bool?
-    var params: ProviderInstanceParams?
 }
 
 extension StorageProviderInstancesClient {
@@ -38,8 +37,7 @@ extension StorageProviderInstancesClient {
                     baseURL: edit.baseURL,
                     authKind: edit.authKind,
                     secret: edit.secret,
-                    secretSynchronizable: edit.secretSynchronizable,
-                    params: edit.params
+                    secretSynchronizable: edit.secretSynchronizable
                 )
             },
             snapshot: { id in

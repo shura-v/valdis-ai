@@ -3,7 +3,7 @@ import Vapor
 @testable import Valdis
 
 extension LocalMessageFacetTests {
-    func testSubmitCreatesConversationAndRunsInference() async throws {
+    func testAppleSubmitCreatesConversationAndRunsInference() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
         let messageRepo = storage.messages
@@ -60,42 +60,29 @@ extension LocalMessageFacetTests {
         XCTAssertTrue(states.contains { $0.state == .streaming })
     }
 
-    func testSubmitCreatesConversationAndRunsInferenceForAppleProvider() async throws {
+    func testRequestForPreviousConfigurationCannotUseEditedHttpInstance() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
-        let conversationRepo = storage.conversations
-        let messageRepo = storage.messages
-        let eventEmitter = TestEventEmitter()
-        let runner = InferenceRunnerStub()
-        let runtimeStore = ConversationRuntimeStore()
-        let provider = makeProviderSnapshot(kind: .apple, baseURL: "")
-        let session = makeSessionState(provider: provider)
+        var provider = makeProviderSnapshot(kind: .http)
+        provider.apiType = .completions
+        let previous = makeSessionState(provider: provider)
+        provider.apiType = .responses
         let facet = LocalMessageFacet(
-            conversationRepo: conversationRepo,
-            messageRepo: messageRepo,
-            inferenceRunner: runner,
-            eventEmitter: eventEmitter,
-            runtimeStore: runtimeStore,
-            dateProvider: DateProvider(now: { localFacetFixedDate }),
-            inferenceSessions: makeInferenceSessionsStub(session: session),
+            conversationRepo: storage.conversations, messageRepo: storage.messages,
+            inferenceRunner: InferenceRunnerStub(), eventEmitter: TestEventEmitter(),
+            runtimeStore: ConversationRuntimeStore(), dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: makeSessionState(provider: provider)),
             locationAuthorization: .testValue
         )
 
-        let conversationID = UUID()
-        let messageID = UUID()
         let request = LocalMessageRequest(
-            session: session,
-            conversationID: conversationID,
-            items: [.init(text: "Hello", id: messageID)],
-            model: ProviderDefaults.LLM.Apple.defaultModelID,
-            params: nil,
-            source: .ui
+            session: previous, conversationID: UUID(), items: [], model: "previous-model", params: nil, source: .ui
         )
-
-        try await facet.submit(request)
-
-        let recorded = await runner.recordedRequests()
-        XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.session.provider?.kind, .apple)
+        do {
+            try await facet.startResponse(request)
+            XCTFail("Expected a stale HTTP configuration to be rejected")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, .provider(.unavailable))
+        }
     }
 
     func testSubmitPropagatesPromptMode() async throws {
@@ -655,7 +642,7 @@ extension LocalMessageFacetTests {
         XCTAssertEqual(updated?.attachmentIDs, [attachmentID])
     }
 
-    func testSubmitAcceptsServerBackedProvider() async throws {
+    func testLocalSubmitRejectsServerBackedProvider() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let provider = makeProviderSnapshot(
             kind: .serverBacked,

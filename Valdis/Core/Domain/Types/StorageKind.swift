@@ -10,7 +10,7 @@ enum StorageKind: String, Codable, Hashable, Sendable, CaseIterable {
     case appSupport
     /// На устройстве, но вне твоего sandbox (системные ресурсы / Apple TTS)
     case system
-    /// Локально, но менеджит другой провайдер (например, Ollama со своей папкой)
+    /// Локальный ресурс хранит и обслуживает провайдер.
     case providerLocal
     /// Поставляется в бандле (read-only)
     case bundled

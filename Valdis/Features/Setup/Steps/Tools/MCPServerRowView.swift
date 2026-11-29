@@ -5,9 +5,9 @@ struct MCPServerRowView: View {
     let row: MCPToolSourceRow
     /// The row's tools with their availability; computed across all rows of the catalog.
     let tools: [MCPToolEntry]
-    let setEnabled: (Bool) -> Void
-    let signIn: () -> Void
-    let signOut: () -> Void
+    let setEnabled: @MainActor (Bool) -> Void
+    let signIn: @MainActor () -> Void
+    let signOut: @MainActor () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {

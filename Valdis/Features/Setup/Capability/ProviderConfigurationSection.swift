@@ -51,7 +51,6 @@ struct ProviderConfigurationSection: View {
                         footer: CapabilitySetupFooter(
                             capability: capability,
                             providerKind: visibleProviderKind,
-                            provider: selectedProvider,
                             systemSettingsClient: systemSettingsClient
                         )
                     ) {
@@ -78,19 +77,25 @@ struct ProviderConfigurationContent: View {
             }
             .frame(maxWidth: .infinity, alignment: .center)
 
-        case .ollama:
-            if let providerStore = modeStore.scope(state: \.ollama, action: \.ollama) {
-                OllamaSetupView(store: providerStore, sessionState: sessionState)
+        case .http(let id):
+            let entry = store.capabilityEntry
+            if entry.selection?.instanceId == id, let model = entry.selection?.resourceID.nonEmpty {
+                LabeledContent("Selected model", value: model)
             }
-
-        case .openAICompatible:
-            if let providerStore = modeStore.scope(state: \.openAICompatible, action: \.openAICompatible) {
-                OpenAICompatibleSetupView(store: providerStore, sessionState: sessionState)
-            }
-
-        case .anthropic:
-            if let providerStore = modeStore.scope(state: \.anthropic, action: \.anthropic) {
-                AnthropicSetupView(store: providerStore, sessionState: sessionState)
+            let session = entry.provider?.matchesSetupSession(sessionState?.provider) == true && entry.provider?.id == id
+                ? sessionState : nil
+            switch session?.phase {
+            case .connected:
+                Label("Connected", systemImage: "checkmark.circle")
+            case .connecting, .disconnecting:
+                ProgressView("Updating connection…")
+            case .failed:
+                Label(session?.failure?.displayMessage ?? "Connection failed", systemImage: "exclamationmark.triangle")
+                    .help(session?.failure?.appError?.debugDetails ?? "")
+                Button("Retry") { store.send(.retryHttpConnection) }
+            case .idle, .noop, nil:
+                Button("Load Models") { store.send(.retryHttpConnection) }
+                    .disabled(entry.selection?.instanceId != id)
             }
 
         case .serverBacked:

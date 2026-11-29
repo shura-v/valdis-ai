@@ -1,6 +1,6 @@
 import Foundation
 
-extension InferenceRunner {
+extension StatelessPromptContext {
     func latestUserChunk(from history: [MessageSnapshot]) -> PromptChunk? {
         guard let latest = history.last(where: { $0.role == .user }) else { return nil }
         let trimmed = latest.text.trimmingCharacters(in: .whitespacesAndNewlines)

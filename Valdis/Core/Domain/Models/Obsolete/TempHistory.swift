@@ -1,22 +1,7 @@
 import Foundation
 import SwiftData
 
-// Historical temp-history models kept only for legacy schema identity in V1/V2.
-@Model
-final class TempMessage {
-    var id: UUID = IdGenerator.null
-    var conversationId: UUID = IdGenerator.null
-    var roleRaw: String = MessageRole.user.rawValue
-    var originRaw: String = MessageOrigin.text.rawValue
-    var text: String = ""
-    var createdAt: Date = Date()
-    var updatedAt: Date = Date()
-    var isAcknowledged: Bool = false
-    var metadataJSON: Data = Data()
-
-    init() {}
-}
-
+// V1 and V2 register this top-level type in their historical schemas.
 @Model
 final class TempConversation {
     var id: UUID = IdGenerator.null

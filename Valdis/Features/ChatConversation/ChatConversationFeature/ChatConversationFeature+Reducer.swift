@@ -98,17 +98,24 @@ extension ChatConversationFeature {
                 )
                 switch validation {
                 case .accepted:
-                    await send(._sendTextValidated(normalized))
+                    // Token counting can suspend across a provider switch. Confirm the route before clearing the draft.
+                    let current = await chatSelection.llmContext()
+                    guard let provider = current.provider, provider == selectionContext.provider else {
+                        let error = AppError.llmProviderUnavailable(capability: .llm)
+                        await send(._sendTextValidationFailed(error.userFacingMessage, appError: error))
+                        return
+                    }
+                    await send(._sendTextValidated(normalized, provider: provider, selection: current.selection))
                 case let .rejected(message):
                     await send(._sendTextValidationFailed(message))
                 }
             }
 
-        case let ._sendTextValidationFailed(message):
+        case let ._sendTextValidationFailed(message, appError):
             state.sendValidationState = .rejected
             state.pendingSendAttachmentIDs = []
             state.presentedError = message
-            state.presentedAppError = nil
+            state.presentedAppError = appError
             return .none
 
         case .updateDraft,
@@ -150,6 +157,7 @@ extension ChatConversationFeature {
                 chatSelection,
                 normalized,
                 attachmentIDs,
+                expectedProvider = state.provider,
                 promptMode,
                 promptTemplates,
                 tokenCounter,
@@ -164,30 +172,44 @@ extension ChatConversationFeature {
                         useServerInferenceSettings: settingsStore.useMacInferenceSettingsForServerBacked
                     )
                 }
-                let usesHostPrompt =
-                    selectionContext.provider?.conversationAuthority.isServerBacked == true
+                let usesServerSettings = selectionContext.provider?.conversationAuthority.isServerBacked == true
                     && appSettingsSnapshot.useServerInferenceSettings
-                let globalSystemPromptForValidation = usesHostPrompt
-                    ? nil
-                    : appSettingsSnapshot.globalSystemPrompt
-                let validationPrompt = globalSystemPromptForValidation ?? ""
                 let validation = await validateUserMessage(
                     normalized,
                     promptMode: promptMode,
                     selectionContext: selectionContext,
                     promptOrchestrator: orchestrator,
                     tokenCounter: tokenCounter,
-                    globalSystemPrompt: validationPrompt
+                    globalSystemPrompt: usesServerSettings ? "" : appSettingsSnapshot.globalSystemPrompt
                 )
                 switch validation {
                 case .accepted:
-                    await send(._editValidated(text: normalized, attachmentIDs: attachmentIDs))
+                    let current = await chatSelection.llmContext()
+                    guard let provider = current.provider,
+                          provider == selectionContext.provider, provider == expectedProvider else {
+                        let error = AppError.llmProviderUnavailable(capability: .llm)
+                        await send(._editValidationFailed(error.userFacingMessage, appError: error))
+                        return
+                    }
+                    // A nil override delegates model selection to the server for this edit.
+                    let selection = usesServerSettings ? nil : current.selection
+                    guard usesServerSettings || selection?.resourceID.nonBlank != nil else {
+                        let error = AppError(code: .inference(.modelSelectionMissing))
+                        await send(._editValidationFailed(error.userFacingMessage, appError: error))
+                        return
+                    }
+                    await send(._editValidated(
+                        text: normalized,
+                        attachmentIDs: attachmentIDs,
+                        provider: provider,
+                        selection: selection
+                    ))
                 case let .rejected(message):
                     await send(._editValidationFailed(message))
                 }
             }
 
-        case let ._sendTextValidated(normalized):
+        case let ._sendTextValidated(normalized, provider, selection):
             state.presentedError = nil
             state.presentedAppError = nil
             state.sendValidationState = .accepted
@@ -219,7 +241,7 @@ extension ChatConversationFeature {
             let messageId = uuid.next()
             let now = date()
 
-            if state.provider?.conversationAuthority == .remote {
+            if provider.conversationAuthority == .remote {
                 state.isSending = true
             }
 
@@ -232,7 +254,6 @@ extension ChatConversationFeature {
             effects.append(
                 .run { [
                     chatSettings,
-                    chatSelection,
                     capabilitySessions,
                     capabilityStore,
                     localMessageFacet,
@@ -248,7 +269,7 @@ extension ChatConversationFeature {
                     appSettings
                 ] send in
                     sendLogger.info(
-                        "stage_temp_message_enqueued",
+                        "message_submission_started",
                         metadata: sendMetadata(
                             conversationId: resolvedConversationID,
                             extra: [
@@ -261,13 +282,6 @@ extension ChatConversationFeature {
                         await chatSettings.setActiveConversationId(createdConversationID)
                     }
 
-                    let selectionContext = await chatSelection.llmContext()
-                    guard let provider = selectionContext.provider else {
-                        await send(._localOperationFailed(AppError.llmProviderUnavailable(capability: .llm)))
-                        return
-                    }
-
-                    let selection = selectionContext.selection
                     let globalSystemPrompt = await MainActor.run {
                         appSettings().globalSystemPrompt
                     }
@@ -369,7 +383,8 @@ extension ChatConversationFeature {
                         responseID: responseID,
                         promptMode: promptMode,
                         voiceGenderHint: voiceGenderHint,
-                        globalSystemPrompt: globalSystemPrompt
+                        globalSystemPrompt: globalSystemPrompt,
+                        expectedProvider: provider
                     )
 
                     do {
@@ -399,7 +414,8 @@ extension ChatConversationFeature {
                             responseID: responseID,
                             promptMode: promptMode,
                             voiceGenderHint: voiceGenderHint,
-                            globalSystemPrompt: globalSystemPrompt
+                            globalSystemPrompt: globalSystemPrompt,
+                            expectedProvider: provider
                         )
                         try await localMessageFacet.startResponse(responseRequest)
                         sendLogger.info(
@@ -424,23 +440,25 @@ extension ChatConversationFeature {
 
             return .merge(effects)
 
-        case let ._editValidationFailed(message):
+        case let ._editValidationFailed(message, appError):
             state.editSubmissionPhase = .idle
             state.presentedError = message
-            state.presentedAppError = nil
+            state.presentedAppError = appError
             return .none
 
-        case let ._editValidated(normalized, attachmentIDs):
+        case let ._editValidated(normalized, attachmentIDs, provider, selection):
             guard let editingMessage = state.editingMessage else {
                 state.editSubmissionPhase = .idle
                 return .none
             }
+            guard provider == state.provider else {
+                let error = AppError.llmProviderUnavailable(capability: .llm)
+                return .send(._editValidationFailed(error.userFacingMessage, appError: error))
+            }
             let conversationId = editingMessage.conversationId
             let messageId = editingMessage.messageId
-            state.editingMessage = nil
+            if provider.conversationAuthority.isServerBacked { state.editingMessage = nil }
             state.editSubmissionPhase = .requestInFlight
-            let providerSnapshot = state.provider
-            let isServerBacked = providerSnapshot?.conversationAuthority.isServerBacked ?? false
             let requestId = uuid.next()
             let promptMode = state.promptMode
             state.presentedError = nil
@@ -451,17 +469,31 @@ extension ChatConversationFeature {
                 conversationId,
                 messageId,
                 normalized,
-                isServerBacked,
                 requestId,
                 localMessageFacet,
-                chatSelection,
                 capabilitySessions,
                 capabilityStore,
                 uuid,
                 promptMode,
-                providerSnapshot,
                 appSettings
             ] send in
+                if !provider.conversationAuthority.isServerBacked {
+                    do {
+                        try await localMessageFacet.edit(LocalMessageEditRequest(
+                            conversationID: conversationId,
+                            messageID: messageId,
+                            text: normalized,
+                            attachmentIDs: attachmentIDs,
+                            requestID: requestId,
+                            expectedProvider: provider
+                        ))
+                    } catch {
+                        let appError = AppError.from(error)
+                        await send(._editValidationFailed(appError.userFacingMessage, appError: appError))
+                        return
+                    }
+                    await send(._localEditAccepted)
+                }
                 let voiceGenderHint = await resolveVoiceGenderHint(
                     capabilityStore: capabilityStore,
                     capabilitySessions: capabilitySessions
@@ -469,30 +501,13 @@ extension ChatConversationFeature {
                 let globalSystemPrompt = await MainActor.run {
                     appSettings().globalSystemPrompt
                 }
-                if isServerBacked {
+                if provider.conversationAuthority.isServerBacked {
                     do {
-                        let selectionContext = await chatSelection.llmContext()
-                        guard let provider = selectionContext.provider else {
-                            await send(._editRequestFailed("Provider unavailable"))
-                            return
-                        }
-                        guard providerSnapshot?.id == provider.id else {
-                            await send(._editRequestFailed("Provider changed"))
-                            return
-                        }
-                        let useMacInferenceSettings = await MainActor.run {
-                            usesMacInferenceSettingsForServerBacked()
-                        }
                         let overrides = serverBackedInferenceOverrides(
-                            selection: selectionContext.selection,
-                            useMacInferenceSettings: useMacInferenceSettings,
+                            selection: selection,
+                            useMacInferenceSettings: selection == nil,
                             globalSystemPrompt: globalSystemPrompt
                         )
-                        if useMacInferenceSettings == false,
-                           overrides.model == nil {
-                            await send(._editRequestFailed("Missing model selection"))
-                            return
-                        }
                         let languageCode = await MainActor.run {
                             appSettings().languageCode
                         }
@@ -523,44 +538,6 @@ extension ChatConversationFeature {
                     return
                 }
 
-                do {
-                    let editRequest = LocalMessageEditRequest(
-                        conversationID: conversationId,
-                        messageID: messageId,
-                        text: normalized,
-                        attachmentIDs: attachmentIDs,
-                        requestID: requestId
-                    )
-                    try await localMessageFacet.edit(editRequest)
-                } catch {
-                    await send(._editRequestFailed(userFacingErrorMessage(error)))
-                    return
-                }
-
-                let selectionContext = await chatSelection.llmContext()
-                guard let provider = selectionContext.provider else {
-                    sendLogger.error(
-                        "local_edit_missing_provider",
-                        metadata: sendMetadata(
-                            conversationId: conversationId,
-                            extra: ["message_id": .string(messageId.uuidString.lowercased())]
-                        )
-                    )
-                    await send(._editRequestFailed("Provider unavailable"))
-                    return
-                }
-                guard providerSnapshot?.id == provider.id else {
-                    sendLogger.error(
-                        "local_edit_provider_changed",
-                        metadata: sendMetadata(
-                            conversationId: conversationId,
-                            extra: ["message_id": .string(messageId.uuidString.lowercased())]
-                        )
-                    )
-                    await send(._editRequestFailed("Provider changed"))
-                    return
-                }
-                let selection = selectionContext.selection
                 let responseRequest = LocalMessageRequest(
                     conversationID: conversationId,
                     items: [],
@@ -572,7 +549,8 @@ extension ChatConversationFeature {
                     responseID: uuid.next(),
                     promptMode: promptMode,
                     voiceGenderHint: voiceGenderHint,
-                    globalSystemPrompt: globalSystemPrompt
+                    globalSystemPrompt: globalSystemPrompt,
+                    expectedProvider: provider
                 )
                 do {
                     try await localMessageFacet.startResponse(responseRequest)
@@ -592,6 +570,10 @@ extension ChatConversationFeature {
                 }
                 await send(._editRequestSucceeded)
             }
+
+        case ._localEditAccepted:
+            state.editingMessage = nil
+            return .none
 
         case ._editRequestSucceeded:
             state.editingMessage = nil
@@ -962,8 +944,7 @@ private extension ChatConversationFeature {
         tokenCounter: TokenCounterClient,
         globalSystemPrompt: String
     ) async -> SendValidationResult {
-        guard let provider = selectionContext.provider else { return .accepted }
-        guard provider.kind == .ollama else { return .accepted }
+        guard selectionContext.provider?.kind == .http else { return .accepted }
 
         let params = selectionContext.selection?.params
         guard let promptTokenLimit = promptOrchestrator.resolvedMaxPromptTokens(

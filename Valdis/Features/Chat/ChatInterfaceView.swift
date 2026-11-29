@@ -38,6 +38,8 @@ struct ChatInterfaceView: View {
         return VStack(spacing: 12) {
             if let conversationId = activeConversationId {
                 let errorMessage = conversationStore.presentedError
+                let presentedAppError = conversationStore.presentedAppError
+                let activeProvider = conversationStore.sessionState?.provider
                 let isAwaitingResponse = {
                     let state = conversationStore.state
                     guard state.activeConversationId == conversationId else { return false }
@@ -60,6 +62,8 @@ struct ChatInterfaceView: View {
                     ChatConversationTCARenderer(
                         conversationId: conversationId,
                         errorMessage: errorMessage,
+                        presentedAppError: presentedAppError,
+                        provider: activeProvider,
                         isAwaitingResponse: isAwaitingResponse,
                         isSessionConnected: isSessionConnected,
                         availableWidth: geometry.size.width,
@@ -145,7 +149,7 @@ struct ChatInterfaceView: View {
                 onToggleMute: { store.send(.togglePauseTapped) }
             )
             #if os(iOS)
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea(.container, edges: .bottom)
             #endif
             .fixedSize(horizontal: false, vertical: true)
         }

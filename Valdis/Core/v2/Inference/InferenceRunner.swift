@@ -2,7 +2,7 @@ import Foundation
 import Logging
 
 protocol InferenceRunning: Sendable {
-    func run(_ request: InferenceRequest) async throws
+    func run(_ request: InferenceRequest, lifecycleHandler: (any InferenceResponseLifecycleHandling)?) async throws
     func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent>
 }
 
@@ -162,14 +162,16 @@ actor InferenceRunner: InferenceRunning {
         )
     }
 
-    func run(_ request: InferenceRequest) async throws {
-        let context = try await prepareExecutionContext(for: request)
-        let events = await startEventStream(for: request, context: context)
-        await responseLifecycleHandler.consume(
-            events: events,
-            request: request,
-            responseId: context.responseId
-        )
+    func run(_ request: InferenceRequest, lifecycleHandler: (any InferenceResponseLifecycleHandling)? = nil) async throws {
+        let context = try prepareExecutionContext(for: request)
+        let (events, producer) = try await startEventStream(for: request, context: context)
+        await withTaskCancellationHandler {
+            await (lifecycleHandler ?? responseLifecycleHandler).consume(events: events, request: request, responseId: context.responseId)
+            // A cancelled reader can finish before an in-flight checkpoint write or publication.
+            await producer.value
+        } onCancel: {
+            producer.cancel()
+        }
     }
 }
 
@@ -214,11 +216,11 @@ extension InferenceRunner {
     }
 
     func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
-        let context = try await prepareExecutionContext(for: request)
-        return await startEventStream(for: request, context: context)
+        let context = try prepareExecutionContext(for: request)
+        return try await startEventStream(for: request, context: context).events
     }
 
-    func prepareExecutionContext(for request: InferenceRequest) async throws -> ExecutionContext {
+    func prepareExecutionContext(for request: InferenceRequest) throws -> ExecutionContext {
         let currentState = request.session
         guard currentState.provider != nil else {
             logger.error(
@@ -238,13 +240,6 @@ extension InferenceRunner {
         let requestId = request.requestID ?? responseId
         let replyToMessageID = request.replyToMessageID ?? requestId
         let promptAssemblyMode = promptAssemblyMode(for: currentState)
-        await runtimeStore.cancelInference(conversationId: request.conversationId)
-        await runtimeStore.setActive(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId,
-            responseID: responseId
-        )
-
         return ExecutionContext(
             currentState: currentState,
             inferenceId: inferenceId,
@@ -255,15 +250,20 @@ extension InferenceRunner {
         )
     }
 
-    func startEventStream(
+    private func startEventStream(
         for request: InferenceRequest,
         context: ExecutionContext
-    ) async -> AsyncStream<InferenceEvent> {
+    ) async throws -> (events: AsyncStream<InferenceEvent>, producer: Task<Void, Never>) {
         let pair = AsyncStream<InferenceEvent>.makeStream(bufferingPolicy: .unbounded)
-        let inferenceTask = Task<Void, Never> {
+        let inferenceTask = try await runtimeStore.startInference(
+            conversationId: request.conversationId,
+            inferenceId: context.inferenceId,
+            responseID: context.responseId
+        ) {
             defer { pair.continuation.finish() }
 
             do {
+                try Task.checkCancellation()
                 let events = try await self.runMode(
                     mode: context.promptAssemblyMode,
                     request: request,
@@ -305,7 +305,7 @@ extension InferenceRunner {
                                 )
                                 pair.continuation.yield(
                                     .failed(
-                                        failurePayload(
+                                        self.failurePayload(
                                             conversationId: request.conversationId,
                                             responseId: context.responseId,
                                             error: AppError(code: .inference(.streamEndedEarly))
@@ -361,7 +361,7 @@ extension InferenceRunner {
                 )
                 pair.continuation.yield(
                     .failed(
-                        failurePayload(
+                        self.failurePayload(
                             conversationId: request.conversationId,
                             responseId: context.responseId,
                             error: AppError(code: .inference(.streamEndedEarly))
@@ -397,7 +397,7 @@ extension InferenceRunner {
                         )
                         pair.continuation.yield(
                             .failed(
-                                failurePayload(
+                                self.failurePayload(
                                     conversationId: request.conversationId,
                                     responseId: context.responseId,
                                     error: AppError(code: .inference(.streamEndedEarly))
@@ -424,7 +424,7 @@ extension InferenceRunner {
                 )
                 pair.continuation.yield(
                     .failed(
-                        failurePayload(
+                        self.failurePayload(
                             conversationId: request.conversationId,
                             responseId: context.responseId,
                             error: LlmOverflowError.contextWindowExceeded
@@ -445,7 +445,7 @@ extension InferenceRunner {
                 )
                 pair.continuation.yield(
                     .cancelled(
-                        cancelledPayload(
+                        self.cancelledPayload(
                             conversationId: request.conversationId,
                             responseId: context.responseId
                         )
@@ -465,7 +465,7 @@ extension InferenceRunner {
                 )
                 pair.continuation.yield(
                     .failed(
-                        failurePayload(
+                        self.failurePayload(
                             conversationId: request.conversationId,
                             responseId: context.responseId,
                             error: error
@@ -475,29 +475,19 @@ extension InferenceRunner {
             }
         }
 
-        let attached = await runtimeStore.attachTask(
-            conversationId: request.conversationId,
-            inferenceId: context.inferenceId,
-            task: inferenceTask
-        )
-        if attached == false {
-            inferenceTask.cancel()
-            pair.continuation.finish()
-        }
-
         pair.continuation.onTermination = { _ in
             inferenceTask.cancel()
         }
 
-        return pair.stream
+        return (pair.stream, inferenceTask)
     }
 
-    func failurePayload(
+    private nonisolated func failurePayload(
         conversationId: UUID,
         responseId: UUID,
         error: Error
     ) -> ConversationResponseFailedEvent {
-        let appError = inferenceAppError(from: error)
+        let appError = AppError.from(error)
         return ConversationResponseFailedEvent(
             conversationID: conversationId,
             responseID: responseId,
@@ -509,7 +499,7 @@ extension InferenceRunner {
         )
     }
 
-    func cancelledPayload(
+    private nonisolated func cancelledPayload(
         conversationId: UUID,
         responseId: UUID
     ) -> ConversationResponseCancelledEvent {
@@ -520,11 +510,7 @@ extension InferenceRunner {
         )
     }
 
-    func inferenceAppError(from error: Error) -> AppError {
-        return AppError.from(error)
-    }
-
-    func inferenceErrorDetails(
+    private nonisolated func inferenceErrorDetails(
         from error: Error,
         appError: AppError
     ) -> [String: String] {
@@ -560,7 +546,7 @@ extension InferenceRunner {
         guard let config = promptConfigResolver(request.session.provider, request.params) else {
             return nil
         }
-        let language = await resolvedPromptLanguage(for: request)
+        let language = await promptContext.resolvedPromptLanguage(for: request)
         return await promptOrchestrator.makeEnvelope(
             mode: mode,
             language: language,
@@ -570,13 +556,6 @@ extension InferenceRunner {
             config: config,
             provider: request.session.provider
         )
-    }
-
-    func resolvedPromptLanguage(for request: InferenceRequest) async -> String {
-        if let languageCode = request.languageCode?.nonEmpty {
-            return languageCode
-        }
-        return await languageResolver()
     }
 
     func promptAssemblyMode(for session: SessionState) -> PromptAssemblyMode {

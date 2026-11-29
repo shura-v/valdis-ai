@@ -21,7 +21,7 @@ func enabledToolPromptInstructions(
     return [toolUsagePolicyPrompt] + specificInstructions
 }
 
-extension InferenceRunner {
+extension StatelessPromptContext {
     func makeSystemPrompts(
         request: InferenceRequest,
         provider: ProviderSnapshot?,

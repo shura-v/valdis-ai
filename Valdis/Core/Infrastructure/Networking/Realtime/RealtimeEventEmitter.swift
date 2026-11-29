@@ -13,9 +13,6 @@ protocol RealtimeEventEmitting: Sendable {
         _ dto: MessageDTO,
         conversationId: UUID
     ) async throws
-    func sendConversationStateChanged(
-        _ dto: ConversationDTO
-    ) async
     func sendConversationDeleted(
         conversationId: UUID
     ) async
@@ -29,6 +26,13 @@ protocol RealtimeEventEmitting: Sendable {
         requestId: String?,
         fallbackDetails: [String: String]
     ) async
+}
+
+extension RealtimeEventEmitting {
+    func sendConversationStateChanged(_ dto: ConversationDTO, stateOnly: Bool = false) async {
+        let event = ConversationUpdatedEvent(conversation_id: dto.id, conversation: dto, state_only: stateOnly ? true : nil)
+        await broadcastToAllConnections(event)
+    }
 }
 
 extension WebSocket {
@@ -101,14 +105,6 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
     ) async throws {
         guard await shouldEmit() else { return }
         let event = ConversationItemUpdatedEvent(conversation_id: conversationId, message: dto)
-        await broadcast(event: event)
-    }
-
-    func sendConversationStateChanged(
-        _ dto: ConversationDTO
-    ) async {
-        guard await shouldEmit() else { return }
-        let event = ConversationUpdatedEvent(conversation_id: dto.id, conversation: dto)
         await broadcast(event: event)
     }
 

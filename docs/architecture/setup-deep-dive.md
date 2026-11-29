@@ -15,7 +15,7 @@ At this point the UI renders only after selections are hydrated and all observer
 
 ## 2. Storage → Capability Session Registry
 
-1. Setup reducers (`CapabilitySetupFeature`, `LLMSelectionFeature`, etc.) never touch the registry. They only mutate SwiftData through `StorageSelectionClient` / `StorageProviderInstancesClient`. Every “Save” ends up as either:
+1. Setup reducers (`CapabilitySetupFeature`, `HttpConnectionsFeature`, `HttpConnectionEditorFeature`, `LLMSelectionFeature`, etc.) never touch the registry. They persist settings through `StorageSelectionClient` / `StorageProviderInstancesClient` / `HttpConnectionRepo`. `HttpConnectionRepo` stores HTTP `ProviderInstance` rows with `LlmAPIType` in SwiftData. For API keys, `SecretClient.live` calls `SecItemCopyMatching`, `SecItemAdd` and `SecItemDelete` directly; it uses `SecretRepo.shared.namespacedAccount(for:)` only to build the Keychain account name. Every “Save” ends up as either:
    - A new/updated `ProviderInstance`.
    - A new/updated `RoleSelection` row with `instanceId`, `resourceID`, and serialized params.
 2. `CapabilityStore` subscribes to those repos with `replayCurrent: true`, so it receives the initial snapshot and every subsequent change.
@@ -46,12 +46,12 @@ Whenever any of those inputs change, `SetupAggregator.refresh(kind:)` rebuilds t
 
 `SetupAggregator.makeChannels` runs capability-specific logic that mirrors the old `SetupValidityFeature` without requiring each reducer to duplicate it:
 
-- **LLM**  
-  - Requires a `RoleSelection` record with a `resourceID`.  
-  - Ensures the observed `SessionState.provider.id` matches the selected `instanceId`.  
-  - Requires `session.phase == .connected`.  
-  - Verifies the selected model exists in `session.inventory`.  
-  - Returns `.ok` only when all checks pass; otherwise emits `.missing`/`.unavailable` messages pointing to the exact cause.
+- **LLM** (`SetupAggregator.deriveLLMStatus`)
+  - A missing `entry.selection` returns `.missing("Model not selected")` for every provider, including when server settings are enabled.
+  - If `entry.provider?.kind == .serverBacked` and `useServerInferenceSettingsForServerBacked` is enabled, the model ID and inventory are ignored. A failed session returns `.unavailable`; every other case, including a nil session, returns `.ok` with no resource ID.
+  - With local settings (`.http`, `.apple`, or `.serverBacked`), a missing or empty `selection.resourceID` returns `.missing("Model not selected")`; a missing `entry.provider` returns `.missing("Provider unavailable")`. Once both are present:
+    - A nil session returns `.ok` with the selected resource ID. A failed session or a non-nil session provider whose ID differs from `selection.instanceId` returns `.unavailable`.
+    - Other non-connected phases return `.ok`. A connected session must have the matching provider (`.unavailable` otherwise) and the selected model in `session.inventory` (`.missing("Model unavailable")` otherwise). `llmLanguageMismatchStatus` then determines whether to return `.languageMismatch` or `.ok`.
 
 - **STT (Whisper)**  
   - Ensures a resource is selected and the session/provider match.  

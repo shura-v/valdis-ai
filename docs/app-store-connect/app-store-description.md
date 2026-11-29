@@ -1,20 +1,30 @@
 Valdis is an AI companion that keeps one conversation going across your Mac and iPhone — at home, on a walk, and offline.
 Valdis is built natively for macOS and iOS — no Electron, no fake web UI.
 
-At home, chat in text or voice — with your Mac doing the heavy lifting (local Ollama by default, with LM Studio as a local-first alternative).
+Connect any compatible local or cloud LLM server using standard HTTP APIs: OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages. Use local servers on your Mac (such as Ollama, LM Studio, llama.cpp, oMLX, or vLLM) or bring your own API key for cloud providers.
 
 You can also send images in chat — pick from Photos, the camera, files, or paste/drag-and-drop. Valdis passes images to supported multimodal models so you can ask about what you see.
 
 When you step outside, switch to Walk & Talk for hands-free voice.
-By default, Valdis on iPhone uses your Mac as the backend (local Ollama) when it’s available.
 On a plane or without internet, use Apple’s on-device model (Foundation Models) on supported Apple Intelligence devices.
-Back online, switch back to your Mac — or to a cloud provider you choose — and keep going without resetting.
+Back online, switch back to your Mac server — or any HTTP provider you configure — and keep going without resetting.
 
 WALK & TALK (HANDS-FREE VOICE)
 
 - Real-time voice chat with on-device speech-to-text (WhisperKit)
-- Spoken replies (hands-free)
+- Spoken replies with on-device neural voices (TTSKit) and Apple system voices
 - A 3D avatar with lip-sync and animations (RealityKit)
+
+ANY COMPATIBLE LLM PROVIDER
+
+- Configure HTTP connections by API type: OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages
+- Works with local servers and cloud endpoints using your own Base URL and optional API key
+- Vision models are supported (so you can send images) when the selected model supports it
+
+TOOLS & MCP
+
+- Connect remote MCP servers (with OAuth sign-in or custom headers) so your models can use external tools
+- Built-in tools including web search and location-aware nearby suggestions
 
 CONTINUITY THAT DOESN’T RESET
 
@@ -25,22 +35,14 @@ APPLE ON-DEVICE (FOUNDATION MODELS)
 When Apple Intelligence is available, Valdis can use Apple’s on-device model for fast, private replies — even offline.
 Requires Apple Intelligence to be enabled in Settings.
 
-MAC-POWERED INFERENCE
+REAL-TIME CLIENT ↔ SERVER SYNC
 
-Run bigger models on your Mac and talk to them from your iPhone:
-- macOS runs local Ollama by default (LM Studio is also supported!)
-- Vision models are supported (so you can send images) when the selected provider/model supports it
-- Your iPhone can use your Mac for inference while you’re out
-
-REAL-TIME iPHONE ↔ MAC SYNC
-
-Keep your conversation in sync between iPhone and Mac when your iPhone is using your Mac as the provider:
-- Your Mac app hosts the server your iPhone connects to
-- Works over local network, VPN, or Tailscale
+Run bigger models through your Mac server and talk to them from your iPhone or iPad client:
+- Your Mac app runs a local server your client connects to
+- Keeps your conversation in sync in real time over local network, VPN, or Tailscale
 
 LOCAL FIRST
 
-- No Valdis cloud: Valdis doesn’t have its own servers — sync happens only between your devices when you use your Mac as the provider.
-- Your Mac app can act as your backend (and sync host) when your iPhone uses it as the provider.
-- Cloud providers are opt-in and used for inference only.
+- No Valdis cloud: Valdis doesn’t have its own servers — sync happens only between your devices when your client connects to your Mac server.
+- Cloud LLM and MCP servers are opt-in and configured directly by you.
 - Zero telemetry: no analytics, no crash reporting.

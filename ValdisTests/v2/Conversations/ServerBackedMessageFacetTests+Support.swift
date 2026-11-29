@@ -38,7 +38,7 @@ actor ServerBackedFacetRecordingEventEmitter: RealtimeEventEmitting {
     }
 
     private var createdMessages: [MessageRecord] = []
-    private var stateChanges: [ConversationDTO] = []
+    private(set) var conversationUpdates: [ConversationUpdatedEvent] = []
 
     func sendMessageIgnored(id _: UUID) async {}
 
@@ -68,18 +68,12 @@ actor ServerBackedFacetRecordingEventEmitter: RealtimeEventEmitting {
         )
     }
 
-    func sendConversationStateChanged(
-        _ dto: ConversationDTO
-    ) async {
-        stateChanges.append(dto)
-    }
-
     func sendConversationDeleted(conversationId _: UUID) async {}
 
     func broadcastToAllConnections(
         _ event: any RealtimeEvent
     ) async {
-        _ = event
+        if let event = event as? ConversationUpdatedEvent { conversationUpdates.append(event) }
     }
 
     func sendError(
@@ -99,11 +93,11 @@ actor ServerBackedFacetRecordingEventEmitter: RealtimeEventEmitting {
     }
 
     func stateChangeCount() async -> Int {
-        stateChanges.count
+        conversationUpdates.count
     }
 
     func stateChanges() async -> [ConversationDTO] {
-        stateChanges
+        conversationUpdates.map(\.conversation)
     }
 }
 
@@ -120,9 +114,6 @@ struct ServerBackedFacetNoopEventEmitter: RealtimeEventEmitting {
         conversationId: UUID
     ) async throws {}
 
-    func sendConversationStateChanged(
-        _ dto: ConversationDTO
-    ) async {}
 
     func sendConversationDeleted(conversationId: UUID) async {}
 

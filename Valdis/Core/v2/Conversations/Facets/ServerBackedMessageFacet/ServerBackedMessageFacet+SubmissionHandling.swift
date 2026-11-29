@@ -292,7 +292,7 @@ extension ServerBackedMessageFacet {
             metadata: ["conversationId": .string(conversationId.uuidString)]
         )
         if let snapshot = try? await conversations.snapshot(conversationId) {
-            await emitStateChange(snapshot: snapshot, source: "submit_cancelled")
+            await emitStateChange(snapshot: snapshot, source: "submit_cancelled", stateOnly: true)
         }
     }
 

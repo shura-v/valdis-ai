@@ -42,10 +42,10 @@ private actor ClientToolsSessionCoordinatorRelay {
     }
 }
 
-struct RealValdisApp: App {
+@MainActor
+struct AppRuntime: DynamicProperty {
     internal let modelContainer: ModelContainer
     internal let appName: String
-    internal let appIdentifier: String
 
     @StateObject internal var appSettingsStore: StoreOf<AppSettingsFeature>
     @StateObject internal var storage: Storage
@@ -84,10 +84,18 @@ struct RealValdisApp: App {
     internal let alertClient: AlertClient
     internal let clientToolsSessionCoordinator: ClientToolsSessionCoordinator
 
-    @MainActor init() {
+    static func openStore() throws -> ModelContainer {
+        let schema = Schema(versionedSchema: AppSchemaV6.self)
+        let url = try AppStoragePaths.storeURL()
+        try AppStoragePaths.migrateLegacyStoreIfNeeded(destinationStoreURL: url, bundleIdentifier: Bundle.main.bundleIdentifier)
+        _ = AppStoragePaths.attachmentsRootURL(createIfMissing: true)
+        return try ModelContainer(for: schema, migrationPlan: try migrationPlan(forStoreAt: url),
+                                  configurations: ModelConfiguration(schema: schema, url: url))
+    }
+
+    init(container: ModelContainer) {
         let appName = AppEnvironment.shared.appName
         self.appName = appName
-        self.appIdentifier = appName.lowercased()
 
         let defaults = UserDefaultsService()
         if CommandLine.arguments.contains("--reset-settings") {
@@ -104,28 +112,15 @@ struct RealValdisApp: App {
         }
 
         do {
-            let schema = Schema(versionedSchema: AppSchemaV5.self)
-            let storeURL = try AppStoragePaths.storeURL()
-            try AppStoragePaths.migrateLegacyStoreIfNeeded(
-                destinationStoreURL: storeURL,
-                bundleIdentifier: Bundle.main.bundleIdentifier
-            )
-            _ = AppStoragePaths.attachmentsRootURL(createIfMissing: true)
-            let configuration = ModelConfiguration(schema: schema, url: storeURL)
-            let container = try ModelContainer(
-                for: schema,
-                migrationPlan: AppMigrationPlan.self,
-                configurations: configuration,
-            )
             self.modelContainer = container
 
             if CommandLine.arguments.contains("--reset-data") {
                 let ctx = ModelContext(container)
-                RealValdisApp.resetData(context: ctx)
+                Self.resetData(context: ctx)
             }
             if CommandLine.arguments.contains("--reset-history") {
                 let ctx = ModelContext(container)
-                RealValdisApp.resetHistory(context: ctx)
+                Self.resetHistory(context: ctx)
             }
 
             let initialSettingsState = AppSettingsFeature.State.defaultsSnapshot(from: defaults)
@@ -199,7 +194,6 @@ struct RealValdisApp: App {
                 mcpToolCatalog: DependencyValues().mcpToolCatalogClient
             )
             let llmCapabilityFactory = LlmCapabilityFactory.live(
-                storageAttachments: storageClient.attachments,
                 conversations: ConversationsClient.live(storageClient: storageClient),
                 transportFactory: transportFactory,
                 toolExecutor: toolExecutor,
@@ -397,6 +391,8 @@ struct RealValdisApp: App {
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
                 inferenceRunner: inferenceRunner,
+                promptContext: inferenceRunner.promptContext,
+                toolExecution: .init(executor: toolExecutor, broker: clientToolExecutionBroker, tracker: toolExecutionStatusTracker),
                 eventEmitter: eventEmitter,
                 runtimeStore: runtimeStore,
                 dateProvider: .live,
@@ -423,7 +419,7 @@ struct RealValdisApp: App {
                 conversations: conversationsClient,
                 conversationDeletion: conversationDeletionClient,
                 eventEmitter: eventEmitter,
-                runtimeStore: runtimeStore,
+                withConversationDeletion: localMessageFacetActor.withConversationDeletion,
                 dateProvider: .live
             )
             let conversationCommands = ConversationCommandsClient.live(
@@ -706,13 +702,8 @@ struct RealValdisApp: App {
                 $0.appSettingsClient = .live(store: appSettingsStore)
             }
             _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
-            _capabilitySetupStores = StateObject(
-                wrappedValue: CapabilitySetupStores(
-                    llm: llmSetupStore,
-                    stt: sttSetupStore,
-                    tts: ttsSetupStore
-                )
-            )
+            let capabilitySetupStores = CapabilitySetupStores(llm: llmSetupStore, stt: sttSetupStore, tts: ttsSetupStore)
+            _capabilitySetupStores = StateObject(wrappedValue: capabilitySetupStores)
 
             let realtimeServerClient = RealtimeServerClient.live(runner: serverRunner)
             let realtimeServerStore = Store(initialState: RealtimeServerFeature.State()) {
@@ -746,9 +737,8 @@ struct RealValdisApp: App {
             }
             _serverSetupStore = StateObject(wrappedValue: serverSetupStore)
 
-            _featureFlags = StateObject(wrappedValue: FeatureFlags())
-        } catch {
-            fatalError("Failed to create ModelContainer: \(error)")
+            let featureFlags = FeatureFlags()
+            _featureFlags = StateObject(wrappedValue: featureFlags)
         }
     }
 

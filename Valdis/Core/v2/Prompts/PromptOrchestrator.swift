@@ -6,19 +6,8 @@ enum PromptConfigResolverFactory {
         tokenCounter: TokenCounterClient
     ) -> @Sendable (_ provider: ProviderSnapshot?, _ params: LLMParams?) -> PromptOrchestratorConfig? {
         { provider, params in
-            guard let provider else { return nil }
-            let defaultTokens: Int?
-            switch provider.kind {
-            case .apple:
-                defaultTokens = ProviderDefaults.LLM.Apple.maxPromptTokens
-            case .ollama:
-                defaultTokens = ProviderDefaults.LLM.Ollama.maxPromptTokens
-            default:
-                defaultTokens = ProviderDefaults.LLM.safeMinimumPromptTokens
-            }
-            guard let resolvedTokens = params?.maxPromptTokens.flatMap({ $0 > 0 ? $0 : nil }) ?? defaultTokens else {
-                return nil
-            }
+            guard provider != nil else { return nil }
+            let resolvedTokens = params?.maxPromptTokens.flatMap { $0 > 0 ? $0 : nil } ?? ProviderDefaults.LLM.safeMinimumPromptTokens
             return PromptOrchestratorConfig(
                 maxPromptTokens: resolvedTokens,
                 tokenizer: .init { value in
@@ -366,8 +355,7 @@ extension PromptOrchestrator {
         for chunk in history.reversed() {
             let chunkTokens = await tokenCount(for: chunk, tokenizer: config.tokenizer)
             if total + chunkTokens > promptTokenLimit {
-                // Keep at least one history message even if it exceeds the local prompt limit;
-                // Ollama will apply its own truncation rules afterward.
+                // Keep at least one history message even if it exceeds the local prompt limit.
                 if trimmedHistory.isEmpty {
                     trimmedHistory.append(chunk)
                     total += chunkTokens

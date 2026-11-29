@@ -612,8 +612,7 @@ private func makeServerBackedSnapshot(
     baseURL: String = "",
     authKind: AuthKind = .none,
     keychainRef: String = "",
-    credentials: String? = nil,
-    params: ProviderInstanceParams = .default
+    credentials: String? = nil
 ) -> ProviderSnapshot {
     ProviderSnapshot(
         id: UUID(),
@@ -623,8 +622,7 @@ private func makeServerBackedSnapshot(
         baseURL: baseURL,
         authKind: authKind,
         keychainRef: keychainRef,
-        credentials: credentials,
-        params: params
+        credentials: credentials
     )
 }
 

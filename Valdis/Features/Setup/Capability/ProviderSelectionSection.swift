@@ -19,6 +19,9 @@ struct ProviderSelectionSection: View {
                     .foregroundStyle(.secondary)
             } else {
                 Picker("Provider", selection: providerBinding) {
+                    if store.selectedProviderId == nil {
+                        Text("Choose a provider").tag(nil as UUID?)
+                    }
                     ForEach(providerSnapshots) { snapshot in
                         Text(CapabilitySetupLabels.providerLabel(for: snapshot, capability: capability))
                             .tag(Optional(snapshot.id))

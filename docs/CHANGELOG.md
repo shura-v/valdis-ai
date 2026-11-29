@@ -1,3 +1,51 @@
+## 2026-11-29 16:07 – Prepare v2.0.0 release on AnyLanguageModel 1.4.1
+- Bumped app version to `2.0.0` (`20261129.1`) and updated `docs/whats-new.md` with v2.0.0 release notes.
+- Upgraded pinned `AnyLanguageModel` from `1.3.0` to `1.4.1` (`ad3c5a1d1e9a36e4c55d80b9244650b60ab03c17`, keeping the `AsyncHTTPClient` trait) to pick up the upstream Anthropic top-level `system` fix (`#431` / PR `#433`), deterministic OpenAI JSON key sorting (`#432`), and empty-key / empty-signature fixes (`#417`, `#425`), and added `testAnthropicSendsInstructionsInTopLevelSystemWithoutDuplicatingUserMessage` in `HttpLlmCapabilityTests`.
+- Switched HTTP LLM generation and model discovery to a single `ProviderKind.http` provider (`HttpLlmCapability`) supporting `completions`, `responses`, and `anthropic` with explicit Base URLs, optional API keys, typed JSON extensions, and non-streaming full JSON responses (no SSE/token streaming).
+- Replaced branded HTTP LLM providers (`ollama`, `openAICompatible`, `anthropic`) and native server-specific model management/probes/headers/repairs/presets with a unified HTTP connections list (`square.and.pencil` edit action) and modal editor (`HttpConnectionsFeature` / `HttpConnectionEditorFeature`), and removed unused `MacPaw/OpenAI` and `SwiftAnthropic` packages.
+- Activated SwiftData schema V6 with custom V5 → V6 cleanup that removes legacy HTTP LLM connections and their selections/drafts/hints without touching Keychain, non-HTTP providers, conversations, messages, or attachments; users create and select new HTTP connections manually.
+- Routed local and WebSocket HTTP turns through `LocalMessageFacet.runHttpTurn` → `LlmSession` → one SDK `respond` turn with Valdis-owned tool execution and pre-SDK tool-argument validation; Apple Foundation Models remains on `InferenceRunner`.
+- Removed the unsupported-language warning for Apple Foundation Models in LLM setup and setup health checks (`LLMSelectionFeature`, `ProviderSettingsSetupView`, `SetupAggregator`), and fixed the macOS LLM setup segmented tab switcher collapsing horizontally when `providerConfigured` transitions from `false` to `true`.
+- Synced `openspec/specs/http-llm-generation/spec.md`, archived `openspec/changes/archive/2026-11-29-any-language-model`, moved `docs/tasks/done/any-language-model-http-turn.md`, and updated `docs/inference.md` and `docs/architecture/inference.md`.
+
+## 2026-11-16 13:05 – Require documentation-first SDK integration
+- Treat the unmodified AnyLanguageModel public API as the source of truth; consult documentation and examples in the user's local clone, verify them against the pinned version and record evidence before integration decisions.
+- Align all four OpenSpec artifacts with the unconditional dependency patch ban; mark the earlier respond/stop approach as an unaccepted hypothesis and require documentation review before gate 1.4.
+
+## 2026-11-16 11:53 – Restore unmodified dependencies and reopen the SDK gate
+- Reverted the local AnyLanguageModel source changes, verified clean upstream 1.3.0 and removed both stored dependency patch files and reapplication instructions.
+- Prohibit dependency patches in AGENTS.md and reopen gate 1.4: earlier passing results used a modified SDK. Preserve application work and reproducer tests; investigate the public API integration before continuing.
+- No builds or tests were run after rollback; runtime, schema, UI and user data remain unchanged.
+
+## 2026-11-16 01:22 – Reproduce malformed tool-argument repair in the SDK
+- Added two full-response fixtures showing that Chat Completions and Responses silently complete truncated tool arguments instead of returning an error.
+- Fifteen existing tests pass and both new fixtures fail without suppression. Transcript integration remains blocked pending a separately approved strict-decoding SDK patch.
+
+## 2026-11-16 01:14 – Add non-streaming HTTP generation and optional authentication
+- Added full-response generation for all three API types, a common 600-second transport timeout and optional API-specific authentication without anonymous retries.
+- Preserve typed JSON/thinking extensions while rejecting overrides of managed request fields; fifteen focused Xcode tests pass, including credential, protocol and malformed-response cases.
+
+## 2026-11-16 00:58 – Prepare API-based HTTP runtime configuration
+- Added explicit completions, responses, and anthropic API types with mandatory HTTP(S) Base URL and API-only SDK model selection.
+- Prepared the common HTTP provider kind without factory/schema cutover or new presets; all nine focused Xcode tests pass.
+
+## 2026-11-16 00:49 – Pass the non-streaming SDK compatibility gate
+- Saved the approved AnyLanguageModel 1.3.0 patch for stopped-round leading text and lossless Responses reasoning replay; verified clean-source patch application.
+- All five unchanged public-API contract tests pass through Xcode. Runtime cutover remains ahead; durable delivery of the patched dependency is required before final acceptance.
+
+## 2026-11-16 00:25 – Verify external tool-result continuation contracts
+- Added public-API Responses reasoning replay and Anthropic signed-thinking replay fixtures with two real tool outputs and no new user prompt.
+- Anthropic continuation passes; Responses drops the required reasoning item. The full Xcode gate runs five tests with one pass and four unsuppressed failures; SDK patch/fork approval is required before runtime work.
+
+## 2026-11-16 00:22 – Reproduce stopped-round text loss through the public SDK
+- Added full-JSON Chat Completions, Responses, and Anthropic fixtures with two tool calls and a finite recording transport; the SDK performs no tool execution or automatic continuation.
+- Xcode builds and runs all three fixtures; each exposes missing public leading text in AnyLanguageModel 1.3.0. Failures remain visible and block the runtime cutover.
+
+## 2026-11-16 00:16 – Pin AnyLanguageModel for the HTTP compatibility gate
+- Added exact AnyLanguageModel 1.3.0 with the AsyncHTTPClient trait to the app target; hosted tests use the app's dependencies without duplicate product linkage.
+- Recorded the API-based HTTP migration plan and preserved current runtime, platform minimums, and Swift language mode.
+- Resolved JSONSchema 1.3.1, EventSource 1.6.0, and swift-syntax 602.0.0; retained the user-resolved Vapor 4.122.3 pin. The app and compatibility fixtures build without SDK patches.
+
 ## 2026-11-07 21:13 – Document MCP tool execution and archive the change
 - Added the MCP section to `docs/architecture/tools.md`: catalog owner, tool naming, execution path, and Keychain credentials.
 - Archived the OpenSpec change `add-remote-mcp-tool-execution` and synced its specs into `openspec/specs/mcp-tool-execution` and `openspec/specs/mcp-tool-sources`.

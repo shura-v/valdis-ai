@@ -1,3 +1,4 @@
+import AnyLanguageModel
 import Foundation
 
 struct LlmCapabilityFactory: Sendable {
@@ -11,46 +12,13 @@ struct LlmCapabilityFactory: Sendable {
 }
 
 extension LlmCapabilityFactory {
-    static let unsupported = Self { snapshot in
-        _ = snapshot
+    static let unsupported = Self { _ in
         throw AppError(code: .provider(.capabilityUnavailable))
-    }
-
-    static func ollamaHTTP(
-        keychain: KeychainClient = .live,
-        networkClient: OllamaLlmCapability.NetworkClient = .live(),
-        storageAttachments: StorageAttachmentsClient = .unimplemented,
-        dateProvider: @escaping @Sendable () -> Date = Date.init,
-        uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
-        attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
-        attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
-        ) -> Self {
-        Self { snapshot in
-            guard snapshot.kind == .ollama else {
-                throw AppError(code: .provider(.capabilityUnavailable))
-            }
-            guard snapshot.baseURL.nonEmpty != nil else {
-                throw AppError(code: .provider(.invalidBaseURL))
-            }
-
-            let capability = OllamaLlmCapability(
-                snapshot: snapshot,
-                keychain: keychain,
-                networkClient: networkClient,
-                dateProvider: dateProvider,
-                uuidProvider: uuidProvider,
-                storageAttachments: storageAttachments,
-                attachmentBinaryResolver: attachmentBinaryResolver,
-                attachmentPayloadEncoders: attachmentPayloadEncoders
-            )
-            return (capability, nil)
-        }
     }
 
     static func live(
         keychain: KeychainClient = .live,
-        networkClient: OllamaLlmCapability.NetworkClient = .live(),
-        storageAttachments: StorageAttachmentsClient = .unimplemented,
+        httpTransport: any HTTPTransport = makeDefaultTransport(),
         conversations: ConversationsClient,
         transportFactory: TransportFactory = TransportFactory(),
         policy: SessionPolicy = SessionPolicy(),
@@ -62,45 +30,23 @@ extension LlmCapabilityFactory {
         attachmentBinaryResolver: AttachmentBinaryResolver = .noop,
         attachmentPayloadEncoders: AttachmentPayloadEncoders = .localLlmDefaults
     ) -> Self {
-        let ollamaHTTPFactory = Self.ollamaHTTP(
-            keychain: keychain,
-            networkClient: networkClient,
-            storageAttachments: storageAttachments,
-            dateProvider: dateProvider,
-            uuidProvider: uuidProvider,
-            attachmentBinaryResolver: attachmentBinaryResolver,
-            attachmentPayloadEncoders: attachmentPayloadEncoders
-        )
-
-        return Self { snapshot in
+        Self { snapshot in
             switch snapshot.connectionType {
             case .http:
-                switch snapshot.kind {
-                case .ollama:
-                    return try await ollamaHTTPFactory.make(snapshot)
-                case .openAICompatible:
-                    let capability = OpenAICompatibleLlmCapability(
-                        snapshot: snapshot,
-                        keychain: keychain,
-                        dateProvider: dateProvider,
-                        uuidProvider: uuidProvider,
-                        attachmentBinaryResolver: attachmentBinaryResolver,
-                        attachmentPayloadEncoders: attachmentPayloadEncoders
-                    )
-                    return (capability, nil)
-                case .anthropic:
-                    let capability = AnthropicLlmCapability(
-                        snapshot: snapshot,
-                        keychain: keychain,
-                        dateProvider: dateProvider,
-                        uuidProvider: uuidProvider,
-                        attachmentBinaryResolver: attachmentBinaryResolver,
-                        attachmentPayloadEncoders: attachmentPayloadEncoders
-                    )
-                    return (capability, nil)
-                default:
+                guard snapshot.capability == .llm, snapshot.kind == .http else {
                     throw AppError(code: .provider(.capabilityUnavailable))
                 }
+                guard let apiType = snapshot.apiType else {
+                    throw AppError(code: .provider(.misconfigured), details: AppErrorDetails(["invalid_field": "apiType"]))
+                }
+                let configuration = try HttpLlmCapability.Configuration(
+                    apiType: apiType, baseURL: snapshot.baseURL, keychainRef: snapshot.keychainRef
+                )
+                let capability = HttpLlmCapability(
+                    configuration: configuration, keychain: keychain, transport: httpTransport,
+                    runtimeStore: runtimeStore, attachmentBinaryResolver: attachmentBinaryResolver
+                )
+                return (capability, nil)
             case .serverBacked:
                 do {
                     let rawTransport = try transportFactory.makeTransport(

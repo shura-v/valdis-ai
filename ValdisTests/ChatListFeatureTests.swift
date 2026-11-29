@@ -183,9 +183,10 @@ final class ChatListFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .ollama,
+            kind: .http,
             label: "Local",
-            baseURL: ""
+            baseURL: "http://localhost/v1",
+            apiType: .completions
         )
         let sessionState = SessionState(
             capability: .llm,
@@ -223,9 +224,10 @@ final class ChatListFeatureTests: XCTestCase {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
-            kind: .openAICompatible,
+            kind: .http,
             label: "Local HTTP",
-            baseURL: ""
+            baseURL: "http://localhost/v1",
+            apiType: .responses
         )
         let sessionState = SessionState(
             capability: .llm,

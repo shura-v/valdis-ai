@@ -21,12 +21,9 @@ extension InferenceRunner {
             return nil
         }
 
-        await runtimeStore.clearRuntime(conversationId: request.conversationId)
-        await runtimeStore.setActive(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId,
-            responseID: responseId
-        )
+        guard await runtimeStore.resetForOverflowRetry(conversationId: request.conversationId, inferenceId: inferenceId) else {
+            return nil
+        }
 
         return try? await inferenceSessions.withActiveLlmSession(
             capability: .llm
@@ -82,7 +79,7 @@ extension InferenceRunner {
             return nil
         }
 
-        guard let latestUser = latestUserChunk(from: request.history) else {
+        guard let latestUser = promptContext.latestUserChunk(from: request.history) else {
             logger.error(
                 "Overflow retry missing latest user message",
                 metadata: [
@@ -123,7 +120,7 @@ extension InferenceRunner {
         if let instructions = context.instructions {
             summarizerSystemPrompts = instructions.map { PromptChunk(role: .system, content: $0) }
         } else {
-            summarizerSystemPrompts = await makeSystemPrompts(
+            summarizerSystemPrompts = await promptContext.makeSystemPrompts(
                 request: request,
                 provider: request.session.provider,
                 mode: request.promptMode,
@@ -204,7 +201,7 @@ extension InferenceRunner {
             return nil
         }
 
-        guard let baseSystemPrompts = await makeSystemPrompts(
+        guard let baseSystemPrompts = await promptContext.makeSystemPrompts(
             request: request,
             provider: request.session.provider,
             mode: request.promptMode,
@@ -221,13 +218,13 @@ extension InferenceRunner {
 
         let trimmedSummary = summaryText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedSummary.isEmpty == false {
-            await persistSummaryCheckpoint(
+            await promptContext.persistSummaryCheckpoint(
                 conversationId: request.conversationId,
                 text: trimmedSummary
             )
         }
 
-        let instructionsText = makeInstructions(
+        let instructionsText = promptContext.makeInstructions(
             systemPrompts: baseSystemPrompts,
             summaryText: trimmedSummary.isEmpty ? summaryText : trimmedSummary
         )

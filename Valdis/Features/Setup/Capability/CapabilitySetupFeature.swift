@@ -15,6 +15,7 @@ struct CapabilitySetupFeature {
         var capability: Capability
         var providerKind: ProviderKind?
         var mode: ModeReducer.State = .idle
+        var httpConnections = HttpConnectionsFeature.State()
         var capabilityEntry: CapabilityStore.State.Entry = .init()
         var selectedProviderId: UUID?
         var pendingProviderId: UUID?
@@ -39,23 +40,20 @@ struct CapabilitySetupFeature {
                 guard
                     let sessionState,
                     sessionState.capability == capability,
-                    sessionState.provider?.id == selectedInstanceId,
-                    sessionState.phase == .connected
+                    sessionState.provider?.id == selectedInstanceId
                 else {
                     return false
                 }
 
                 switch mode {
-                case .ollama(let childState):
-                    return childState.instanceId == selectedInstanceId
-                case .openAICompatible(let childState):
-                    return childState.instanceId == selectedInstanceId
-                case .anthropic(let childState):
-                    return childState.instanceId == selectedInstanceId
+                case .http(let id):
+                    return id == selectedInstanceId
+                        && (sessionState.phase == .connected || sessionState.phase == .failed)
+                        && capabilityEntry.provider?.matchesSetupSession(sessionState.provider) == true
                 case .serverBacked(let childState):
-                    return childState.instanceId == selectedInstanceId
+                    return sessionState.phase == .connected && childState.instanceId == selectedInstanceId
                 case .apple(let childState):
-                    return childState.instanceId == selectedInstanceId
+                    return sessionState.phase == .connected && childState.instanceId == selectedInstanceId
                 default:
                     return false
                 }
@@ -80,9 +78,7 @@ struct CapabilitySetupFeature {
 
     enum ProviderHydration: Equatable {
         case none
-        case ollama(OllamaSetupFeature.InitialPayload)
-        case openAICompatible(OpenAICompatibleSetupFeature.InitialPayload)
-        case anthropic(AnthropicSetupFeature.InitialPayload)
+        case http(UUID)
         case serverBacked(ServerBackedSetupFeature.InitialPayload)
         case apple(UUID?)
         case whisper(UUID?)
@@ -100,6 +96,8 @@ struct CapabilitySetupFeature {
         case selectProvider(UUID?)
         case hydrate(ProviderHydration)
         case mode(ModeReducer.Action)
+        case httpConnections(HttpConnectionsFeature.Action)
+        case retryHttpConnection
         case loadLanguages
         case languagesResponse(LanguagesResponse)
         case selectLanguage(String)
@@ -107,6 +105,7 @@ struct CapabilitySetupFeature {
     }
 
     @Dependency(\.storageClient) private var storageClient
+    @Dependency(\.capabilitySessions) private var capabilitySessions
     @Dependency(\.appleTTSVoices) private var appleTTSVoices
     @Dependency(\.appSettings) private var appSettings
     @Dependency(\.appSettingsClient) private var appSettingsClient
@@ -114,6 +113,8 @@ struct CapabilitySetupFeature {
     private enum CancelID: Hashable {
         case languages
     }
+    private let pickRevision = LockIsolated(0)
+    private let providerMutations = ProviderMutationGate()
     private let logger = Logger(label: "Setup.CapabilitySetupFeature")
 
     var body: some ReducerOf<Self> {
@@ -131,8 +132,12 @@ struct CapabilitySetupFeature {
                 return .merge(hydrateLanguage, loadLanguages)
 
             case .capabilityEntryUpdated(let entry):
+                if let selected = state.selectedProviderId, !entry.providers.contains(where: { $0.id == selected }) {
+                    pickRevision.withValue { $0 += 1 }
+                }
                 state.capabilityEntry = entry
-                if state.pendingProviderId == entry.selection?.instanceId {
+                if let pending = state.pendingProviderId,
+                   pending == entry.selection?.instanceId || !entry.providers.contains(where: { $0.id == pending }) {
                     state.pendingProviderId = nil
                 }
                 let target = state.pendingProviderId ?? entry.selection?.instanceId
@@ -150,15 +155,17 @@ struct CapabilitySetupFeature {
 
                 let capability = state.capability
                 let storage = storageClient
-                let applyEffect: Effect<Action> = .run { [capability, storage, snapshot, instanceId] _ in
+                let revision = pickRevision.withValue { $0 += 1; return $0 }
+                let applyEffect: Effect<Action> = .run { [pickRevision, providerMutations] _ in
                     let remembered = await storage.lastResource.snapshot(instanceId)
-                    let write = selectionWrite(
-                        capability: capability,
-                        providerKind: snapshot.kind,
-                        instanceId: instanceId,
-                        remembered: remembered
-                    )
-                    await storage.selections.apply(write)
+                    await providerMutations.perform {
+                        // The picker can still show an HTTP row whose deletion has already committed.
+                        if snapshot.kind == .http, await storage.providerInstances.snapshot(instanceId) == nil { return }
+                        guard pickRevision.value == revision else { return }
+                        await storage.selections.apply(selectionWrite(
+                            capability: capability, providerKind: snapshot.kind, instanceId: instanceId, remembered: remembered
+                        ))
+                    }
                 }
                 return .concatenate(selectionEffect, applyEffect)
 
@@ -169,20 +176,10 @@ struct CapabilitySetupFeature {
                     state.mode = .idle
                     return .none
 
-                case .ollama(let initial):
-                    state.providerKind = .ollama
-                    state.mode = .ollama(OllamaSetupFeature.State())
-                    return .send(.mode(.ollama(.loadInitial(initial))))
-
-                case .openAICompatible(let initial):
-                    state.providerKind = .openAICompatible
-                    state.mode = .openAICompatible(OpenAICompatibleSetupFeature.State())
-                    return .send(.mode(.openAICompatible(.loadInitial(initial))))
-
-                case .anthropic(let initial):
-                    state.providerKind = .anthropic
-                    state.mode = .anthropic(AnthropicSetupFeature.State())
-                    return .send(.mode(.anthropic(.loadInitial(initial))))
+                case .http(let id):
+                    state.providerKind = .http
+                    state.mode = .http(id)
+                    return .none
 
                 case .serverBacked(let initial):
                     state.providerKind = .serverBacked
@@ -205,7 +202,11 @@ struct CapabilitySetupFeature {
                     return .send(.mode(.ttsKit(.loadInitial(instanceId))))
                 }
 
-            case .mode:
+            case .retryHttpConnection:
+                guard case .http = state.mode else { return .none }
+                return .run { [capabilitySessions] _ in await capabilitySessions.refreshInventory(.llm) }
+
+            case .mode, .httpConnections:
                 return .none
 
             case .loadLanguages:
@@ -244,13 +245,41 @@ struct CapabilitySetupFeature {
                 return .none
             }
         }
+        Scope(state: \.httpConnections, action: \.httpConnections) {
+            HttpConnectionsFeature(storage: httpConnectionStorage)
+        }
         Scope(state: \State.mode, action: \.mode) {
             ModeReducer()
         }
     }
 }
 
+// Suspension inside storage.apply is not a cancellation boundary: an admitted mutation must
+// finish before the next pick or delete can change the same persisted selection.
+private actor ProviderMutationGate {
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func perform(_ operation: @Sendable () async throws -> Void) async rethrows {
+        if busy { await withCheckedContinuation { waiters.append($0) } }
+        busy = true
+        defer {
+            if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
+        }
+        try await operation()
+    }
+}
+
 extension CapabilitySetupFeature {
+    private var httpConnectionStorage: HttpConnectionStorageClient {
+        var storage = storageClient.httpConnections
+        let delete = storage.delete
+        storage.delete = { [providerMutations] id in
+            try await providerMutations.perform { try await delete(id) }
+        }
+        return storage
+    }
+
     fileprivate func applySelectionTarget(_ target: UUID?, state: inout State) -> Effect<Action> {
         state.selectedProviderId = target
         let snapshot = target.flatMap { id in
@@ -275,48 +304,8 @@ extension CapabilitySetupFeature {
         case .llm:
             guard let provider = snapshot else { return .none }
             switch provider.kind {
-            case .ollama:
-                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
-                return .ollama(
-                    .init(
-                        instanceId: provider.id,
-                        providerKind: provider.kind,
-                        baseURL: provider.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL,
-                        keychainRef: provider.keychainRef,
-                        hasStoredSecret: hasSecret,
-                        authKind: provider.authKind
-                    )
-                )
-            case .openAICompatible:
-                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
-                let kind = provider.params.openAICompatibleKind ?? "openai"
-                let defaultBase = ProviderDefaults.LLM.OpenAICompatible.baseURL(for: kind)
-                return .openAICompatible(
-                    .init(
-                        instanceId: provider.id,
-                        providerKind: provider.kind,
-                        baseURL: provider.baseURL.nonEmpty ?? defaultBase,
-                        keychainRef: provider.keychainRef,
-                        hasStoredSecret: hasSecret,
-                        authKind: provider.authKind,
-                        openAICompatibleKind: kind,
-                        maxPromptTokens: ProviderDefaults.LLM.OpenAICompatible.maxPromptTokens
-                    )
-                )
-
-            case .anthropic:
-                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
-                return .anthropic(
-                    .init(
-                        instanceId: provider.id,
-                        providerKind: provider.kind,
-                        baseURL: provider.baseURL.nonEmpty ?? ProviderDefaults.LLM.Anthropic.baseURL,
-                        keychainRef: provider.keychainRef,
-                        hasStoredSecret: hasSecret,
-                        authKind: provider.authKind,
-                        maxPromptTokens: ProviderDefaults.LLM.Anthropic.maxPromptTokens
-                    )
-                )
+            case .http:
+                return .http(provider.id)
 
             case .serverBacked:
                 let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
@@ -419,6 +408,15 @@ extension CapabilitySetupFeature {
 
 }
 
+extension ProviderSnapshot {
+    func matchesSetupSession(_ snapshot: Self?) -> Bool {
+        guard let snapshot, id == snapshot.id else { return false }
+        guard kind == .http else { return true }
+        return snapshot.kind == .http && apiType == snapshot.apiType && baseURL == snapshot.baseURL
+            && authKind == snapshot.authKind && keychainRef == snapshot.keychainRef
+    }
+}
+
 @Reducer
 struct ModeReducer {
     @ObservableState
@@ -426,9 +424,7 @@ struct ModeReducer {
     @dynamicMemberLookup
     enum State: Equatable {
         case idle
-        case ollama(OllamaSetupFeature.State)
-        case openAICompatible(OpenAICompatibleSetupFeature.State)
-        case anthropic(AnthropicSetupFeature.State)
+        case http(UUID)
         case serverBacked(ServerBackedSetupFeature.State)
         case apple(AppleProviderSetupFeature.State)
         case whisper(WhisperProviderSetupFeature.State)
@@ -437,9 +433,6 @@ struct ModeReducer {
 
     @CasePathable
     enum Action: Equatable {
-        case ollama(OllamaSetupFeature.Action)
-        case openAICompatible(OpenAICompatibleSetupFeature.Action)
-        case anthropic(AnthropicSetupFeature.Action)
         case serverBacked(ServerBackedSetupFeature.Action)
         case apple(AppleProviderSetupFeature.Action)
         case whisper(WhisperProviderSetupFeature.Action)
@@ -448,15 +441,6 @@ struct ModeReducer {
 
     var body: some ReducerOf<Self> {
         EmptyReducer()
-            .ifCaseLet(\.ollama, action: \.ollama) {
-                OllamaSetupFeature()
-            }
-            .ifCaseLet(\.openAICompatible, action: \.openAICompatible) {
-                OpenAICompatibleSetupFeature()
-            }
-            .ifCaseLet(\.anthropic, action: \.anthropic) {
-                AnthropicSetupFeature()
-            }
             .ifCaseLet(\.serverBacked, action: \.serverBacked) {
                 ServerBackedSetupFeature()
             }

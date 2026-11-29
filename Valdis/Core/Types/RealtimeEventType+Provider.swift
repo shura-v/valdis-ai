@@ -44,30 +44,12 @@ struct ProviderModelLifecycleEvent: RealtimeEvent {
 
 enum ProviderModelLifecycleAction: String, Codable, Equatable, Sendable {
     case unload
-
-    init?(_ source: ModelLifecycleAction) {
-        switch source {
-        case .unload:
-            self = .unload
-        }
-    }
 }
 
 enum ProviderModelLifecycleStatus: String, Codable, Equatable, Sendable {
     case started
     case succeeded
     case failed
-
-    init?(_ source: ModelLifecycleStatus) {
-        switch source {
-        case .started:
-            self = .started
-        case .succeeded:
-            self = .succeeded
-        case .failed:
-            self = .failed
-        }
-    }
 }
 
 struct TagInfo: Codable, Equatable {

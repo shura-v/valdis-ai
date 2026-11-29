@@ -6,7 +6,7 @@ let localFacetFixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
 func makeProviderSnapshot(
     id: UUID = UUID(),
-    kind: ProviderKind = .ollama,
+    kind: ProviderKind = .apple,
     baseURL: String = "http://localhost"
 ) -> ProviderSnapshot {
     ProviderSnapshot(
@@ -145,8 +145,11 @@ actor InferenceRunnerStub: InferenceRunning {
         self.events = events
     }
 
-    func run(_ request: InferenceRequest) async throws {
-        recorded.append(request)
+    func run(_ request: InferenceRequest, lifecycleHandler: (any InferenceResponseLifecycleHandling)?) async throws {
+        let events = try await runEvents(request)
+        if let responseID = request.responseID {
+            await lifecycleHandler?.consume(events: events, request: request, responseId: responseID)
+        }
     }
 
     func runEvents(_ request: InferenceRequest) async throws -> AsyncStream<InferenceEvent> {
@@ -172,7 +175,7 @@ actor ThrowingInferenceRunner: InferenceRunning {
         self.error = error
     }
 
-    func run(_ request: InferenceRequest) async throws {
+    func run(_ request: InferenceRequest, lifecycleHandler: (any InferenceResponseLifecycleHandling)?) async throws {
         _ = request
         throw error
     }
@@ -188,7 +191,7 @@ actor HangingInferenceRunner: InferenceRunning {
     private let startedPair = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     private var finishContinuation: CheckedContinuation<Void, Never>?
 
-    func run(_ request: InferenceRequest) async throws {
+    func run(_ request: InferenceRequest, lifecycleHandler: (any InferenceResponseLifecycleHandling)?) async throws {
         recordedRequests.append(request)
         startedPair.continuation.yield(())
         await withCheckedContinuation { continuation in
@@ -239,6 +242,23 @@ actor InferenceCancellationRecorder {
 }
 
 actor TestEventEmitter: RealtimeEventEmitting {
+    private let beforeMessageCreated: @Sendable (MessageDTO) async -> Void
+    private let beforeMessageUpdated: @Sendable (MessageDTO) async -> Void
+    private let receiver: ServerBackedMessageFacet?
+    private let beforeConversationStateChanged: @Sendable () async -> Void
+
+    init(
+        beforeMessageCreated: @escaping @Sendable (MessageDTO) async -> Void = { _ in },
+        beforeMessageUpdated: @escaping @Sendable (MessageDTO) async -> Void = { _ in },
+        receiver: ServerBackedMessageFacet? = nil,
+        beforeConversationStateChanged: @escaping @Sendable () async -> Void = {}
+    ) {
+        self.beforeMessageCreated = beforeMessageCreated
+        self.beforeMessageUpdated = beforeMessageUpdated
+        self.receiver = receiver
+        self.beforeConversationStateChanged = beforeConversationStateChanged
+    }
+
     private(set) var createdMessages: [MessageDTO] = []
     private(set) var stateChanges: [ConversationDTO] = []
     private(set) var errors: [String] = []
@@ -249,6 +269,7 @@ actor TestEventEmitter: RealtimeEventEmitting {
         _ dto: MessageDTO,
         conversationId _: UUID
     ) async throws {
+        await beforeMessageCreated(dto)
         createdMessages.append(dto)
     }
 
@@ -256,22 +277,21 @@ actor TestEventEmitter: RealtimeEventEmitting {
         _ dto: MessageDTO,
         conversationId _: UUID
     ) async throws {
+        await beforeMessageUpdated(dto)
         createdMessages.append(dto)
     }
 
-    func sendConversationStateChanged(
-        _ dto: ConversationDTO
-    ) async {
-        stateChanges.append(dto)
+    func sendConversationDeleted(conversationId: UUID) async {
+        await receiver?.handleConversationDeleted(.init(conversationID: conversationId))
     }
-
-    func sendConversationDeleted(conversationId _: UUID) async {}
 
     func broadcastToAllConnections(
         _ event: any RealtimeEvent
     ) async {
         if let updated = event as? ConversationUpdatedEvent {
+            await beforeConversationStateChanged()
             stateChanges.append(updated.conversation)
+            await receiver?.handleConversationUpdated(updated)
         }
         if let created = event as? ConversationCreatedEvent, let dto = created.conversation {
             stateChanges.append(dto)

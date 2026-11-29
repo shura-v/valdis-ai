@@ -5,6 +5,8 @@ import SwiftUI
 struct ChatConversationTCARenderer: View {
     let conversationId: UUID
     let errorMessage: String?
+    let presentedAppError: AppError?
+    let provider: ProviderSnapshot?
     let isAwaitingResponse: Bool
     let isSessionConnected: Bool
     let availableWidth: CGFloat
@@ -28,6 +30,8 @@ struct ChatConversationTCARenderer: View {
     init(
         conversationId: UUID,
         errorMessage: String?,
+        presentedAppError: AppError? = nil,
+        provider: ProviderSnapshot? = nil,
         isAwaitingResponse: Bool,
         isSessionConnected: Bool,
         availableWidth: CGFloat,
@@ -44,6 +48,8 @@ struct ChatConversationTCARenderer: View {
     ) {
         self.conversationId = conversationId
         self.errorMessage = errorMessage
+        self.presentedAppError = presentedAppError
+        self.provider = provider
         self.isAwaitingResponse = isAwaitingResponse
         self.isSessionConnected = isSessionConnected
         self.availableWidth = availableWidth
@@ -140,6 +146,8 @@ struct ChatConversationTCARenderer: View {
             messageAttachmentPreviewItemsByMessageID: messageAttachmentPreviewItemsByMessageID,
             bannerMessage: bannerMessage,
             errorMessage: resolvedErrorMessage,
+            presentedAppError: presentedAppError,
+            provider: provider,
             conversationAppErrorCode: conversationAppErrorCode,
             conversationState: conversationState,
             isAwaitingResponse: isAwaitingResponse,

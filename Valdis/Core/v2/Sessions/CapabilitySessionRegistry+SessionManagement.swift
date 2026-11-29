@@ -51,12 +51,6 @@ extension CapabilitySessionRegistry {
         let shouldRefreshSttHealthPostSelection = capability == .stt
             && previousRecord?.instanceId == record?.instanceId
             && previousRecord?.resourceID != record?.resourceID
-        let previousLlmEntry: ConnectionEntry<LlmSession>?
-        if capability == .llm {
-            previousLlmEntry = llmConnection
-        } else {
-            previousLlmEntry = nil
-        }
         selectionRecords[capability] = record
         logger.info(
             "registry_selection_received",
@@ -67,14 +61,7 @@ extension CapabilitySessionRegistry {
             ]
         )
         let provider = await resolveProvider(from: record)
-        scheduleModelUnloadIfNeeded(
-            capability: capability,
-            previousProvider: previousProvider,
-            previousRecord: previousRecord,
-            nextProvider: provider,
-            nextRecord: record,
-            previousEntry: previousLlmEntry
-        )
+        guard (selectionRecords[capability] ?? nil) == record else { return }
         setSelectedProvider(provider, capability: capability)
 
         try await ensureSession(for: capability)
@@ -140,6 +127,9 @@ extension CapabilitySessionRegistry {
             throw await sessionAccessError(for: .llm)
         }
         let state = await sessionStateRegistry.currentState(for: .llm)
+        guard llmConnection?.id == entry.id, state.provider == entry.snapshot else {
+            throw AppError.llmProviderUnavailable(capability: .llm)
+        }
         return try await body(session, state)
     }
 
@@ -175,6 +165,12 @@ extension CapabilitySessionRegistry {
     }
 
     internal func ensureSession(for capability: Capability) async throws {
+        let connect: @Sendable () async throws -> Void
+        switch capability {
+        case .llm: return try await ensureLlmConnection(snapshot: selectedLlmProvider)
+        case .stt: connect = { try await self.ensureSttConnection(snapshot: self.selectedSttProvider) }
+        case .tts: connect = { try await self.ensureTtsConnection(snapshot: self.selectedTtsProvider) }
+        }
         let selectionAtStart = selectedProvider(for: capability)
         if ensureSessionTasks[capability] != nil,
             ensureSessionSelections[capability] != selectionAtStart
@@ -198,16 +194,7 @@ extension CapabilitySessionRegistry {
             return
         }
 
-        let task = Task<Void, Error> {
-            switch capability {
-            case .llm:
-                try await self.ensureLlmConnection(snapshot: self.selectedLlmProvider)
-            case .stt:
-                try await self.ensureSttConnection(snapshot: self.selectedSttProvider)
-            case .tts:
-                try await self.ensureTtsConnection(snapshot: self.selectedTtsProvider)
-            }
-        }
+        let task = Task<Void, Error> { try await connect() }
 
         ensureSessionTasks[capability] = task
         ensureSessionSelections[capability] = selectionAtStart
@@ -251,8 +238,8 @@ extension CapabilitySessionRegistry {
     ) async {
         switch capability {
         case .llm:
-            await teardownLlmConnection(reason: .explicitReset, transitioningToNewProvider: true)
-            await createLlmSession(snapshot: provider)
+            guard provider == selectedLlmProvider else { return }
+            try? await ensureLlmConnection(snapshot: provider, reconnect: true)
         case .stt:
             await teardownSttConnection(reason: .explicitReset, transitioningToNewProvider: true)
             await startSttConnection(snapshot: provider)

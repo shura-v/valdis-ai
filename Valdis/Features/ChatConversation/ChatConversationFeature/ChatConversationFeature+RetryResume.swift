@@ -45,7 +45,7 @@ extension ChatConversationFeature {
                     return
                 }
 
-                guard provider.id == providerSnapshot.id else {
+                guard provider == providerSnapshot else {
                     retryLogger.debug(
                         "local_retry_skipped_descriptor_mismatch",
                         metadata: [
@@ -79,7 +79,8 @@ extension ChatConversationFeature {
                     responseID: responseID,
                     promptMode: promptMode,
                     voiceGenderHint: voiceGenderHint,
-                    globalSystemPrompt: globalSystemPrompt
+                    globalSystemPrompt: globalSystemPrompt,
+                    expectedProvider: provider
                 )
 
                 try await localMessageFacet.startResponse(request)
