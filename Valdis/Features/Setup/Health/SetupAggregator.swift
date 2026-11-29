@@ -306,7 +306,6 @@ private extension SetupAggregator {
             computation = deriveLLMStatus(
                 entry: entry,
                 session: session,
-                languageCode: normalizedLanguage,
                 useServerInferenceSettingsForServerBacked: useServerInferenceSettingsForServerBacked
             )
         case .stt:
@@ -338,7 +337,6 @@ private extension SetupAggregator {
     private static func deriveLLMStatus(
         entry: CapabilityStore.State.Entry,
         session: SessionState?,
-        languageCode: String?,
         useServerInferenceSettingsForServerBacked: Bool
     ) -> ChannelComputation {
         guard let selection = entry.selection else {
@@ -386,13 +384,6 @@ private extension SetupAggregator {
             in: session.inventory
         ) else {
             return (.missing("Model unavailable"), resourceID)
-        }
-        if let mismatch = llmLanguageMismatchStatus(
-            languageCode: languageCode,
-            modelID: resourceID,
-            inventory: session.inventory
-        ) {
-            return (mismatch, resourceID)
         }
         return (.ok, resourceID)
     }
@@ -588,28 +579,6 @@ private extension SetupAggregator {
         in inventory: [CapabilityInventoryItem]
     ) -> TTSVoice? {
         inventory.compactMap(\.voice).first(where: { $0.id == id })
-    }
-
-    private static func llmLanguageMismatchStatus(
-        languageCode: String?,
-        modelID: String,
-        inventory: [CapabilityInventoryItem]
-    ) -> ChannelStatus? {
-        guard let supportedLanguages = inventory
-            .first(where: { $0.capability == .llm && $0.id == modelID })?
-            .llmModelMetadata?
-            .supportedLanguages
-        else {
-            return nil
-        }
-        return languageMismatchStatus(
-            languageCode: languageCode,
-            supportedLanguages: supportedLanguages,
-            normalizedCode: {
-                AppLanguage.normalizedSettingsLanguageIdentifier($0) ?? $0.lowercased()
-            },
-            format: { "\($0.uppercased()) is not supported for this model" }
-        )
     }
 
     private static func ttsKitLanguageMismatchStatus(

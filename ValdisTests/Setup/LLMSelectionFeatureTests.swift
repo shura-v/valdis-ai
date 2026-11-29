@@ -266,55 +266,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertFalse(store.state.showsPromptControls)
     }
 
-    func testAppleLanguageMismatchMessageUsesSelectedModelMetadata() {
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .apple,
-            label: "Apple",
-            baseURL: ""
-        )
-
-        let state = LLMSelectionFeature.State(
-            provider: provider,
-            models: [
-                .llmModel(
-                    id: "apple-foundation",
-                    metadata: .init(
-                        supportedInputs: .unknown,
-                        supportedLanguages: ["en"]
-                    )
-                )
-            ],
-            languageCode: "zh",
-            selectedModel: "apple-foundation"
-        )
-
-        XCTAssertEqual(state.languageMismatchMessage, "Chinese is not supported for this model.")
-    }
-
-    func testAppleLanguageMismatchMessageIgnoresModelsWithoutLanguageMetadata() {
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .apple,
-            label: "Apple",
-            baseURL: ""
-        )
-
-        let state = LLMSelectionFeature.State(
-            provider: provider,
-            models: [
-                .llmModel(id: "apple-foundation", metadata: .unknown)
-            ],
-            languageCode: "zh",
-            selectedModel: "apple-foundation"
-        )
-
-        XCTAssertNil(state.languageMismatchMessage)
-    }
-
-    func testAppleSessionFailureStillSurfacesErrorWhenLanguageMismatchIsLocal() async {
+    func testAppleSessionFailureStillSurfacesError() async {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
             id: instanceId,
@@ -338,7 +290,6 @@ final class LLMSelectionFeatureTests: XCTestCase {
                 instanceId: instanceId,
                 provider: provider,
                 models: inventory,
-                languageCode: "zh",
                 selectedModel: "apple-foundation",
                 isLoading: true
             )
@@ -376,7 +327,6 @@ final class LLMSelectionFeatureTests: XCTestCase {
             state.isSelectionValid = true
         }
 
-        XCTAssertEqual(store.state.languageMismatchMessage, "Chinese is not supported for this model.")
         XCTAssertEqual(store.state.errorMessage, "Should be ignored")
     }
 

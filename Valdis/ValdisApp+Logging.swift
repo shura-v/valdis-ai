@@ -80,23 +80,15 @@ private struct MillisecondLogHandler: LogHandler {
         set { metadata[metadataKey] = newValue }
     }
 
-    func log(
-        level: Logger.Level,
-        message: Logger.Message,
-        metadata: Logger.Metadata?,
-        source: String,
-        file: String,
-        function: String,
-        line: UInt
-    ) {
-        guard level >= logLevel else { return }
+    func log(event: LogEvent) {
+        guard event.level >= logLevel else { return }
 
         var combined = self.metadata
-        if let metadata {
+        if let metadata = event.metadata {
             combined.merge(metadata) { _, new in new }
         }
 
-        var line = "\(Timestamp.now()) \(level.rawValue) \(label): \(message)"
+        var line = "\(Timestamp.now()) \(event.level.rawValue) \(label): \(event.message)"
         if combined.isEmpty == false {
             line += " \(formatMetadata(combined))"
         }

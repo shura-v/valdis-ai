@@ -19,7 +19,7 @@ struct HttpConnectionsSection: View {
                     Button {
                         store.send(.editTapped(connection.id))
                     } label: {
-                        Label("Edit connection", systemImage: "pencil")
+                        Label("Edit connection", systemImage: "square.and.pencil")
                     }
                     Button(role: .destructive) {
                         store.send(.deleteTapped(connection.id))

@@ -385,7 +385,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         languageUpdates.continuation.finish()
     }
 
-    func testSetupAggregatorDerivesLlmLanguageMismatchFromModelMetadata() async {
+    func testSetupAggregatorDoesNotFlagAppleLlmLanguageMismatch() async {
         let provider = makeProvider(.llm, .apple, "Apple Foundation")
         let session = makeSession(
             capability: .llm,
@@ -438,7 +438,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             capabilityEvents: .noop,
             installables: .noop,
             languageSource: .init(
-                current: { "fr" },
+                current: { "ru" },
                 updates: { AsyncStream { $0.finish() } }
             ),
             serverInferenceSettingsSource: .init(
@@ -451,15 +451,11 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
         let snapshot = await waitForSnapshot(
             from: aggregator,
             where: { snapshot in
-                snapshot.channels[.llm]?.resource
-                    == .languageMismatch("FR is not supported for this model")
+                snapshot.channels[.llm]?.resourceID == ProviderDefaults.LLM.Apple.defaultModelID
             }
         )
 
-        XCTAssertEqual(
-            snapshot.channels[.llm]?.resource,
-            .languageMismatch("FR is not supported for this model")
-        )
+        XCTAssertEqual(snapshot.channels[.llm]?.resource, .ok)
     }
 
     func testSetupAggregatorMarksTtsKitModelMissingBeforePlayback() async {
