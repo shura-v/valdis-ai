@@ -356,23 +356,15 @@ private struct TestLogHandler: LogHandler {
         set { metadata[key] = newValue }
     }
 
-    func log(
-        level: Logger.Level,
-        message: Logger.Message,
-        metadata: Logger.Metadata?,
-        source: String,
-        file: String,
-        function: String,
-        line: UInt
-    ) {
+    func log(event: LogEvent) {
         var combined = self.metadata
-        if let metadata {
+        if let metadata = event.metadata {
             combined.merge(metadata) { _, new in new }
         }
 
         let record = LogRecord(
-            level: level,
-            message: String(describing: message),
+            level: event.level,
+            message: String(describing: event.message),
             metadata: combined
         )
         recorder.append(record)

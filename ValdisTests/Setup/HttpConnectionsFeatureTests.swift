@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import SwiftData
+import Synchronization
 import XCTest
 @testable import Valdis
 
@@ -156,5 +157,129 @@ final class HttpConnectionsFeatureTests: XCTestCase {
         await store.send(.reload) { $0.storageError = nil; $0.isBusy = true }
         await store.receive(\.loaded) { $0.isBusy = false }
         XCTAssertEqual(saves.value, 1)
+    }
+
+    func testMigratedV5StoreSupportsCreateEditSelectAndDeleteForAllThreeAPIs() async throws {
+        let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "HttpProvidersV5", withExtension: "sqlite"))
+        let fm = FileManager.default
+        let directory = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: fm.temporaryDirectory, create: true)
+        let url = directory.appendingPathComponent("migrated.store")
+        try fm.copyItem(at: source, to: url)
+
+        let ttsID = UUID()
+        try autoreleasepool {
+            let v5 = Schema(versionedSchema: AppSchemaV5.self)
+            let container = try ModelContainer(for: v5, configurations: ModelConfiguration(schema: v5, url: url, cloudKitDatabase: .none))
+            let ctx = ModelContext(container)
+            let tts = AppSchemaV5.ProviderInstance()
+            tts.id = ttsID
+            tts.capabilityRaw = "tts"
+            tts.providerKindRaw = "apple"
+            ctx.insert(tts)
+            ctx.insert(RoleSelection.make(capability: .tts, instanceId: ttsID, resourceID: "apple-voice"))
+            try ctx.save()
+        }
+
+        let secretsBox = Mutex([String: HttpConnectionRepo.SecretClient.Item]())
+        let secrets = HttpConnectionRepo.SecretClient(
+            read: { ref in secretsBox.withLock { $0[ref] } },
+            write: { edit in
+                secretsBox.withLock { store in
+                    switch edit {
+                    case let .add(ref, item): store[ref] = item
+                    case let .remove(ref, _): store[ref] = nil
+                    }
+                }
+            }
+        )
+
+        func openV6() throws -> ModelContainer {
+            let schema = Schema(versionedSchema: AppSchemaV6.self)
+            return try ModelContainer(
+                for: schema,
+                migrationPlan: try migrationPlan(forStoreAt: url),
+                configurations: ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+            )
+        }
+
+        let storage = Storage(container: try openV6(), httpSecrets: secrets)
+        let store = TestStore(initialState: HttpConnectionsFeature.State()) {
+            HttpConnectionsFeature(storage: .live(repository: storage.httpConnections))
+        }
+        store.exhaustivity = .off
+
+        await store.send(.reload)
+        await store.receive(\.loaded)
+        XCTAssertTrue(store.state.connections.isEmpty, "Legacy HTTP LLM rows must be removed during V5 -> V6 upgrade")
+        let initialSelection = await storage.roleSelection.snapshot(capability: .llm)
+        XCTAssertNil(initialSelection)
+
+        let specs: [(LlmAPIType, String, String, String)] = [
+            (.completions, "Compat", "https://compat.invalid/v1", "key-completions"),
+            (.responses, "Resp", "https://responses.invalid/v1/", "key-responses"),
+            (.anthropic, "Claude", "https://anthropic.invalid/proxy", "key-anthropic"),
+        ]
+
+        var idsByAPI: [LlmAPIType: UUID] = [:]
+        for (apiType, alias, baseURL, key) in specs {
+            await store.send(.addTapped)
+            await store.send(.editor(.presented(.set(\.alias, alias))))
+            await store.send(.editor(.presented(.set(\.apiType, apiType))))
+            await store.send(.editor(.presented(.set(\.baseURL, baseURL))))
+            await store.send(.editor(.presented(.set(\.apiKey, key))))
+            await store.send(.editor(.presented(.saveTapped)))
+            await store.receive(\.mutationCommitted)
+            await store.receive(\.loaded)
+            let created = try XCTUnwrap(store.state.connections.first { $0.apiType == apiType })
+            XCTAssertEqual(created.alias, alias)
+            XCTAssertEqual(created.baseURL, baseURL)
+            XCTAssertTrue(created.hasAPIKey)
+            idsByAPI[apiType] = created.id
+        }
+
+        let chosenID = try XCTUnwrap(idsByAPI[.responses])
+        await storage.applySelection(capability: .llm, providerKind: .http, instanceId: chosenID, resourceID: "resp-model")
+
+        for (apiType, alias, baseURL, _) in specs {
+            let id = try XCTUnwrap(idsByAPI[apiType])
+            let updatedAlias = "\(alias) Edited"
+            let updatedURL = "\(baseURL)edited"
+            await store.send(.editTapped(id))
+            await store.send(.editor(.presented(.set(\.alias, updatedAlias))))
+            await store.send(.editor(.presented(.set(\.baseURL, updatedURL))))
+            await store.send(.editor(.presented(.saveTapped)))
+            await store.receive(\.mutationCommitted)
+            await store.receive(\.loaded)
+            let edited = try XCTUnwrap(store.state.connections.first { $0.id == id })
+            XCTAssertEqual(edited.apiType, apiType)
+            XCTAssertEqual(edited.alias, updatedAlias)
+            XCTAssertEqual(edited.baseURL, updatedURL)
+            XCTAssertTrue(edited.hasAPIKey)
+        }
+
+        let reopenedAfterEdits = try await HttpConnectionRepo(container: try openV6(), secrets: secrets).list()
+        XCTAssertEqual(Set(reopenedAfterEdits.map(\.apiType)), Set(LlmAPIType.allCases))
+        let selectionAfterEdit = await storage.roleSelection.snapshot(capability: .llm)
+        XCTAssertEqual(selectionAfterEdit?.instanceId, chosenID)
+        XCTAssertEqual(selectionAfterEdit?.resourceID, "resp-model")
+
+        for apiType in [LlmAPIType.responses, .completions, .anthropic] {
+            let id = try XCTUnwrap(idsByAPI[apiType])
+            await store.send(.deleteTapped(id))
+            let confirm = try XCTUnwrap(store.state.deleteAlert?.buttons.first { $0.role == .destructive }?.action.action)
+            await store.send(.deleteAlert(.presented(confirm)))
+            await store.receive(\.mutationCommitted)
+            await store.receive(\.loaded)
+        }
+
+        XCTAssertTrue(store.state.connections.isEmpty)
+        let finalSelection = await storage.roleSelection.snapshot(capability: .llm)
+        XCTAssertNil(finalSelection)
+        let ttsSelection = await storage.roleSelection.snapshot(capability: .tts)
+        XCTAssertEqual(ttsSelection?.instanceId, ttsID)
+        XCTAssertEqual(ttsSelection?.resourceID, "apple-voice")
+        let finalReopened = ModelContext(try openV6())
+        XCTAssertEqual(try finalReopened.fetch(FetchDescriptor<AppSchemaV6.ProviderInstance>()).map(\.id), [ttsID])
+        XCTAssertTrue(secretsBox.withLock(\.isEmpty))
     }
 }

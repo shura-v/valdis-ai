@@ -99,6 +99,11 @@ struct LLMSetupView: View {
             }
         }
         .pickerStyle(.segmented)
+        .labelsHidden()
+        .id(providerConfigured)
+        #if os(macOS)
+            .fixedSize()
+        #endif
     }
 
     private var tabBinding: Binding<LLMSetupTab> {
