@@ -18,6 +18,43 @@ final class HttpLlmCapabilityTests: XCTestCase {
         try await assertGeneration(.anthropic, fixture: .anthropic, baseURL: "https://fixture.invalid/proxy")
     }
 
+    func testAnthropicSendsInstructionsInTopLevelSystemWithoutDuplicatingUserMessage() async throws {
+        let transport = AnyLanguageModelFixtureTransport(responses: [AnyLanguageModelFixtureAPI.anthropic.finalResponse])
+        let capability = HttpLlmCapability(
+            configuration: try .init(apiType: .anthropic, baseURL: "https://fixture.invalid/proxy"),
+            transport: transport
+        )
+        let envelope = PromptEnvelope(
+            mode: .text,
+            language: .appPreferred,
+            systemPrompts: [
+                .init(role: .system, content: "App system instructions"),
+                .init(role: .system, content: "Summary marker"),
+            ],
+            history: [
+                .init(role: .user, content: "Hello Claude"),
+            ]
+        )
+        _ = try await capability.respond(modelID: "fixture-model", to: envelope)
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(request.http.path, "/proxy/v1/messages")
+        let body = try XCTUnwrap(
+            JSONDecoder().decode(AnyLanguageModel.JSONValue.self, from: XCTUnwrap(request.body)).objectValue
+        )
+        let systemValue = try XCTUnwrap(body["system"], "Anthropic POST must include top-level system field")
+        let systemJSON = String(decoding: try JSONEncoder().encode(systemValue), as: UTF8.self)
+        XCTAssertTrue(systemJSON.contains("App system instructions"))
+        XCTAssertTrue(systemJSON.contains("Summary marker"))
+
+        let messages = try XCTUnwrap(body["messages"]?.arrayValue)
+        XCTAssertEqual(messages.count, 1)
+        let messagesJSON = String(decoding: try JSONEncoder().encode(messages), as: UTF8.self)
+        XCTAssertFalse(messagesJSON.contains("App system instructions"))
+        XCTAssertFalse(messagesJSON.contains("Summary marker"))
+        XCTAssertEqual(messages.first?.objectValue?["role"], .string("user"))
+        XCTAssertTrue(messagesJSON.contains("Hello Claude"))
+    }
+
     func testInvalidBaseURLFailsWithoutDefaultEndpoint() {
         for baseURL in ["", "localhost:1234", "file:///tmp/model", "https:///", "/v1"] {
             XCTAssertThrowsError(try HttpLlmCapability.Configuration(apiType: .completions, baseURL: baseURL)) { error in
