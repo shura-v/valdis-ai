@@ -3,7 +3,13 @@ import Foundation
 extension LocalMessageFacet {
     func runHttpTurn(for request: InferenceRequest, source: LocalMessageRequest, responseID: UUID, session: LlmSession, admission: UInt64) async throws {
         guard let promptContext, let requestID = request.requestID else {
-            throw AppError(code: .inference(.invalidRequest))
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: .init([
+                    "source": "LocalMessageFacet.runHttpTurn",
+                    "reason": promptContext == nil ? "Missing promptContext" : "Missing requestID"
+                ])
+            )
         }
         let conversationID = request.conversationId
         let now = dateProvider.now

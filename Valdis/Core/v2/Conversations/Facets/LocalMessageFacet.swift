@@ -750,7 +750,10 @@ private extension LocalMessageFacet {
                 "Missing response identifier for inference",
                 metadata: ["conversationId": .string(conversationId.uuidString)]
             )
-            throw AppError(code: .inference(.invalidRequest))
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: .init(["source": "LocalMessageFacet.startResponse", "reason": "Missing responseID"])
+            )
         }
 
         activeInferences[conversationId] = ActiveInference(

@@ -185,4 +185,30 @@ final class AppErrorMappingTests: XCTestCase {
         XCTAssertEqual(appError.details?.entries["payload_bytes"], "128")
         XCTAssertEqual(appError.underlying?.description, "Failed to decode event")
     }
+
+    func testSwiftCustomStringConvertibleErrorPreservesDescriptionOverGenericNSErrorText() {
+        struct SampleTransportError: Error, CustomStringConvertible {
+            var description: String { "HTTPClientError.readTimeout" }
+        }
+
+        let appError = AppError.from(SampleTransportError())
+
+        XCTAssertEqual(appError.underlying?.description, "HTTPClientError.readTimeout")
+    }
+
+    func testAsyncHTTPClientErrorDescriptionMapsToNetworkAppErrorCodes() {
+        let timeout = AppError.mapCode(
+            from: NSError(domain: "AsyncHTTPClient.HTTPClientError", code: 1),
+            description: "HTTPClientError.readTimeout",
+            context: nil
+        )
+        let closed = AppError.mapCode(
+            from: NSError(domain: "AsyncHTTPClient.HTTPClientError", code: 1),
+            description: "HTTPClientError.remoteConnectionClosed",
+            context: nil
+        )
+
+        XCTAssertEqual(timeout, .network(.timedOut))
+        XCTAssertEqual(closed, .network(.connectionLost))
+    }
 }

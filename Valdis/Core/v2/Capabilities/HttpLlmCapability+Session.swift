@@ -22,7 +22,12 @@ extension HttpLlmCapability: SummarizingLlmCapability {
     }
 
     func complete(_ request: LlmInferenceRequest, executeTool: HttpLlmToolDelegate.Execute?) async throws -> InferenceEvent {
-        guard let envelope = request.promptEnvelope else { throw AppError(code: .inference(.invalidRequest)) }
+        guard let envelope = request.promptEnvelope else {
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: .init(["source": "HttpLlmCapability.complete", "reason": "Missing promptEnvelope"])
+            )
+        }
         let tools = try request.tools.filter(\.enabled).map { try CatalogTool($0) }
         let text = try await respond(modelID: request.modelID, to: envelope, tools: tools, executeTool: executeTool, params: request.params)
         let now = Date()
@@ -41,7 +46,12 @@ private struct CatalogTool: Tool {
         do {
             parameters = try JSONDecoder().decode(GenerationSchema.self, from: definition.input_schema.encodedData())
         } catch {
-            throw AppError(code: .inference(.invalidRequest), details: .init(["tool_name": definition.name, "field": "input_schema"]))
+            let diagnostic = AppError.from(error)
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: .init(["source": "HttpLlmCapability.CatalogTool", "tool_name": definition.name, "field": "input_schema"]),
+                underlying: diagnostic.underlying
+            )
         }
     }
 

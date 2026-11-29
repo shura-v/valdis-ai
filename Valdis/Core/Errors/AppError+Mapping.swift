@@ -27,8 +27,11 @@ extension AppError {
         return AppError(code: code, context: context)
     }
 
-    static func mapCode(from error: NSError, context: AppErrorContext?) -> AppErrorCode {
+    static func mapCode(from error: NSError, description: String = "", context: AppErrorContext?) -> AppErrorCode {
         switch error.domain {
+        case "AsyncHTTPClient.HTTPClientError":
+            return mapAsyncHTTPClientErrorCode(description: description, context: context)
+
         case NSPOSIXErrorDomain:
             switch error.code {
             case 57:
@@ -66,6 +69,40 @@ extension AppError {
         default:
             return .unknown
         }
+    }
+
+    private static func mapAsyncHTTPClientErrorCode(
+        description: String,
+        context: AppErrorContext?
+    ) -> AppErrorCode {
+        let lower = description.lowercased()
+        if lower.contains("readtimeout")
+            || lower.contains("writetimeout")
+            || lower.contains("connecttimeout")
+            || lower.contains("deadlineexceeded")
+            || lower.contains("getconnectionfrompooltimeout")
+            || lower.contains("sockshandshaketimeout")
+            || lower.contains("httpproxyhandshaketimeout")
+        {
+            return .network(.timedOut)
+        }
+        if lower.contains("tlshandshaketimeout") {
+            return .network(.tlsFailure)
+        }
+        if lower.contains("remoteconnectionclosed") || lower.contains("uncleanshutdown") {
+            return .network(.connectionLost)
+        }
+        if lower.contains("cancelled") {
+            return cancellationCode(for: context)
+        }
+        if lower.contains("invalidurl")
+            || lower.contains("emptyhost")
+            || lower.contains("emptyscheme")
+            || lower.contains("unsupportedscheme")
+        {
+            return .provider(.invalidBaseURL)
+        }
+        return .unknown
     }
 
     static func cancellationCode(for context: AppErrorContext?) -> AppErrorCode {

@@ -98,7 +98,14 @@ actor HttpLlmCapability {
         let temperature = params?.temperature ?? LLMParams.defaultTemperature
         let outputTokens = params?.maxOutputTokens ?? LLMParams.defaultMaxOutputTokens
         guard temperature.isFinite, temperature >= 0, outputTokens > 0 else {
-            throw AppError(code: .inference(.invalidRequest))
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: .init([
+                    "source": "HttpLlmCapability.generationOptions",
+                    "temperature": String(temperature),
+                    "max_output_tokens": String(outputTokens)
+                ])
+            )
         }
         var body: [String: AnyLanguageModel.JSONValue] = [:]
         if let extensions {
@@ -144,7 +151,10 @@ actor HttpLlmCapability {
         transport: any HTTPTransport
     ) throws -> any LanguageModel {
         guard modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
-            throw AppError(code: .inference(.invalidRequest))
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: .init(["source": "HttpLlmCapability.languageModel", "reason": "Empty modelID"])
+            )
         }
         switch configuration.apiType {
         case .completions:

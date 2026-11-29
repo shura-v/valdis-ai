@@ -28,7 +28,14 @@ struct StatelessPromptContext: Sendable {
         }
         try Task.checkCancellation()
         guard let envelope = await makeStatelessPromptEnvelope(for: request, newSummary: summary) else {
-            throw AppError(code: .inference(.invalidRequest))
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: .init([
+                    "source": "StatelessPromptContext.prepare",
+                    "reason": "Missing trailing user message",
+                    "history_count": String(request.history.count)
+                ])
+            )
         }
         return envelope
     }

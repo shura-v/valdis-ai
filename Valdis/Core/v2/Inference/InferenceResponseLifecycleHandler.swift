@@ -1,5 +1,24 @@
 import Foundation
 import Logging
+import struct os.OSAllocatedUnfairLock
+
+final class ConversationErrorDiagnostics: Sendable {
+    static let shared = ConversationErrorDiagnostics()
+
+    private let errors = OSAllocatedUnfairLock<[UUID: AppError]>(initialState: [:])
+
+    func record(_ error: AppError, for conversationId: UUID) {
+        errors.withLock { $0[conversationId] = error }
+    }
+
+    func clear(for conversationId: UUID) {
+        errors.withLock { _ = $0.removeValue(forKey: conversationId) }
+    }
+
+    func error(for conversationId: UUID) -> AppError? {
+        errors.withLock { $0[conversationId] }
+    }
+}
 
 protocol InferenceResponseLifecycleHandling: Sendable {
     var ephemeralStateStore: any InferenceResponseEphemeralStateStoring { get }
@@ -160,6 +179,7 @@ private extension InferenceResponseLifecycleHandler {
         payload: ConversationResponseCompletedEvent,
         request: InferenceRequest
     ) async {
+        ConversationErrorDiagnostics.shared.clear(for: payload.conversationID)
         await applyConversationState(
             payload.conversationID,
             state: .idle
@@ -181,6 +201,8 @@ private extension InferenceResponseLifecycleHandler {
     }
 
     func finalizeFailure(payload: ConversationResponseFailedEvent) async {
+        let appError = AppError.from(realtimePayload: payload.error)
+        ConversationErrorDiagnostics.shared.record(appError, for: payload.conversationID)
         let appErrorCode = payload.error.details["app_error_code"]
             .flatMap(AppErrorCode.init(stableCode:))
         await applyConversationState(
@@ -195,11 +217,13 @@ private extension InferenceResponseLifecycleHandler {
                 "conversationId": .string(payload.conversationID.uuidString),
                 "responseId": .string(payload.responseID.uuidString),
                 "error": .string(payload.error.message),
+                "details": .string(appError.debugDetails ?? ""),
             ]
         )
     }
 
     func finalizeCancellation(payload: ConversationResponseCancelledEvent) async {
+        ConversationErrorDiagnostics.shared.clear(for: payload.conversationID)
         await applyConversationState(
             payload.conversationID,
             state: .idle,
