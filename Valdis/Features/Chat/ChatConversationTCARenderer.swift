@@ -9,7 +9,6 @@ struct ChatConversationTCARenderer: View {
     let provider: ProviderSnapshot?
     let isAwaitingResponse: Bool
     let isSessionConnected: Bool
-    let availableWidth: CGFloat
     let allowRetryAction: Bool
     let onRetry: () -> Void
     /// TTS playback state/actions.
@@ -34,7 +33,6 @@ struct ChatConversationTCARenderer: View {
         provider: ProviderSnapshot? = nil,
         isAwaitingResponse: Bool,
         isSessionConnected: Bool,
-        availableWidth: CGFloat,
         allowRetryAction: Bool,
         onRetry: @escaping () -> Void,
         speechStore: StoreOf<ChatSpeechFeature>,
@@ -52,7 +50,6 @@ struct ChatConversationTCARenderer: View {
         self.provider = provider
         self.isAwaitingResponse = isAwaitingResponse
         self.isSessionConnected = isSessionConnected
-        self.availableWidth = availableWidth
         self.allowRetryAction = allowRetryAction
         self.onRetry = onRetry
         self.speechStore = speechStore
@@ -152,7 +149,6 @@ struct ChatConversationTCARenderer: View {
             conversationState: conversationState,
             isAwaitingResponse: isAwaitingResponse,
             isSessionConnected: isSessionConnected,
-            availableWidth: availableWidth,
             canRetry: canRetry,
             onRetry: onRetry,
             isSpeaking: isSpeaking(_:),

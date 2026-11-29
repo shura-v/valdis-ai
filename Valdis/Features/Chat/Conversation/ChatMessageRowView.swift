@@ -8,12 +8,8 @@ struct ChatMessageRowView: View {
     let onEdit: (() -> Void)?
     let isEditEnabled: Bool
     let isLast: Bool
-    let isUserMessageExpanded: Bool
-    let onToggleUserMessageExpansion: () -> Void
 
-    private let collapsedUserMessageCharacterLimit = 1024
-    private let collapsedUserMessageLineLimit = 20
-    private let userHeightToggleReservedHeight: CGFloat = 34
+    static let userMessageMaxHeight: CGFloat = 200
 
     @State private var isHovering = false
 
@@ -135,86 +131,85 @@ struct ChatMessageRowView: View {
     private var userMessageText: some View {
         let maxWidth = AppStyles.mainContainerMaxWidth * 2 / 3
 
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                userMessageMarkdown
-                    #if os(iOS)
-                        .contextMenu {
-                            Button {
-                                copyUserMessage()
-                            } label: {
-                                Label("Copy", systemImage: "doc.on.doc")
-                            }
+        userMessageMarkdownContainer
+            #if os(iOS)
+                .contextMenu {
+                    Button {
+                        copyUserMessage()
+                    } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                    }
 
-                            if isEditEnabled, let onEdit {
-                                Button {
-                                    onEdit()
-                                } label: {
-                                    Label("Edit", systemImage: "pencil")
-                                }
-                            }
+                    if isEditEnabled, let onEdit {
+                        Button {
+                            onEdit()
+                        } label: {
+                            Label("Edit", systemImage: "pencil")
                         }
-                    #endif
-
-                if shouldOfferUserHeightToggle {
-                    Spacer(minLength: userHeightToggleReservedHeight)
+                    }
                 }
-            }
-            if shouldOfferUserHeightToggle {
-                userHeightToggleButton
+            #endif
+            .background(userMessageBackgroundColor)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(maxWidth: maxWidth, alignment: .trailing)
+    }
+
+    @ViewBuilder
+    private var userMessageMarkdownContainer: some View {
+        MaxHeightProposalLayout(maxHeight: Self.userMessageMaxHeight) {
+            ViewThatFits(in: .vertical) {
+                userMessageMarkdown
+                    .fixedSize(horizontal: false, vertical: true)
+
+                ScrollView(.vertical) {
+                    userMessageMarkdown
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(height: Self.userMessageMaxHeight)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .background(userMessageBackgroundColor)
-        .cornerRadius(16)
-        .frame(maxWidth: maxWidth, alignment: .trailing)
     }
 
     @ViewBuilder
     private var userMessageMarkdown: some View {
-        MarkdownText(displayedUserMessageText)
+        MarkdownText(message.text)
             .padding(.vertical, 10)
             .padding(.horizontal, 16)
     }
 
-    private var shouldOfferUserHeightToggle: Bool {
-        message.text.count > collapsedUserMessageCharacterLimit
-            || message.text.split(separator: "\n", omittingEmptySubsequences: false).count > collapsedUserMessageLineLimit
-    }
-
-    private var displayedUserMessageText: String {
-        guard shouldOfferUserHeightToggle else { return message.text }
-        guard isUserHeightLimited else { return message.text }
-
-        let characterLimitedText = String(message.text.prefix(collapsedUserMessageCharacterLimit))
-        let lines = characterLimitedText.split(separator: "\n", omittingEmptySubsequences: false)
-        let lineLimitedText = lines
-            .prefix(collapsedUserMessageLineLimit)
-            .joined(separator: "\n")
-        return "\(lineLimitedText)…"
-    }
-
-    private var userHeightToggleButton: some View {
-        Button(action: onToggleUserMessageExpansion) {
-            HStack {
-                Spacer()
-                Image(systemName: isUserHeightLimited ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 4)
-                Spacer()
-            }
-        }
-        .buttonStyle(.bordered)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var isUserHeightLimited: Bool {
-        shouldOfferUserHeightToggle && !isUserMessageExpanded
-    }
-
     private var userMessageBackgroundColor: Color {
         Color.accentColor.opacity(colorScheme == .dark ? 0.3 : 0.125)
+    }
+}
+
+private struct MaxHeightProposalLayout: Layout {
+    let maxHeight: CGFloat
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let constrainedProposal = ProposedViewSize(
+            width: proposal.width,
+            height: proposal.height.map { min($0, maxHeight) } ?? maxHeight
+        )
+        return subview.sizeThatFits(constrainedProposal)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        guard let subview = subviews.first else { return }
+        subview.place(
+            at: bounds.origin,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
     }
 }
 

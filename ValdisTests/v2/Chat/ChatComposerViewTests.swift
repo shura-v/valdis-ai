@@ -1,3 +1,6 @@
+#if os(macOS)
+    import AppKit
+#endif
 import SwiftUI
 import XCTest
 
@@ -64,13 +67,41 @@ final class ChatComposerViewTests: XCTestCase {
             onToggleSpeech: nil,
             onEdit: {},
             isEditEnabled: true,
-            isLast: true,
-            isUserMessageExpanded: false,
-            onToggleUserMessageExpansion: {}
+            isLast: true
         )
 
         XCTAssertTrue(view.shouldShowToolbar)
     }
+
+    #if os(macOS)
+    func testLongUserMessageIsCappedToMaxHeightWhileShortUserMessageShrinksToContent() {
+        let containerWidth: CGFloat = 700
+        let shortRowHeight = measureRowHeight(
+            role: .user,
+            text: "Hello",
+            width: containerWidth
+        )
+        let longText = (1...40)
+            .map { "Line \($0): some markdown text to verify vertical overflow behavior." }
+            .joined(separator: "\n\n")
+        let longUserRowHeight = measureRowHeight(
+            role: .user,
+            text: longText,
+            width: containerWidth
+        )
+        let longAssistantRowHeight = measureRowHeight(
+            role: .assistant,
+            text: longText,
+            width: containerWidth
+        )
+
+        XCTAssertLessThan(shortRowHeight, ChatMessageRowView.userMessageMaxHeight)
+        XCTAssertGreaterThan(longUserRowHeight, shortRowHeight)
+        // Row includes the 200pt markdown container plus toolbar spacing/height (~30-45pt).
+        XCTAssertLessThanOrEqual(longUserRowHeight, ChatMessageRowView.userMessageMaxHeight + 60)
+        XCTAssertGreaterThan(longAssistantRowHeight, longUserRowHeight + 200)
+    }
+    #endif
 
     func testMainButtonStaysEnabledForAudioStopDuringAttachmentIntake() {
         let view = makeComposer(
@@ -336,6 +367,37 @@ final class ChatComposerViewTests: XCTestCase {
 }
 
 private extension ChatComposerViewTests {
+    #if os(macOS)
+    func measureRowHeight(role: MessageRole, text: String, width: CGFloat) -> CGFloat {
+        let message = MessageSnapshot(
+            id: UUID(),
+            conversationId: UUID(),
+            seq: 0,
+            isDeleted: false,
+            role: role,
+            text: text,
+            createdAt: Date(),
+            updatedAt: Date(),
+            attachmentIDs: []
+        )
+        let view = ChatMessageRowView(
+            message: message,
+            attachmentPreviewItems: [],
+            isSpeaking: false,
+            onToggleSpeech: nil,
+            onEdit: {},
+            isEditEnabled: true,
+            isLast: true
+        )
+        .frame(width: width)
+
+        let hostingView = NSHostingView(rootView: view)
+        hostingView.frame = CGRect(x: 0, y: 0, width: width, height: 2000)
+        hostingView.layoutSubtreeIfNeeded()
+        return hostingView.fittingSize.height
+    }
+    #endif
+
     func makeComposer(
         text: String,
         isEditing: Bool,

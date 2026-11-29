@@ -58,36 +58,33 @@ struct ChatInterfaceView: View {
                 let editingMessageId = conversationStore.editingMessageId
                 let isEditEnabled = conversationStore.editSubmissionPhase == .idle
                 let speechStore = store.scope(state: \.speech, action: \.speech)
-                GeometryReader { geometry in
-                    ChatConversationTCARenderer(
-                        conversationId: conversationId,
-                        errorMessage: errorMessage,
-                        presentedAppError: presentedAppError,
-                        provider: activeProvider,
-                        isAwaitingResponse: isAwaitingResponse,
-                        isSessionConnected: isSessionConnected,
-                        availableWidth: geometry.size.width,
-                        allowRetryAction: allowRetryAction,
-                        onRetry: { conversationStore.send(.retryActiveInference) },
-                        speechStore: speechStore,
-                        audioStore: audioStore,
-                        surface: surface,
-                        editingMessageId: editingMessageId,
-                        isEditEnabled: isEditEnabled,
-                        onEdit: { message in
-                            conversationStore.send(
-                                .beginEdit(
-                                    messageId: message.id,
-                                    draftBackup: draftStore.currentDraft,
-                                    draft: message.text,
-                                    attachmentIDs: message.attachmentIDs
-                                )
+                ChatConversationTCARenderer(
+                    conversationId: conversationId,
+                    errorMessage: errorMessage,
+                    presentedAppError: presentedAppError,
+                    provider: activeProvider,
+                    isAwaitingResponse: isAwaitingResponse,
+                    isSessionConnected: isSessionConnected,
+                    allowRetryAction: allowRetryAction,
+                    onRetry: { conversationStore.send(.retryActiveInference) },
+                    speechStore: speechStore,
+                    audioStore: audioStore,
+                    surface: surface,
+                    editingMessageId: editingMessageId,
+                    isEditEnabled: isEditEnabled,
+                    onEdit: { message in
+                        conversationStore.send(
+                            .beginEdit(
+                                messageId: message.id,
+                                draftBackup: draftStore.currentDraft,
+                                draft: message.text,
+                                attachmentIDs: message.attachmentIDs
                             )
-                        },
-                        historyPhase: historyPhase,
-                        activeToolDisplayNames: activeToolDisplayNames
-                    )
-                }
+                        )
+                    },
+                    historyPhase: historyPhase,
+                    activeToolDisplayNames: activeToolDisplayNames
+                )
             } else {
                 let speechState = (speechStore.status, speechStore.errorMessage)
                 let isAssistantSpeaking = speechState.0 == .speaking
@@ -97,42 +94,39 @@ struct ChatInterfaceView: View {
                 let isAudioStarting = audioStore.isStarting
                 let isAudioStopping = audioStore.isStopping
                 let isAudioRecording = audioStore.isRecording
-                GeometryReader { geometry in
-                    ChatConversationView(
-                        conversationId: IdGenerator.null,
-                        messages: [],
-                        messageAttachmentPreviewItemsByMessageID: [:],
-                        bannerMessage: nil,
-                        errorMessage: nil,
-                        conversationAppErrorCode: nil,
-                        conversationState: .idle,
-                        isAwaitingResponse: false,
-                        isSessionConnected: false,
-                        availableWidth: geometry.size.width,
-                        canRetry: false,
-                        onRetry: {},
-                        isSpeaking: { _ in false },
-                        onSpeechToggle: { _ in },
-                        editingMessageId: nil,
-                        isEditEnabled: false,
-                        onEdit: { _ in },
-                        historyPhase: .idle,
-                        audioErrorMessage: audioError ?? speechError,
-                        audioStatusMessage: audioStatusMessage,
-                        isAudioStarting: isAudioStarting,
-                        isAudioStopping: isAudioStopping,
-                        isAudioRecording: isAudioRecording,
-                        isAssistantSpeaking: isAssistantSpeaking,
-                        onDismissAudioError: {
-                            if audioError != nil {
-                                audioStore.send(.dismissError)
-                            } else if speechError != nil {
-                                speechStore.send(.dismissError)
-                            }
-                        },
-                        activeToolDisplayNames: []
-                    )
-                }
+                ChatConversationView(
+                    conversationId: IdGenerator.null,
+                    messages: [],
+                    messageAttachmentPreviewItemsByMessageID: [:],
+                    bannerMessage: nil,
+                    errorMessage: nil,
+                    conversationAppErrorCode: nil,
+                    conversationState: .idle,
+                    isAwaitingResponse: false,
+                    isSessionConnected: false,
+                    canRetry: false,
+                    onRetry: {},
+                    isSpeaking: { _ in false },
+                    onSpeechToggle: { _ in },
+                    editingMessageId: nil,
+                    isEditEnabled: false,
+                    onEdit: { _ in },
+                    historyPhase: .idle,
+                    audioErrorMessage: audioError ?? speechError,
+                    audioStatusMessage: audioStatusMessage,
+                    isAudioStarting: isAudioStarting,
+                    isAudioStopping: isAudioStopping,
+                    isAudioRecording: isAudioRecording,
+                    isAssistantSpeaking: isAssistantSpeaking,
+                    onDismissAudioError: {
+                        if audioError != nil {
+                            audioStore.send(.dismissError)
+                        } else if speechError != nil {
+                            speechStore.send(.dismissError)
+                        }
+                    },
+                    activeToolDisplayNames: []
+                )
             }
         }
         .frame(maxHeight: .infinity)

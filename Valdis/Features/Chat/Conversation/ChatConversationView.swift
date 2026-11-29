@@ -13,7 +13,6 @@ struct ChatConversationView: View {
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
     let isSessionConnected: Bool
-    let availableWidth: CGFloat
     let canRetry: Bool
     let onRetry: () -> Void
     let isSpeaking: (UUID) -> Bool
@@ -33,30 +32,19 @@ struct ChatConversationView: View {
 
     private struct ScrollMetrics: Equatable {
         var isAtBottom: Bool
-        var contentOffsetY: CGFloat
-        var contentWidth: CGFloat
-        var contentHeight: CGFloat
+        var containerSize: CGSize
         var contentInsets: EdgeInsets
-        var containerWidth: CGFloat
-        var containerHeight: CGFloat
-        var scrollbarWidth: CGFloat
+        var contentWidth: CGFloat
     }
 
     @State private var proxy: ScrollViewProxy?
     @State private var autoScrollWhenHistorySyncFinished: Bool = true
     @State private var wasStreaming: Bool = false
     @State private var isPreparingLong: Bool = false
-    @State private var expandedUserMessageIds: Set<UUID> = []
-    @State private var latestMetrics: ScrollMetrics = .init(
-        isAtBottom: false,
-        contentOffsetY: 0,
-        contentWidth: 0,
-        contentHeight: 0,
-        contentInsets: .init(),
-        containerWidth: 0,
-        containerHeight: 0,
-        scrollbarWidth: 0
-    )
+    #if os(macOS)
+        @State private var availableWidth: CGFloat = 0
+        @State private var contentWidth: CGFloat = 0
+    #endif
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -66,38 +54,8 @@ struct ChatConversationView: View {
         .onAppear {
             wasStreaming = isStreaming
             autoScrollWhenHistorySyncFinished = true
-            resetScrollMetrics()
-        }
-        .onChange(of: conversationId) {
-            expandedUserMessageIds.removeAll()
         }
         .id(conversationId)
-        .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
-            let bottomGap = geo.contentSize.height - (geo.contentOffset.y + geo.containerSize.height)
-            let isAtBottom = bottomGap <= 8
-
-            let contentWidth = geo.contentSize.width - geo.contentInsets.leading - geo.contentInsets.trailing
-            #if os(macOS)
-                let scrollbarWidth = max(0, availableWidth - contentWidth)
-            #else
-                let scrollbarWidth: CGFloat = 0
-            #endif
-            return ScrollMetrics(
-                isAtBottom: isAtBottom,
-                contentOffsetY: geo.contentOffset.y,
-                contentWidth: contentWidth,
-                contentHeight: geo.contentSize.height,
-                contentInsets: geo.contentInsets,
-                containerWidth: geo.containerSize.width,
-                containerHeight: geo.containerSize.height,
-                scrollbarWidth: scrollbarWidth
-            )
-        } action: { previous, metrics in
-            latestMetrics = metrics
-            scrollToBottom(animated: false) {
-                shouldStickToBottom(previous: previous, current: metrics)
-            }
-        }
         .overlay(alignment: .bottom) {
             if let banner = bannerContent {
                 statusOverlay(banner)
@@ -128,16 +86,12 @@ struct ChatConversationView: View {
                     onToggleSpeech: { onSpeechToggle(message) },
                     onEdit: { onEdit(message) },
                     isEditEnabled: isEditEnabled,
-                    isLast: message.id == messages.last?.id,
-                    isUserMessageExpanded: expandedUserMessageIds.contains(message.id),
-                    onToggleUserMessageExpansion: {
-                        toggleUserMessageExpansion(message.id)
-                    }
+                    isLast: message.id == messages.last?.id
                 )
                 .frame(maxWidth: maxWidth)
                 .opacity(message.id == editingMessageId ? 0.3 : 1)
                 .id(message.id)
-                .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
+                .rowChrome(scrollbarWidth: scrollbarWidth)
                 #if os(iOS)
                     .listRowInsets(.init(top: 0, leading: 16, bottom: 16, trailing: 8))
                 #else
@@ -170,7 +124,7 @@ struct ChatConversationView: View {
                 .id(statusIndicatorID)
                 .frame(maxWidth: maxWidth)
             }
-            .rowChrome(scrollbarWidth: latestMetrics.scrollbarWidth)
+            .rowChrome(scrollbarWidth: scrollbarWidth)
             #if os(iOS)
                 .listRowInsets(.init(top: 8, leading: 16, bottom: 0, trailing: 8))
             #else
@@ -189,6 +143,36 @@ struct ChatConversationView: View {
         .scrollDismissesKeyboard(.immediately)
         #endif
         .listStyle(.plain)
+        #if os(macOS)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { newWidth in
+                if availableWidth != newWidth {
+                    availableWidth = newWidth
+                }
+            }
+        #endif
+        .onScrollGeometryChange(for: ScrollMetrics.self) { geo in
+            let bottomGap = geo.contentSize.height - (geo.contentOffset.y + geo.containerSize.height)
+            #if os(macOS)
+                let resolvedContentWidth = geo.contentSize.width - geo.contentInsets.leading - geo.contentInsets.trailing
+            #else
+                let resolvedContentWidth: CGFloat = 0
+            #endif
+            return ScrollMetrics(
+                isAtBottom: bottomGap <= 8,
+                containerSize: geo.containerSize,
+                contentInsets: geo.contentInsets,
+                contentWidth: resolvedContentWidth
+            )
+        } action: { previous, metrics in
+            #if os(macOS)
+                if contentWidth != metrics.contentWidth {
+                    contentWidth = metrics.contentWidth
+                }
+            #endif
+            if shouldStickToBottom(previous: previous, current: metrics) {
+                scrollToBottom(animated: false)
+            }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 1).onChanged { _ in
                 autoScrollWhenHistorySyncFinished = false
@@ -238,12 +222,22 @@ struct ChatConversationView: View {
         activeToolDisplayNames.joined(separator: "|")
     }
 
+    private var scrollbarWidth: CGFloat {
+        #if os(macOS)
+            guard contentWidth > 50, availableWidth > 50 else { return 0 }
+            let raw = max(0, availableWidth - contentWidth)
+            return raw < 50 ? raw : 0
+        #else
+            return 0
+        #endif
+    }
+
     private var maxWidth: CGFloat {
         let initial: CGFloat = AppStyles.mainContainerMaxWidth
         #if os(macOS)
-            let scrollbarWidth = latestMetrics.scrollbarWidth
-            guard scrollbarWidth < 50, latestMetrics.contentWidth > 50 else { return .infinity }
-            return min(initial, latestMetrics.contentWidth) - (scrollbarWidth > 0 ? scrollbarWidth * 2 : 40)
+            guard contentWidth > 50 else { return .infinity }
+            let scrollbar = scrollbarWidth
+            return min(initial, contentWidth) - (scrollbar > 0 ? scrollbar * 2 : 40)
         #else
             return initial
         #endif
@@ -263,27 +257,6 @@ struct ChatConversationView: View {
         #else
             return 0
         #endif
-    }
-
-    private func resetScrollMetrics() {
-        latestMetrics = ScrollMetrics(
-            isAtBottom: false,
-            contentOffsetY: 0,
-            contentWidth: 0,
-            contentHeight: 0,
-            contentInsets: .init(),
-            containerWidth: 0,
-            containerHeight: 0,
-            scrollbarWidth: 0
-        )
-    }
-
-    private func toggleUserMessageExpansion(_ messageId: UUID) {
-        if expandedUserMessageIds.contains(messageId) {
-            expandedUserMessageIds.remove(messageId)
-        } else {
-            expandedUserMessageIds.insert(messageId)
-        }
     }
 
     private func scrollToLastMessage(
@@ -330,12 +303,8 @@ struct ChatConversationView: View {
         current: ScrollMetrics
     ) -> Bool {
         guard previous.isAtBottom else { return false }
-
-        let containerChanged =
-            previous.containerHeight != current.containerHeight
-            || previous.containerWidth != current.containerWidth
-        let insetsChanged = previous.contentInsets != current.contentInsets
-        return containerChanged || insetsChanged
+        return previous.containerSize != current.containerSize
+            || previous.contentInsets != current.contentInsets
     }
 
     private func statusOverlay(_ content: ChatBannerContent) -> some View {
