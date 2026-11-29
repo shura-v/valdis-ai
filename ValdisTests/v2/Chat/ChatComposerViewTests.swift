@@ -101,7 +101,57 @@ final class ChatComposerViewTests: XCTestCase {
         XCTAssertLessThanOrEqual(longUserRowHeight, ChatMessageRowView.userMessageMaxHeight + 60)
         XCTAssertGreaterThan(longAssistantRowHeight, longUserRowHeight + 200)
     }
+
+    func testShortUserMarkdownHugsContentWidth() {
+        let maxWidth: CGFloat = 640
+        let hostingView = NSHostingView(
+            rootView: MarkdownText("Hello", hugsContentWidth: true)
+                .frame(maxWidth: maxWidth, alignment: .leading)
+        )
+        hostingView.frame = CGRect(x: 0, y: 0, width: maxWidth, height: 200)
+        hostingView.layoutSubtreeIfNeeded()
+
+        let size = hostingView.fittingSize
+        XCTAssertGreaterThan(size.width, 20)
+        XCTAssertLessThan(size.width, 150)
+    }
     #endif
+
+    func testAssistantMessageBottomPaddingAddsFourOnlyWhenNotLast() {
+        let userNonLast = ChatConversationView.messageBottomPadding(for: .user, isLast: false)
+        let userLast = ChatConversationView.messageBottomPadding(for: .user, isLast: true)
+        let assistantNonLast = ChatConversationView.messageBottomPadding(for: .assistant, isLast: false)
+        let assistantLast = ChatConversationView.messageBottomPadding(for: .assistant, isLast: true)
+
+        XCTAssertEqual(userNonLast, userLast)
+        XCTAssertEqual(assistantLast, userLast)
+        XCTAssertEqual(assistantNonLast, assistantLast + 4)
+    }
+
+    func testAssistantToolbarIsAlwaysVisibleEvenWhenNotLast() {
+        let message = MessageSnapshot(
+            id: UUID(),
+            conversationId: UUID(),
+            seq: 0,
+            isDeleted: false,
+            role: .assistant,
+            text: "Hello",
+            createdAt: Date(),
+            updatedAt: Date(),
+            attachmentIDs: []
+        )
+        let view = ChatMessageRowView(
+            message: message,
+            attachmentPreviewItems: [],
+            isSpeaking: false,
+            onToggleSpeech: {},
+            onEdit: nil,
+            isEditEnabled: true,
+            isLast: false
+        )
+
+        XCTAssertTrue(view.showsToolbar)
+    }
 
     func testMainButtonStaysEnabledForAudioStopDuringAttachmentIntake() {
         let view = makeComposer(

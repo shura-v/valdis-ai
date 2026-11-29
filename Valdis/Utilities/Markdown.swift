@@ -4,123 +4,142 @@
 //
 //  Created by super on 04.01.2026.
 //
+import MarkdownView
 import SwiftUI
-import Textual
 
-/// Convenience picker so you can switch rendering mode at call site.
+#if canImport(AppKit)
+    import AppKit
+#elseif canImport(UIKit)
+    import UIKit
+#endif
+
+/// Wrapper around `Lakr233/MarkdownView` configured with Valdis typography.
 struct MarkdownText: View {
-    enum Kind {
-        case inline
-        case structured
-    }
-
-    let kind: Kind
     let markdown: String
+    let isStreaming: Bool?
+    let hugsContentWidth: Bool
 
-    init(_ markdown: String, kind: Kind = .structured) {
-        self.kind = kind
+    init(
+        _ markdown: String,
+        isStreaming: Bool? = nil,
+        hugsContentWidth: Bool = false
+    ) {
         self.markdown = markdown
+        self.isStreaming = isStreaming
+        self.hugsContentWidth = hugsContentWidth
     }
 
     var body: some View {
-        Group {
-            switch kind {
-            case .inline:
-                TextualInline(markdown: markdown)
-            case .structured:
-                TextualStructured(markdown: markdown)
+        if hugsContentWidth {
+            HuggingMarkdownViewRepresentable(markdown: markdown, theme: Self.theme)
+        } else {
+            let view = MarkdownView(markdown, theme: Self.theme)
+            if let isStreaming {
+                view.streaming(isStreaming)
+            } else {
+                view
             }
         }
-        .textual.textSelection(.enabled)
     }
+
+    @MainActor
+    private static let theme: MarkdownTheme = {
+        var theme = MarkdownTheme.default
+        theme.align(to: AppFonts.conversation)
+        theme.fonts.code = .monospacedSystemFont(ofSize: AppFonts.code, weight: .regular)
+        return theme
+    }()
 }
 
-/// A tiny wrapper around Textual's `InlineText` (best for short, single-flow content).
-private struct TextualInline: View {
-    let markdown: String
+@MainActor
+private final class HuggingMarkdownCoordinator {
+    var lastMarkdown: String?
+    var lastTheme: MarkdownTheme?
+    var lastProposedWidth: CGFloat = 0
 
-    var body: some View {
-        InlineText(markdown: markdown)
-            .font(.system(size: AppFonts.conversation))
+    func update(_ view: MarkdownTextView, markdown: String, theme: MarkdownTheme) {
+        guard lastMarkdown != markdown || lastTheme != theme else { return }
+        lastMarkdown = markdown
+        lastTheme = theme
+        let content = MarkdownContent(markdown: markdown, theme: theme)
+        view.setContentImmediately(content, theme: theme)
     }
-}
 
-/// A wrapper around Textual's `StructuredText` (best for full markdown documents: lists, headings, code blocks, etc.).
-private struct TextualStructured: View {
-    let markdown: String
-
-    var body: some View {
-        StructuredText(markdown: markdown)
-            .font(.system(size: AppFonts.conversation))
-            .textual.codeBlockStyle(ToolbarCodeBlockStyle())
-            .textual.structuredTextStyle(.gitHub)
-            .textual.textSelection(.enabled)
-            .textual.overflowMode(.wrap)
-    }
-}
-
-/// Code blocks in the built-in styles are scrollable regions (to support long lines).
-/// In a chat `List`/`ScrollView`, that tends to steal the wheel/trackpad scroll.
-/// This style renders code blocks as a regular (non-scrollable) block so the parent keeps scrolling.
-private struct ToolbarCodeBlockStyle: StructuredText.CodeBlockStyle {
-    private let showsCopyButton = false
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text(languageName(for: configuration.languageHint))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 8)
-
-                if showsCopyButton {
-                    CopyToClipboardButton(
-                        help: "Copy code",
-                        buttonStyle: .borderless
-                    ) {
-                        configuration.codeBlock.copyToPasteboard()
-                    }
-                }
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 8)
-            .padding(.vertical, 6)
-            .background(toolbarBackground)
-
-            configuration.label
-                .font(.system(size: AppFonts.code).monospaced())
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 16)
-                .padding(.horizontal, 16)
-                .background(codeBackground)
-                // Disable the inner scrollable region so it doesn't steal wheel/trackpad scrolling
-                // from the surrounding chat `List`/`ScrollView`.
-                .scrollDisabled(true)
+    func sizeThatFits(_ proposal: ProposedViewSize, for view: MarkdownTextView) -> CGSize? {
+        if proposal.width == 0 {
+            return .zero
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .textual.blockSpacing(.fontScaled(top: 1.0, bottom: 1.0))
-    }
-
-    private var codeBackground: Color {
-        colorScheme == .light
-            ? Color.black.opacity(0.05)
-            : Color.white.opacity(0.05)
-    }
-
-    private var toolbarBackground: Color {
-        colorScheme == .light
-            ? Color.black.opacity(0.08)
-            : Color.white.opacity(0.08)
-    }
-
-    private func languageName(for languageHint: String?) -> String {
-        guard let languageHint, !languageHint.isEmpty else {
-            return "Plain text"
+        let maxWidth: CGFloat
+        if let proposed = proposal.width, proposed.isFinite, proposed > 0 {
+            maxWidth = proposed
+            lastProposedWidth = proposed
+        } else if lastProposedWidth > 0 {
+            maxWidth = lastProposedWidth
+        } else if view.bounds.width > 0 {
+            maxWidth = view.bounds.width
+        } else {
+            return nil
         }
-        return languageHint
+        let measured = view.boundingSize(for: maxWidth)
+        return CGSize(
+            width: min(ceil(measured.width), maxWidth),
+            height: ceil(measured.height)
+        )
     }
 }
+
+#if canImport(AppKit)
+    private struct HuggingMarkdownViewRepresentable: NSViewRepresentable {
+        let markdown: String
+        let theme: MarkdownTheme
+
+        func makeNSView(context: Context) -> MarkdownTextView {
+            let view = MarkdownTextView()
+            context.coordinator.update(view, markdown: markdown, theme: theme)
+            return view
+        }
+
+        func updateNSView(_ nsView: MarkdownTextView, context: Context) {
+            context.coordinator.update(nsView, markdown: markdown, theme: theme)
+        }
+
+        func sizeThatFits(
+            _ proposal: ProposedViewSize,
+            nsView: MarkdownTextView,
+            context: Context
+        ) -> CGSize? {
+            context.coordinator.sizeThatFits(proposal, for: nsView)
+        }
+
+        func makeCoordinator() -> HuggingMarkdownCoordinator {
+            HuggingMarkdownCoordinator()
+        }
+    }
+#elseif canImport(UIKit)
+    private struct HuggingMarkdownViewRepresentable: UIViewRepresentable {
+        let markdown: String
+        let theme: MarkdownTheme
+
+        func makeUIView(context: Context) -> MarkdownTextView {
+            let view = MarkdownTextView()
+            context.coordinator.update(view, markdown: markdown, theme: theme)
+            return view
+        }
+
+        func updateUIView(_ uiView: MarkdownTextView, context: Context) {
+            context.coordinator.update(uiView, markdown: markdown, theme: theme)
+        }
+
+        func sizeThatFits(
+            _ proposal: ProposedViewSize,
+            uiView: MarkdownTextView,
+            context: Context
+        ) -> CGSize? {
+            context.coordinator.sizeThatFits(proposal, for: uiView)
+        }
+
+        func makeCoordinator() -> HuggingMarkdownCoordinator {
+            HuggingMarkdownCoordinator()
+        }
+    }
+#endif

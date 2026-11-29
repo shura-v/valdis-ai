@@ -14,8 +14,10 @@
 		BF4E78872F9E633C007720C5 /* MCP in Frameworks */ = {isa = PBXBuildFile; productRef = BF4E78862F9E633C007720C5 /* MCP */; };
 		BF54344E2F6F46990072F16C /* TTSKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF54344D2F6F46990072F16C /* TTSKit */; };
 		BF5434502F6F46990072F16C /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF54344F2F6F46990072F16C /* WhisperKit */; };
+		BF60068F30BCC47200A65E5F /* MarkdownParser in Frameworks */ = {isa = PBXBuildFile; productRef = BF60068E30BCC47200A65E5F /* MarkdownParser */; };
+		BF60069130BCC47200A65E5F /* MarkdownView in Frameworks */ = {isa = PBXBuildFile; productRef = BF60069030BCC47200A65E5F /* MarkdownView */; };
+		BF60069330BCC47200A65E5F /* WatchMarkdownView in Frameworks */ = {isa = PBXBuildFile; productRef = BF60069230BCC47200A65E5F /* WatchMarkdownView */; };
 		BF71A1012FF0000000A11A01 /* AnyLanguageModel in Frameworks */ = {isa = PBXBuildFile; productRef = BF71A1032FF0000000A11A01 /* AnyLanguageModel */; };
-		BF89E6772F09F2E3005B0A7D /* Textual in Frameworks */ = {isa = PBXBuildFile; productRef = BF89E6762F09F2E3005B0A7D /* Textual */; };
 		BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */ = {isa = PBXBuildFile; productRef = BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */; };
 /* End PBXBuildFile section */
 
@@ -74,13 +76,15 @@
 			files = (
 				BF0274542F209D8F00D2F229 /* FoundationModels.framework in Frameworks */,
 				BF3EF8432EDB946F0022B306 /* TikTokenSwift in Frameworks */,
+				BF60069130BCC47200A65E5F /* MarkdownView in Frameworks */,
 				BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */,
 				BF4E78872F9E633C007720C5 /* MCP in Frameworks */,
 				BF71A1012FF0000000A11A01 /* AnyLanguageModel in Frameworks */,
+				BF60068F30BCC47200A65E5F /* MarkdownParser in Frameworks */,
 				BF30B0D82EFD2C4F007C4ABC /* ValdisRealityContent in Frameworks */,
 				BF54344E2F6F46990072F16C /* TTSKit in Frameworks */,
 				BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */,
-				BF89E6772F09F2E3005B0A7D /* Textual in Frameworks */,
+				BF60069330BCC47200A65E5F /* WatchMarkdownView in Frameworks */,
 				BF5434502F6F46990072F16C /* WhisperKit in Frameworks */,
 			);
 		};
@@ -144,11 +148,13 @@
 				BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */,
 				BF3EF8422EDB946F0022B306 /* TikTokenSwift */,
 				BF30B0D72EFD2C4F007C4ABC /* ValdisRealityContent */,
-				BF89E6762F09F2E3005B0A7D /* Textual */,
 				BF71A1032FF0000000A11A01 /* AnyLanguageModel */,
 				BF54344D2F6F46990072F16C /* TTSKit */,
 				BF54344F2F6F46990072F16C /* WhisperKit */,
 				BF4E78862F9E633C007720C5 /* MCP */,
+				BF60068E30BCC47200A65E5F /* MarkdownParser */,
+				BF60069030BCC47200A65E5F /* MarkdownView */,
+				BF60069230BCC47200A65E5F /* WatchMarkdownView */,
 			);
 			productName = Valdis;
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
@@ -208,10 +214,10 @@
 				BFDF16D22EA3B18100E5B2EB /* XCRemoteSwiftPackageReference "swift-composable-architecture" */,
 				BF3EF8412EDB946F0022B306 /* XCRemoteSwiftPackageReference "TikTokenSwift" */,
 				BF30B0D62EFD2C4F007C4ABC /* XCLocalSwiftPackageReference "Packages/ValdisRealityContent" */,
-				BF89E6752F09F2E3005B0A7D /* XCRemoteSwiftPackageReference "textual" */,
 				BF71A1022FF0000000A11A01 /* XCRemoteSwiftPackageReference "AnyLanguageModel" */,
 				BF54344C2F6F46990072F16C /* XCRemoteSwiftPackageReference "WhisperKit" */,
 				BF4E78852F9E633C007720C5 /* XCRemoteSwiftPackageReference "swift-sdk" */,
+				BF60068D30BCC47200A65E5F /* XCRemoteSwiftPackageReference "MarkdownView" */,
 			);
 			preferredProjectObjectVersion = 100;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
@@ -397,7 +403,7 @@
 				CODE_SIGN_ENTITLEMENTS = Valdis/ValdisDebug.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20261129.1;
+				CURRENT_PROJECT_VERSION = 20261130.1;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
 				ENABLE_APP_SANDBOX = NO;
@@ -437,7 +443,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.1.0;
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = app.valdis;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -470,7 +476,7 @@
 				CODE_SIGN_ENTITLEMENTS = Valdis/Valdis.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 20261129.1;
+				CURRENT_PROJECT_VERSION = 20261130.1;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
 				ENABLE_APP_SANDBOX = NO;
@@ -510,7 +516,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 2.0.0;
+				MARKETING_VERSION = 2.1.0;
 				ONLY_ACTIVE_ARCH = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = app.valdis;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -649,6 +655,14 @@
 				kind = branch;
 			};
 		};
+		BF60068D30BCC47200A65E5F /* XCRemoteSwiftPackageReference "MarkdownView" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Lakr233/MarkdownView";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 4.8.7;
+			};
+		};
 		BF71A1022FF0000000A11A01 /* XCRemoteSwiftPackageReference "AnyLanguageModel" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/huggingface/AnyLanguageModel.git";
@@ -659,14 +673,6 @@
 			traits = (
 				AsyncHTTPClient,
 			);
-		};
-		BF89E6752F09F2E3005B0A7D /* XCRemoteSwiftPackageReference "textual" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/gonzalezreal/textual";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.5.0;
-			};
 		};
 		BFDF16D22EA3B18100E5B2EB /* XCRemoteSwiftPackageReference "swift-composable-architecture" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -710,15 +716,25 @@
 			package = BF54344C2F6F46990072F16C /* XCRemoteSwiftPackageReference "WhisperKit" */;
 			productName = WhisperKit;
 		};
+		BF60068E30BCC47200A65E5F /* MarkdownParser */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BF60068D30BCC47200A65E5F /* XCRemoteSwiftPackageReference "MarkdownView" */;
+			productName = MarkdownParser;
+		};
+		BF60069030BCC47200A65E5F /* MarkdownView */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BF60068D30BCC47200A65E5F /* XCRemoteSwiftPackageReference "MarkdownView" */;
+			productName = MarkdownView;
+		};
+		BF60069230BCC47200A65E5F /* WatchMarkdownView */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BF60068D30BCC47200A65E5F /* XCRemoteSwiftPackageReference "MarkdownView" */;
+			productName = WatchMarkdownView;
+		};
 		BF71A1032FF0000000A11A01 /* AnyLanguageModel */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = BF71A1022FF0000000A11A01 /* XCRemoteSwiftPackageReference "AnyLanguageModel" */;
 			productName = AnyLanguageModel;
-		};
-		BF89E6762F09F2E3005B0A7D /* Textual */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = BF89E6752F09F2E3005B0A7D /* XCRemoteSwiftPackageReference "textual" */;
-			productName = Textual;
 		};
 		BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */ = {
 			isa = XCSwiftPackageProductDependency;

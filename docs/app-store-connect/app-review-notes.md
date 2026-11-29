@@ -12,7 +12,7 @@ Quick verification (single device)
 
 Native implementation (key points)
 - UI: 100% SwiftUI (no HTML/JS UI, no WKWebView shell).
-- Chat rendering: Textual (native SwiftUI Markdown renderer), not a web renderer.
+- Chat rendering: MarkdownView (native Swift/CoreText Markdown renderer), not a web renderer.
 - Avatar: RealityKit 3D scene + animations.
 - Voice: on-device speech-to-text via WhisperKit and on-device text-to-speech via TTSKit alongside Apple system voices (audio processed locally).
 - macOS local server: Swift + Vapor (local REST + WebSocket server for iPhone/iPad client connectivity, inference requests, and real-time sync).

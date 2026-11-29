@@ -14,10 +14,12 @@ extension View {
     func smallButtonImage() -> some View {
         self
             #if os(iOS)
-                .font(.system(size: 12))
+                .font(.system(size: 13))
+                .frame(width: 20, height: 20)
             #else
-                .font(.system(size: 10))
+                .font(.system(size: 11))
+                .frame(width: 16, height: 16)
             #endif
-                .frame(width: 16, height: 20)
+            .padding(6)
     }
 }

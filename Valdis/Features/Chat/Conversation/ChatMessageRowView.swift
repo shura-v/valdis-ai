@@ -8,6 +8,7 @@ struct ChatMessageRowView: View {
     let onEdit: (() -> Void)?
     let isEditEnabled: Bool
     let isLast: Bool
+    var isStreaming: Bool = false
 
     static let userMessageMaxHeight: CGFloat = 200
 
@@ -33,16 +34,17 @@ struct ChatMessageRowView: View {
         }
         #if os(macOS)
             .onHover { isHovering in
+                guard message.role == .user else { return }
                 self.isHovering = isHovering
             }
         #endif
     }
 
-    private var showsToolbar: Bool {
+    var showsToolbar: Bool {
         #if os(iOS)
             return true
         #else
-            return isLast || isSpeaking || isHovering
+            return message.role == .assistant || isLast || isSpeaking || isHovering
         #endif
     }
 
@@ -89,7 +91,7 @@ struct ChatMessageRowView: View {
             }
 
             if message.text.isEmpty == false {
-                MarkdownText(message.text)
+                MarkdownText(message.text, isStreaming: isStreaming)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .user:
@@ -173,7 +175,7 @@ struct ChatMessageRowView: View {
 
     @ViewBuilder
     private var userMessageMarkdown: some View {
-        MarkdownText(message.text)
+        MarkdownText(message.text, hugsContentWidth: true)
             .padding(.vertical, 10)
             .padding(.horizontal, 16)
     }
@@ -249,6 +251,7 @@ extension ChatMessageRowView {
             text: message.text,
             help: "Copy to clipboard",
         )
+        .buttonBorderShape(.circle)
     }
 
     @ViewBuilder
@@ -276,6 +279,7 @@ extension ChatMessageRowView {
         }
         .smallButton()
         .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
         .help(help)
     }
 }

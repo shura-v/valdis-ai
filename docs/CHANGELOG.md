@@ -1,3 +1,10 @@
+## 2026-11-30 00:03 – Chat UI polish and smoother scrolling (v2.1.0)
+- Bumped app version to `2.1.0` (`20261130.1`) and updated `docs/whats-new.md` and `docs/app-store-connect/app-review-notes.md`.
+- Migrated chat Markdown rendering from `Textual` to `Lakr233/MarkdownView` (`4.8.7`) with native streaming support (`MarkdownStreamView`), syntax-highlighted code blocks, and content-hugging width for user message bubbles (`MarkdownText`).
+- Switched `ChatConversationView` from `List` to `ScrollView` + `LazyVStack` and optimized scroll metrics observation (`ScrollMetrics` without per-pixel `contentOffsetY`/`contentHeight` state churn and local macOS width measurement) for smooth, jitter-free chat scrolling.
+- Replaced user message expand/collapse truncation with a `200 pt` vertically scrollable Markdown container while keeping outer bubble controls unchanged.
+- Polished chat UI: circular message toolbar buttons with comfortable padding, always-visible assistant message actions on macOS, refined message spacing and macOS bottom scroll padding (`8 pt`), updated macOS chat typography to `15 pt`, and credited `MarkdownView` in `AboutView`.
+
 ## 2026-11-29 16:07 – Prepare v2.0.0 release on AnyLanguageModel 1.4.1
 - Bumped app version to `2.0.0` (`20261129.1`) and updated `docs/whats-new.md` with v2.0.0 release notes.
 - Upgraded pinned `AnyLanguageModel` from `1.3.0` to `1.4.1` (`ad3c5a1d1e9a36e4c55d80b9244650b60ab03c17`, keeping the `AsyncHTTPClient` trait) to pick up the upstream Anthropic top-level `system` fix (`#431` / PR `#433`), deterministic OpenAI JSON key sorting (`#432`), and empty-key / empty-signature fixes (`#417`, `#425`), and added `testAnthropicSendsInstructionsInTopLevelSystemWithoutDuplicatingUserMessage` in `HttpLlmCapabilityTests`.

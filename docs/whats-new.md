@@ -1,3 +1,8 @@
+### v2.1.0 (2026-11-30)
+
+- **Smoother chat scrolling & Markdown rendering:** Upgraded chat rendering to a faster native Markdown engine with smooth streaming updates, syntax-highlighted code blocks with line numbers, and jitter-free scrolling in long conversations.
+- **Chat UI polish:** Long user messages now scroll neatly inside a compact bubble instead of collapsing behind a toggle, assistant action buttons stay visible with circular controls, and macOS typography and spacing have been refined.
+
 ### v2.0.0 (2026-11-29)
 
 - **Unified HTTP LLM connections:** Replaced separate brand-specific LLM providers with one **HTTP Connections** setup configured by API type (`completions`, `responses`, or `anthropic`), explicit Base URL, optional Alias, and optional secure API Key — including support for the OpenAI Responses API.

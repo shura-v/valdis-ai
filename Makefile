@@ -91,7 +91,8 @@ export-macos:
 	xcodebuild -exportArchive \
 		-archivePath $(ARCHIVE_MACOS) \
 		-exportPath $(EXPORT_MACOS) \
-		-exportOptionsPlist $(EXPORT_OPTIONS_MACOS)
+		-exportOptionsPlist $(EXPORT_OPTIONS_MACOS) \
+		-allowProvisioningUpdates
 
 .PHONY: dmg-macos
 dmg-macos:

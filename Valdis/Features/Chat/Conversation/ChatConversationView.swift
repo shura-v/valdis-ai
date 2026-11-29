@@ -77,72 +77,83 @@ struct ChatConversationView: View {
     }
 
     var content: some View {
-        List {
-            ForEach(messages, id: \.id) { message in
-                ChatMessageRowView(
-                    message: message,
-                    attachmentPreviewItems: messageAttachmentPreviewItemsByMessageID[message.id] ?? [],
-                    isSpeaking: isSpeaking(message.id),
-                    onToggleSpeech: { onSpeechToggle(message) },
-                    onEdit: { onEdit(message) },
-                    isEditEnabled: isEditEnabled,
-                    isLast: message.id == messages.last?.id
-                )
-                .frame(maxWidth: maxWidth)
-                .opacity(message.id == editingMessageId ? 0.3 : 1)
-                .id(message.id)
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(messages, id: \.id) { message in
+                    let isLastMessage = message.id == messages.last?.id
+                    ChatMessageRowView(
+                        message: message,
+                        attachmentPreviewItems: messageAttachmentPreviewItemsByMessageID[message.id] ?? [],
+                        isSpeaking: isSpeaking(message.id),
+                        onToggleSpeech: { onSpeechToggle(message) },
+                        onEdit: { onEdit(message) },
+                        isEditEnabled: isEditEnabled,
+                        isLast: isLastMessage,
+                        isStreaming: isStreaming && message.role == .assistant && isLastMessage
+                    )
+                    .frame(maxWidth: maxWidth)
+                    .opacity(message.id == editingMessageId ? 0.3 : 1)
+                    .id(message.id)
+                    .rowChrome(scrollbarWidth: scrollbarWidth)
+                    #if os(iOS)
+                        .padding(
+                            .init(
+                                top: 0,
+                                leading: 16,
+                                bottom: Self.messageBottomPadding(for: message.role, isLast: isLastMessage),
+                                trailing: 8
+                            )
+                        )
+                    #else
+                        .padding(
+                            .init(
+                                top: message.id == messages.first?.id ? legacyMacOSListTopInset + 2 : 2,
+                                leading: 0,
+                                bottom: Self.messageBottomPadding(for: message.role, isLast: isLastMessage),
+                                trailing: 0
+                            )
+                        )
+                    #endif
+                }
+
+                VStack {
+                    ChatConversationStatusIndicator(
+                        conversationId: conversationId,
+                        conversationAppErrorCode: conversationAppErrorCode,
+                        presentedAppError: presentedAppError,
+                        provider: provider,
+                        conversationState: conversationState,
+                        isAwaitingResponse: isAwaitingResponse,
+                        historyPhase: historyPhase,
+                        isSessionConnected: isSessionConnected,
+                        canRetry: canRetry,
+                        onRetry: onRetry,
+                        errorMessage: errorMessage,
+                        activeToolDisplayNames: activeToolDisplayNames
+                    )
+                    .id(statusIndicatorID)
+                    .frame(maxWidth: maxWidth)
+                }
                 .rowChrome(scrollbarWidth: scrollbarWidth)
                 #if os(iOS)
-                    .listRowInsets(.init(top: 0, leading: 16, bottom: 16, trailing: 8))
+                    .padding(.init(top: 8, leading: 16, bottom: 0, trailing: 8))
                 #else
-                    .listRowInsets(
+                    .padding(
                         .init(
-                            top: message.id == messages.first?.id ? legacyMacOSListTopInset + 2 : 2,
+                            top: messages.isEmpty ? legacyMacOSListTopInset : 0,
                             leading: 0,
-                            bottom: 2,
+                            bottom: 8,
                             trailing: 0
                         )
                     )
                 #endif
+                .id(bottomID)
             }
-
-            VStack {
-                ChatConversationStatusIndicator(
-                    conversationId: conversationId,
-                    conversationAppErrorCode: conversationAppErrorCode,
-                    presentedAppError: presentedAppError,
-                    provider: provider,
-                    conversationState: conversationState,
-                    isAwaitingResponse: isAwaitingResponse,
-                    historyPhase: historyPhase,
-                    isSessionConnected: isSessionConnected,
-                    canRetry: canRetry,
-                    onRetry: onRetry,
-                    errorMessage: errorMessage,
-                    activeToolDisplayNames: activeToolDisplayNames
-                )
-                .id(statusIndicatorID)
-                .frame(maxWidth: maxWidth)
-            }
-            .rowChrome(scrollbarWidth: scrollbarWidth)
-            #if os(iOS)
-                .listRowInsets(.init(top: 8, leading: 16, bottom: 0, trailing: 8))
-            #else
-                .listRowInsets(
-                    .init(
-                        top: messages.isEmpty ? legacyMacOSListTopInset : 0,
-                        leading: 0,
-                        bottom: 0,
-                        trailing: 0
-                    )
-                )
-            #endif
-            .id(bottomID)
+            .frame(maxWidth: .infinity)
         }
         #if os(iOS)
         .scrollDismissesKeyboard(.immediately)
         #endif
-        .listStyle(.plain)
         #if os(macOS)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { newWidth in
                 if availableWidth != newWidth {
@@ -247,6 +258,16 @@ struct ChatConversationView: View {
         isAwaitingResponse || conversationState == .streaming
     }
 
+    static func messageBottomPadding(for role: MessageRole, isLast: Bool) -> CGFloat {
+        #if os(iOS)
+            let base: CGFloat = 16
+        #else
+            let base: CGFloat = 2
+        #endif
+        let extra: CGFloat = (role == .assistant && !isLast) ? 4 : 0
+        return base + extra
+    }
+
     private var legacyMacOSListTopInset: CGFloat {
         #if os(macOS)
             if #available(macOS 26, *) {
@@ -335,7 +356,6 @@ extension View {
         scrollbarWidth: CGFloat
     ) -> some View {
         self
-            .listRowSeparator(.hidden)
             .padding(.leading, scrollbarWidth)
             .padding(.trailing, 0)
             .frame(maxWidth: .infinity)
