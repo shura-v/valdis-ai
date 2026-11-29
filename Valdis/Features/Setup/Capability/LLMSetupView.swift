@@ -73,6 +73,7 @@ struct LLMSetupView: View {
                 }
                 .styledForm()
             }
+            .httpConnectionsPresentation(store: store.scope(state: \.httpConnections, action: \.httpConnections))
             #if os(macOS)
                 CapabilitySetupFooter(
                     capability: .llm,

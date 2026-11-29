@@ -30,22 +30,22 @@ struct CapabilitySetupFooter: View {
         case (.stt, _):
             footerContainer {
                 SetupFooterText(
-                    "WhisperKit is an awesome open source library for on-device speech to text."
+                    "WhisperKit (part of Argmax OSS) is an awesome open source library for on-device speech to text."
                 )
                 SetupFooterLink(
-                    title: "Check out WhisperKit on GitHub",
-                    url: URL(string: "https://github.com/argmaxinc/WhisperKit")!
+                    title: "Check out Argmax OSS on GitHub",
+                    url: URL(string: "https://github.com/argmaxinc/argmax-oss-swift")!
                 )
             }
 
         case (.tts, .ttsKit):
             footerContainer {
                 SetupFooterText(
-                    "TTSKit is an awesome open source library for on-device text to speech."
+                    "TTSKit (part of Argmax OSS) is an awesome open source library for on-device text to speech."
                 )
                 SetupFooterLink(
-                    title: "Check out WhisperKit on GitHub",
-                    url: URL(string: "https://github.com/argmaxinc/WhisperKit")!
+                    title: "Check out Argmax OSS on GitHub",
+                    url: URL(string: "https://github.com/argmaxinc/argmax-oss-swift")!
                 )
             }
 
