@@ -25,7 +25,10 @@ extension HttpLlmCapability {
         }
         let images = try await imageSegments(for: current)
         guard !current.content.isEmpty || !images.isEmpty else {
-            throw AppError(code: .inference(.invalidRequest))
+            throw AppError(
+                code: .inference(.invalidRequest),
+                details: .init(["source": "HttpLlmCapability.prepare", "reason": "Empty trailing user prompt"])
+            )
         }
         return (Transcript(entries: entries), current.content, images)
     }

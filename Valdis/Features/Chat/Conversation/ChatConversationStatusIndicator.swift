@@ -1,7 +1,10 @@
 import SwiftUI
 
 struct ChatConversationStatusIndicator: View {
+    var conversationId: UUID? = nil
     let conversationAppErrorCode: AppErrorCode?
+    var presentedAppError: AppError? = nil
+    var provider: ProviderSnapshot? = nil
     let conversationState: ConversationState
     let isAwaitingResponse: Bool
     let historyPhase: ChatConversationFeature.State.HistoryPhase
@@ -41,6 +44,14 @@ struct ChatConversationStatusIndicator: View {
                         text: errorMessage,
                         color: .red,
                         showsSpinner: false,
+                        copyText: Self.copyableErrorText(
+                            displayedText: errorMessage,
+                            appError: effectiveAppError,
+                            fallbackCode: conversationAppErrorCode,
+                            conversationId: conversationId,
+                            conversationState: conversationState,
+                            provider: provider
+                        ),
                         retryAction: canRetry ? onRetry : nil
                     )
                 } else if isRetryVisible {
@@ -57,10 +68,19 @@ struct ChatConversationStatusIndicator: View {
                     showsSpinner: true
                 )
             case .error:
+                let displayedError = resolvedErrorMessage(appErrorCode: conversationAppErrorCode)
                 indicatorRow(
-                    text: resolvedErrorMessage(appErrorCode: conversationAppErrorCode),
+                    text: displayedError,
                     color: .red,
                     showsSpinner: false,
+                    copyText: Self.copyableErrorText(
+                        displayedText: displayedError,
+                        appError: effectiveAppError,
+                        fallbackCode: conversationAppErrorCode,
+                        conversationId: conversationId,
+                        conversationState: conversationState,
+                        provider: provider
+                    ),
                     retryAction: canRetry ? onRetry : nil
                 )
             }
@@ -84,6 +104,7 @@ struct ChatConversationStatusIndicator: View {
         secondaryText: String? = nil,
         color: Color,
         showsSpinner: Bool,
+        copyText: String? = nil,
         retryAction: (() -> Void)? = nil
     ) -> some View {
         HStack(spacing: 8) {
@@ -106,6 +127,16 @@ struct ChatConversationStatusIndicator: View {
                 }
             }
 
+            if let copyText {
+                CopyToClipboardButton(
+                    text: copyText,
+                    help: "Copy error",
+                    buttonStyle: .plain
+                )
+                .foregroundStyle(color)
+                .accessibilityLabel("Copy error")
+            }
+
             if let retryAction {
                 Button(action: retryAction) {
                     Image(systemName: "arrow.clockwise.circle.fill")
@@ -121,6 +152,46 @@ struct ChatConversationStatusIndicator: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, isEmpty ? 0 : 4)
+    }
+
+    static func copyableErrorText(
+        displayedText: String,
+        appError: AppError?,
+        fallbackCode: AppErrorCode?,
+        conversationId: UUID? = nil,
+        conversationState: ConversationState? = nil,
+        provider: ProviderSnapshot? = nil
+    ) -> String {
+        var lines = [displayedText]
+        if let appError {
+            lines.append("Code: \(appError.code.stableCode)")
+            if let context = appError.context {
+                lines.append("Context: \(context.rawValue)")
+            }
+            if let debugDetails = appError.debugDetails {
+                lines.append("Details: \(debugDetails)")
+            }
+        } else if let fallbackCode {
+            lines.append("Code: \(fallbackCode.stableCode)")
+            lines.append("Source: stored_conversation_state")
+        }
+        if let provider {
+            var parts = [provider.kind.rawValue]
+            if let apiType = provider.apiType {
+                parts.append(apiType.rawValue)
+            }
+            if let baseURL = provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
+                parts.append(baseURL)
+            }
+            lines.append("Provider: \(parts.joined(separator: " | "))")
+        }
+        if let conversationState {
+            lines.append("State: \(conversationState)")
+        }
+        if let conversationId {
+            lines.append("Conversation: \(conversationId.uuidString.lowercased())")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func retryButton() -> some View {
@@ -143,6 +214,10 @@ struct ChatConversationStatusIndicator: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var effectiveAppError: AppError? {
+        presentedAppError ?? conversationId.flatMap(ConversationErrorDiagnostics.shared.error(for:))
     }
 
     private func resolvedErrorMessage(appErrorCode: AppErrorCode?) -> String {

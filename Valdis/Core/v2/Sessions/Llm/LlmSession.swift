@@ -293,9 +293,7 @@ extension LlmSession {
                 if Task.isCancelled || error.code == .inference(.cancelled) {
                     terminal = cancelled()
                 } else {
-                    var details = error.details?.entries ?? [:]
-                    details["app_error_code"] = error.code.stableCode
-                    terminal = .failed(.init(conversationID: conversationID, responseID: responseID, error: .init(message: error.userFacingMessage, details: details), updatedAt: now()))
+                    terminal = .failed(.init(conversationID: conversationID, responseID: responseID, error: error.realtimePayload(), updatedAt: now()))
                 }
             }
             if await store.matches(conversationId: conversationID, inferenceId: inferenceID), httpTurns[inferenceID]?.phase == .running {
