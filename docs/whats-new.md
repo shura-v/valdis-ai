@@ -1,3 +1,11 @@
+### v2.0.0 (2026-11-29)
+
+- **Unified HTTP LLM connections:** Replaced separate brand-specific LLM providers with one **HTTP Connections** setup configured by API type (`completions`, `responses`, or `anthropic`), explicit Base URL, optional Alias, and optional secure API Key — including support for the OpenAI Responses API.
+- **Upgrade note:** Updating to v2.0.0 removes previously configured HTTP LLM connections and their active selection while keeping all conversations, message history, attachments, Apple Foundation Models, client/server connections, and STT/TTS settings intact. Re-add and select your HTTP connections in **Settings → LLM**.
+- **Remote MCP tools:** Connect remote MCP servers in **Settings → Tools → MCP** with OAuth sign-in or custom headers, inspect available tools, toggle sources on or off, and let models use MCP tools alongside built-in tools.
+- **Apple Foundation Models:** Removed the unsupported-language warning in LLM setup and health checks.
+- **Error diagnostics & UI polish:** Added a **Copy error** button in the chat error status bar with diagnostic details, fixed the LLM setup tab switcher layout on macOS, updated the HTTP connection edit icon, and improved response cancellation and Stop handling across local and client/server chats.
+
 ### v1.7.0 (2026-03-23)
 
 - Added a new on-device `TTSKit` text-to-speech provider with downloadable models and more natural, richer voices alongside Apple system voices.

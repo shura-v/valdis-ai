@@ -19,7 +19,9 @@
 
 ## Общий HTTP-провайдер (`ProviderKind.http`)
 
-`LlmCapabilityFactory.live` создаёт для `.http` провайдер `HttpLlmCapability` на базе `AnyLanguageModel`. Если предыдущий ход беседы уже публикует финал, `LlmSession.runHttpTurn` дожидается записи и только затем запускает `generate`. Внутри него `prepareInferenceRequest` переводит беседу в `.streaming` и читает историю, а `StatelessPromptContext.prepare(request:session:)` собирает `PromptEnvelope`. Так предыдущий ответ попадает в контекст нового хода.
+HTTP-подключения задаются протоколом (`LlmAPIType`: `completions`, `responses`, `anthropic`), обязательным HTTP(S) `Base URL` и необязательными `Alias` и `API Key` в общем редакторе (`HttpConnectionsFeature` / `HttpConnectionEditorFeature`). Брендовые адаптеры, presets, специальные заголовки, эвристики по имени модели, ремонт битых ответов и нативные функции управления моделями (Ollama, LM Studio, OpenRouter, oMLX, Grok и др.) удалены; при обновлении схемы V5 → V6 прежние HTTP LLM-подключения (`ollama`, `openAICompatible`, `anthropic`) и их выбор удаляются без обращений к Keychain, а новые подключения создаются пользователем вручную.
+
+`LlmCapabilityFactory.live` создаёт для `.http` провайдер `HttpLlmCapability` на базе неизменённой `AnyLanguageModel` 1.4.1. Генерация работает **только полными JSON-ответами без streaming/SSE**; неожиданный SSE-ответ завершается явной ошибкой протокола. Если предыдущий ход беседы уже публикует финал, `LlmSession.runHttpTurn` дожидается записи и только затем запускает `generate`. Внутри него `prepareInferenceRequest` переводит беседу в `.streaming` и читает историю, а `StatelessPromptContext.prepare(request:session:)` собирает `PromptEnvelope`. Так предыдущий ответ попадает в контекст нового хода.
 
 `HttpLlmCapability.complete(_:executeTool:)` передаёт текущий запрос отдельно от `Transcript`. SDK ведёт генерацию и раунды инструментов; Valdis исполняет каждый вызов через `ConversationToolExecution` / `ToolExecutorClient`.
 
@@ -34,4 +36,4 @@
 
 Список сохраняет ID и порядок сервера. Без метаданных поддержка изображений и инструментов остаётся `.unknown`; для Anthropic явный `capabilities.image_input.supported` задаёт только поддержку изображений. Ошибка HTTP, битый список или некорректный курсор дают `AppError` без смены выбранной модели и без запроса к нативному endpoint. [Проверки списка моделей](../ValdisTests/v2/HttpLlmModelListingTests.swift) используют тестовый транспорт и in-memory хранилище.
 
-**Открытая проверка:** [системная роль в исходящем запросе Anthropic](tasks/any-language-model-http-turn.md) (`upstream #431`).
+**Системная роль Anthropic:** в `AnyLanguageModel 1.4.1` ([PR #433](https://github.com/huggingface/AnyLanguageModel/pull/433), [upstream #431](https://github.com/huggingface/AnyLanguageModel/issues/431)) инструкции отправляются в верхнеуровневом поле `system` без дублирования в `messages`; проверено тестом `testAnthropicSendsInstructionsInTopLevelSystemWithoutDuplicatingUserMessage` в [HttpLlmCapabilityTests.swift](../ValdisTests/v2/HttpLlmCapabilityTests.swift).

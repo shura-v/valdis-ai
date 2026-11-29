@@ -254,6 +254,8 @@ Save использует прежний connection ID, сохраняет вы�
 
 Swift 6.3 — compiler/toolchain; `SWIFT_VERSION = 6.0` остаётся Swift 6 language mode. Сохранить app targets macOS 15 / iOS 18. SDK-типы изолировать внутри HTTP capability, app DTO оставлять на внешних границах; не добавлять app-level `@unchecked Sendable` ради компиляции. Внешние ошибки преобразуются в `AppError` у ближайшей границы.
 
+**Итоговая проверка (6.3).** Проверено в Xcode 27.2 (`27B52`), Apple Swift 6.4.2 (`swiftlang-6.4.2.1.9`); для target `Valdis` сохранены `SWIFT_VERSION = 6.0`, `MACOSX_DEPLOYMENT_TARGET = 15.0` и `IPHONEOS_DEPLOYMENT_TARGET = 18.0`, сторонние пакеты линкуются только с `Valdis`. На macOS arm64 выполнены: фокусный прогон 5.5 (27 наборов, 311/311 прошли, 0 упали, 0 пропущены, включая сквозной create/edit/select/delete для трёх API на копии `HttpProvidersV5.sqlite`) и полный прогон всех тестов пользователем в Xcode (включая `AnyLanguageModel 1.4.1`, `ad3c5a1d1e9a36e4c55d80b9244650b60ab03c17`, trait `AsyncHTTPClient`, и тест `testAnthropicSendsInstructionsInTopLevelSystemWithoutDuplicatingUserMessage` для [PR #433](https://github.com/huggingface/AnyLanguageModel/pull/433) / `#431`). Ограничения: живые HTTP endpoints и пользовательский store в автотестах не затрагивались; генерация выполняется только полным JSON-ответом без streaming/SSE.
+
 ## Risks / Trade-offs
 
 - **SDK нормализует аргументы** → проверять их до преобразования (раздел 5); исторические `.stop` fixtures не являются приёмкой.
