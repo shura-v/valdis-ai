@@ -22,8 +22,7 @@ struct CapabilitySetupFooter: View {
 
         case (.llm, .apple):
             footerContainer {
-                SetupFooterText("Apple Foundation Models support in Valdis is beta.")
-                SetupFooterText("Valdis is still taming the Apple llama 🦙🍏")
+                SetupFooterText("On-device replies via Apple Foundation Models — works even offline.")
                 SetupFooterText("You can also use an HTTP connection.")
             }
 
