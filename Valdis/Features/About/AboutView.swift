@@ -92,7 +92,7 @@ struct AboutView: View {
 
             Section("Credits") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(.init("Speech recognition powered by [WhisperKit](https://github.com/argmaxinc/WhisperKit) by Argmax"))
+                    Text(.init("Speech recognition and voice synthesis powered by [Argmax OSS](https://github.com/argmaxinc/argmax-oss-swift) (WhisperKit & TTSKit)"))
                     Text(.init("Avatars created with [Ready Player Me](https://readyplayer.me/)"))
                 }
                 .fixedSize(horizontal: false, vertical: true)

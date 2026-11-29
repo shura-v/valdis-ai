@@ -89,7 +89,7 @@ struct ChatComposerView: View {
             #if os(macOS)
                 .padding(.bottom, 8)
             #else
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea(.container, edges: .bottom)
             #endif
     }
 

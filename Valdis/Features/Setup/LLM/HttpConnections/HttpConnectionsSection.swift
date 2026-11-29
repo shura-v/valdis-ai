@@ -41,12 +41,26 @@ struct HttpConnectionsSection: View {
         }
         .disabled(store.isBusy)
         .onAppear { store.send(.reload) }
-        .sheet(item: $store.scope(\.editor, action: \.editor)) { editor in
-            HttpConnectionEditorView(store: editor)
-                .disabled(store.isBusy)
-                .interactiveDismissDisabled(store.isBusy)
-        }
-        .alert($store.scope(\.deleteAlert, action: \.deleteAlert))
+    }
+}
+
+extension View {
+    func httpConnectionsPresentation(store: StoreOf<HttpConnectionsFeature>) -> some View {
+        modifier(HttpConnectionsPresentationModifier(store: store))
+    }
+}
+
+private struct HttpConnectionsPresentationModifier: ViewModifier {
+    @Bindable var store: StoreOf<HttpConnectionsFeature>
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $store.scope(\.editor, action: \.editor)) { editor in
+                HttpConnectionEditorView(store: editor)
+                    .disabled(store.isBusy)
+                    .interactiveDismissDisabled(store.isBusy)
+            }
+            .alert($store.scope(\.deleteAlert, action: \.deleteAlert))
     }
 }
 
@@ -54,65 +68,90 @@ private struct HttpConnectionEditorView: View {
     @Bindable var store: StoreOf<HttpConnectionEditorFeature>
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Alias", text: $store.alias)
-                    SecureField("API Key", text: $store.apiKey)
-                        .textContentType(.password)
-                        .disabled(store.removeAPIKey)
-                    if store.hasAPIKey {
-                        Toggle("Remove API key", isOn: $store.removeAPIKey)
-                    }
-                } footer: {
-                    if store.removeAPIKey {
-                        Text("Saving will remove the key from this connection.")
-                    } else if store.hasAPIKey {
-                        Text("Leave API Key blank to keep the current key setting.")
-                    } else {
-                        Text("Alias and API Key are optional.")
-                    }
+        #if os(macOS)
+            VStack(spacing: 0) {
+                Text(store.connectionID == nil ? "Add HTTP Connection" : "Edit HTTP Connection")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.top, .horizontal], 20)
+                    .padding(.bottom, 8)
+                editorForm
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("Cancel") { store.send(.cancelTapped) }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Save") { store.send(.saveTapped) }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
                 }
-                Section {
-                    Picker("API Type", selection: $store.apiType) {
-                        Text("Choose an API type").tag(nil as LlmAPIType?)
-                        ForEach(LlmAPIType.allCases, id: \.self) { type in
-                            Text(type.rawValue).tag(Optional(type))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .frame(minWidth: 420, minHeight: 380)
+        #else
+            NavigationStack {
+                editorForm
+                    .navigationTitle(store.connectionID == nil ? "Add Connection" : "Edit Connection")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { store.send(.cancelTapped) }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") { store.send(.saveTapped) }
                         }
                     }
-                    TextField("Base URL", text: $store.baseURL)
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                } footer: {
-                    Text(prefixHint)
+            }
+        #endif
+    }
+
+    private var editorForm: some View {
+        Form {
+            Section {
+                TextField("Alias", text: $store.alias)
+                SecureField("API Key", text: $store.apiKey)
+                    .textContentType(.password)
+                    .disabled(store.removeAPIKey)
+                if store.hasAPIKey {
+                    Toggle("Remove API key", isOn: $store.removeAPIKey)
                 }
-                if let error = store.storageError {
-                    Label(error.userFacingMessage, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                        .help(error.debugDetails ?? "")
-                }
-                if let message = store.validationMessage {
-                    Label(message, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
+            } footer: {
+                if store.removeAPIKey {
+                    Text("Saving will remove the key from this connection.")
+                } else if store.hasAPIKey {
+                    Text("Leave API Key blank to keep the current key setting.")
+                } else {
+                    Text("Alias and API Key are optional.")
                 }
             }
-            .styledForm()
-            .navigationTitle(store.connectionID == nil ? "Add HTTP Connection" : "Edit HTTP Connection")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { store.send(.cancelTapped) }
+            Section {
+                Picker("API Type", selection: $store.apiType) {
+                    Text("Choose an API type").tag(nil as LlmAPIType?)
+                    ForEach(LlmAPIType.allCases, id: \.self) { type in
+                        Text(type.rawValue).tag(Optional(type))
+                    }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { store.send(.saveTapped) }
-                }
+                TextField("Base URL", text: $store.baseURL)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    #endif
+            } footer: {
+                Text(prefixHint)
+            }
+            if let error = store.storageError {
+                Label(error.userFacingMessage, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .help(error.debugDetails ?? "")
+            }
+            if let message = store.validationMessage {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 400)
-        #endif
+        .styledForm()
     }
 
     private var prefixHint: String {
