@@ -18,6 +18,12 @@
   <a href="https://valdis.app/privacy">Privacy</a>
 </p>
 
+<p align="center">
+  <img src="images/macos-chat.png" alt="Valdis chat with image attachments on macOS" height="330" />
+  &nbsp;
+  <img src="images/macos-avatar.png" alt="Valdis 3D voice avatar on macOS" height="330" />
+</p>
+
 ---
 
 ## Highlights
