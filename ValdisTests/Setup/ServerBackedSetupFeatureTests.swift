@@ -102,6 +102,89 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
 
         await store.finish()
     }
+
+    func testTypingSchemePrefixDoesNotEraseHostOrClearPort() async {
+        let instanceId = UUID()
+        let payload = ServerBackedSetupFeature.InitialPayload(
+            instanceId: instanceId,
+            baseURL: "",
+            isPersisted: false,
+            keychainRef: "",
+            hasStoredSecret: false,
+            authKind: .none
+        )
+
+        let store = TestStore(initialState: ServerBackedSetupFeature.State()) {
+            ServerBackedSetupFeature()
+        }
+        store.dependencies.storageClient = .unimplemented
+        store.dependencies.historySyncStateClient = HistorySyncStateClientStub()
+
+        await store.send(.loadInitial(payload)) { state in
+            state.instanceId = instanceId
+            state.host = ""
+            state.port = String(ServerBackedSetupFeature.defaultPort)
+        }
+
+        for typed in ["https:", "https:/", "https://", "https://my-mac.ts.net"] {
+            await store.send(.setHost(typed)) { state in
+                state.host = typed
+            }
+            XCTAssertTrue(store.state.showsPortField, "Port field should stay visible while typing \(typed)")
+            XCTAssertEqual(store.state.port, String(ServerBackedSetupFeature.defaultPort))
+        }
+
+        await store.send(.setHost("https://my-mac.ts.net:11304")) { state in
+            state.host = "https://my-mac.ts.net:11304"
+        }
+        XCTAssertFalse(store.state.showsPortField)
+        await store.finish()
+    }
+
+    func testSubmitStripsSchemePrefixAndSavesNormalizedEndpoint() async {
+        let instanceId = UUID()
+        let savedBaseURL = LockIsolated<String?>(nil)
+        var initialState = ServerBackedSetupFeature.State()
+        initialState.instanceId = instanceId
+        initialState.host = "https://my-mac.ts.net"
+        initialState.port = "11304"
+
+        let store = TestStore(initialState: initialState) {
+            ServerBackedSetupFeature()
+        }
+        store.dependencies.storageClient = .unimplemented
+        store.dependencies.storageClient.providerInstances = .noop
+        store.dependencies.storageClient.providerInstances.snapshot = { id in
+            guard id == instanceId else { return nil }
+            return ProviderSnapshot(
+                id: instanceId,
+                capability: .llm,
+                kind: .serverBacked,
+                label: "Valdis on your Mac",
+                baseURL: savedBaseURL.value ?? ""
+            )
+        }
+        store.dependencies.storageClient.providerInstances.edit = { edit in
+            savedBaseURL.setValue(edit.baseURL)
+            return edit.id
+        }
+        store.dependencies.historySyncStateClient = HistorySyncStateClientStub()
+        store.dependencies.secretsClient = SecretsClient(hasSecret: { _ in false })
+
+        await store.send(.submit) { state in
+            state.host = "my-mac.ts.net"
+        }
+        await store.receive(
+            .response(
+                .configured(
+                    instanceId,
+                    .init(baseURL: "wss://my-mac.ts.net:11304", hasStoredSecret: false, keychainRef: "")
+                )
+            )
+        )
+        XCTAssertEqual(savedBaseURL.value, "wss://my-mac.ts.net:11304")
+        await store.finish()
+    }
 }
 
 private struct HistorySyncStateClientStub: HistorySyncStateClientType {

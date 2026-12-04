@@ -89,6 +89,8 @@ struct ProviderConfigurationContent: View {
                 Label("Connected", systemImage: "checkmark.circle")
             case .connecting, .disconnecting:
                 ProgressView("Updating connection…")
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 4)
             case .failed:
                 Label(session?.failure?.displayMessage ?? "Connection failed", systemImage: "exclamationmark.triangle")
                     .help(session?.failure?.appError?.debugDetails ?? "")

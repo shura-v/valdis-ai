@@ -183,6 +183,9 @@ struct CapabilitySetupFeature {
 
                 case .serverBacked(let initial):
                     state.providerKind = .serverBacked
+                    if case .serverBacked(let existing) = state.mode, existing.instanceId == initial.instanceId {
+                        return .none
+                    }
                     state.mode = .serverBacked(ServerBackedSetupFeature.State())
                     return .send(.mode(.serverBacked(.loadInitial(initial))))
 

@@ -24,6 +24,7 @@ struct LLMSetupView: View {
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @Dependency(\.systemSettingsClient) private var systemSettingsClient
+    @State private var isManagingHttpConnections = false
 
     var body: some View {
         SetupContainerView(title: CapabilitySetupLabels.title(for: .llm, providerKind: visibleProviderKind)) {
@@ -45,7 +46,6 @@ struct LLMSetupView: View {
                             providerSnapshots: availableProviders,
                             isLocalRealtimeServerEnabled: appSettingsStore.isLocalRealtimeServerEnabled
                         )
-                        HttpConnectionsSection(store: store.scope(state: \.httpConnections, action: \.httpConnections))
                         ProviderConfigurationSection(
                             store: store,
                             capability: .llm,
@@ -53,6 +53,17 @@ struct LLMSetupView: View {
                             selectedProvider: selectedProvider,
                             visibleProviderKind: visibleProviderKind
                         )
+                        if showsInlineHttpConnections {
+                            HttpConnectionsSection(store: store.scope(state: \.httpConnections, action: \.httpConnections))
+                        } else {
+                            Section {
+                                Button {
+                                    isManagingHttpConnections = true
+                                } label: {
+                                    Label("Manage HTTP Connections…", systemImage: "network")
+                                }
+                            }
+                        }
                     case .model:
                         CapabilityResourceSection(
                             store: store,
@@ -73,7 +84,21 @@ struct LLMSetupView: View {
                 }
                 .styledForm()
             }
-            .httpConnectionsPresentation(store: store.scope(state: \.httpConnections, action: \.httpConnections))
+            .httpConnectionsPresentation(
+                store: store.scope(state: \.httpConnections, action: \.httpConnections),
+                isActive: !isManagingHttpConnections
+            )
+            .sheet(isPresented: $isManagingHttpConnections) {
+                HttpConnectionsSheetView(
+                    store: store.scope(state: \.httpConnections, action: \.httpConnections),
+                    onDone: { isManagingHttpConnections = false }
+                )
+            }
+            .onChange(of: showsInlineHttpConnections) { _, showsInline in
+                if showsInline {
+                    isManagingHttpConnections = false
+                }
+            }
             #if os(macOS)
                 CapabilitySetupFooter(
                     capability: .llm,
@@ -86,6 +111,10 @@ struct LLMSetupView: View {
 
     private var effectiveTab: LLMSetupTab {
         providerConfigured ? selectedTab : .provider
+    }
+
+    private var showsInlineHttpConnections: Bool {
+        visibleProviderKind == .http || visibleProviderKind == nil
     }
 
     private var tabPicker: some View {

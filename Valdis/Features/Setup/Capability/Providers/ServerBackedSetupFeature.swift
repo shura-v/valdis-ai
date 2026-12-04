@@ -54,9 +54,19 @@ struct ServerBackedSetupFeature {
         var showsPortField: Bool {
             let candidate = sanitizedHost
             guard candidate.isEmpty == false else { return true }
+            if Self.isPartialSchemePrefix(candidate) { return true }
             if candidate.contains("/") { return false }
             if candidate.contains(":") { return false }
             return true
+        }
+
+        private static func isPartialSchemePrefix(_ value: String) -> Bool {
+            switch value.lowercased() {
+            case "http:", "http:/", "https:", "https:/", "ws:", "ws:/", "wss:", "wss:/":
+                return true
+            default:
+                return false
+            }
         }
 
         var canSubmit: Bool {
@@ -206,14 +216,8 @@ struct ServerBackedSetupFeature {
             return .none
 
         case .setHost(let rawValue):
-            let sanitized = ServerBackedEndpoint.sanitizeHostInput(rawValue)
-            if state.host != sanitized {
-                state.host = sanitized
-            }
-            if sanitized.contains(":") || sanitized.contains("/") {
-                if state.port.isEmpty == false {
-                    state.port = ""
-                }
+            if state.host != rawValue {
+                state.host = rawValue
             }
             return .cancel(id: CancelID.probe)
 

@@ -11,6 +11,13 @@ import SwiftUI
 struct ServerBackedSetupView: View {
     private var store: StoreOf<ServerBackedSetupFeature>
     private let sessionState: SessionState?
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable {
+        case host
+        case port
+        case password
+    }
 
     init(store: StoreOf<ServerBackedSetupFeature>, sessionState: SessionState?) {
         self.store = store
@@ -25,6 +32,18 @@ struct ServerBackedSetupView: View {
             .onChange(of: sessionState) { _, updated in
                 store.send(.sessionStateUpdated(updated))
             }
+            #if os(iOS)
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        if focusedField == .port {
+                            Spacer()
+                            Button("Next") {
+                                focusedField = .password
+                            }
+                        }
+                    }
+                }
+            #endif
     }
 
     private var endpointBinding: Binding<String> {
@@ -38,6 +57,7 @@ struct ServerBackedSetupView: View {
         HStack(spacing: 8) {
             TextField("Mac endpoint", text: endpointBinding)
                 .frame(maxWidth: .infinity)
+                .focused($focusedField, equals: .host)
                 .submitLabel(.next)
                 .disableAutocorrection(true)
                 #if os(iOS)
@@ -46,7 +66,9 @@ struct ServerBackedSetupView: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                 #endif
-                .onSubmit { store.send(.submit) }
+                .onSubmit {
+                    focusedField = store.showsPortField ? .port : .password
+                }
 
             if store.host.isEmpty == false {
                 Button {
@@ -55,7 +77,7 @@ struct ServerBackedSetupView: View {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
                 .accessibilityLabel("Clear host")
             }
         }
@@ -105,11 +127,12 @@ struct ServerBackedSetupView: View {
                 )
             )
             .frame(maxWidth: .infinity)
-            .submitLabel(.done)
+            .focused($focusedField, equals: .port)
+            .submitLabel(.next)
             #if os(iOS)
                 .keyboardType(.numberPad)
             #endif
-            .onSubmit { store.send(.submit) }
+            .onSubmit { focusedField = .password }
 
             if store.portValue != ServerBackedSetupFeature.defaultPort {
                 Button("Set default") {
@@ -129,6 +152,9 @@ struct ServerBackedSetupView: View {
                     "Server password (optional)",
                     text: passwordBinding
                 )
+                .focused($focusedField, equals: .password)
+                .submitLabel(.go)
+                .onSubmit { store.send(.submit) }
                 .privacySensitive()
                 #if !os(macOS)
                     .textInputAutocapitalization(.never)
@@ -142,7 +168,7 @@ struct ServerBackedSetupView: View {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
                     .accessibilityLabel("Clear password")
                 }
 

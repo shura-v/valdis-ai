@@ -19,7 +19,7 @@ struct HttpConnectionsSection: View {
                     Button {
                         store.send(.editTapped(connection.id))
                     } label: {
-                        Label("Edit connection", systemImage: "square.and.pencil")
+                        Label("Edit connection", systemImage: "info.circle")
                     }
                     Button(role: .destructive) {
                         store.send(.deleteTapped(connection.id))
@@ -44,23 +44,71 @@ struct HttpConnectionsSection: View {
     }
 }
 
+struct HttpConnectionsSheetView: View {
+    let store: StoreOf<HttpConnectionsFeature>
+    let onDone: () -> Void
+
+    var body: some View {
+        #if os(macOS)
+            VStack(spacing: 0) {
+                HStack {
+                    Text("HTTP Connections")
+                        .font(.headline)
+                    Spacer()
+                    Button("Done", action: onDone)
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(store.isBusy)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                Divider()
+                Form {
+                    HttpConnectionsSection(store: store)
+                }
+                .styledForm()
+            }
+            .frame(minWidth: 420, minHeight: 320)
+            .interactiveDismissDisabled(store.isBusy)
+            .httpConnectionsPresentation(store: store)
+        #else
+            NavigationStack {
+                Form {
+                    HttpConnectionsSection(store: store)
+                }
+                .styledForm()
+                .navigationTitle("HTTP Connections")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done", action: onDone)
+                            .disabled(store.isBusy)
+                    }
+                }
+            }
+            .interactiveDismissDisabled(store.isBusy)
+            .httpConnectionsPresentation(store: store)
+        #endif
+    }
+}
+
 extension View {
-    func httpConnectionsPresentation(store: StoreOf<HttpConnectionsFeature>) -> some View {
-        modifier(HttpConnectionsPresentationModifier(store: store))
+    func httpConnectionsPresentation(store: StoreOf<HttpConnectionsFeature>, isActive: Bool = true) -> some View {
+        modifier(HttpConnectionsPresentationModifier(store: store, isActive: isActive))
     }
 }
 
 private struct HttpConnectionsPresentationModifier: ViewModifier {
     @Bindable var store: StoreOf<HttpConnectionsFeature>
+    let isActive: Bool
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $store.scope(\.editor, action: \.editor)) { editor in
+            .sheet(item: isActive ? $store.scope(\.editor, action: \.editor) : .constant(nil)) { editor in
                 HttpConnectionEditorView(store: editor)
                     .disabled(store.isBusy)
                     .interactiveDismissDisabled(store.isBusy)
             }
-            .alert($store.scope(\.deleteAlert, action: \.deleteAlert))
+            .alert(isActive ? $store.scope(\.deleteAlert, action: \.deleteAlert) : .constant(nil))
     }
 }
 
