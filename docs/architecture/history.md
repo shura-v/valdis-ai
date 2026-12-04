@@ -1,6 +1,6 @@
 # History Pipeline Overview
 
-This document summarizes the current history pipeline after the durable-only sync migration. It distils the work captured in `docs/tasks/done/history-migration.md`, `history-durable-sync.md`, and `history-replay-after-disconnect.md`, focusing on the stable contracts we rely on today. Terminology (“server-backed”, “host runtime”, etc.) matches the definitions in `../glossary.md`.
+This document summarizes the current history pipeline after the durable-only sync migration, focusing on the stable contracts we rely on today. Terminology (“server-backed”, “host runtime”, etc.) matches the definitions in `../glossary.md`.
 
 ## Goals & Constraints
 
@@ -52,11 +52,5 @@ This document summarizes the current history pipeline after the durable-only syn
 ## Outstanding Work / TODOs
 
 - **Realtime ingestion parity** – ensure realtime history ingestion (e.g. responses arriving via websockets) stays aligned with cursor-diff sync semantics. Current implementation relies on storage observers; double-check once Stage D realtime work lands.
-- **UI indicators** – history status badges/spinners are tracked in a separate task (`docs/tasks/history-sync-indicators.md`). The pipeline exposes enough state to drive that UI but the components are not yet updated.
+- **UI indicators** – the pipeline exposes enough state to drive history status badges/spinners, though not all UI components are wired yet.
 - **Legacy doc cleanup** – remaining references in `docs/architecture.md` should be moved here or retired once the architecture directory is complete.
-
-## References
-
-- `docs/tasks/done/history-migration.md`
-- `docs/tasks/done/history-durable-sync.md`
-- `docs/tasks/done/history-replay-after-disconnect.md`

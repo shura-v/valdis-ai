@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: Integration follows the unmodified SDK's documented contracts
-The integration SHALL treat the unmodified SDK's documented public contracts as authoritative. Before SDK decisions, implementation or blocker reports, consult version-matched documentation and examples in `/Users/super/git/AnyLanguageModel` and record evidence in design. Library patches SHALL NOT be used.
+The integration SHALL treat the unmodified SDK's documented public contracts as authoritative. Before SDK decisions, implementation or blocker reports, consult version-matched documentation and examples of the pinned AnyLanguageModel SDK and record evidence in design. Library patches SHALL NOT be used.
 
 #### Scenario: Select an SDK API
 - **WHEN** an integration decision concerns generation, tool execution, continuation or content decoding

@@ -1,6 +1,6 @@
 # Setup & Selection Overview
 
-This document captures the current state of the setup flow (November 2025) after the Stage C/D migrations. It focuses on how provider selection interacts with the session stack and how readiness now flows through `SetupAggregator`. Historical notes live in `docs/tasks/done/v2-phase5.md` and `session-migration-plan.md`; the goal here is to document the stable behaviour we rely on today.
+This document captures the current state of the setup flow (November 2025) after the Stage C/D migrations. It focuses on how provider selection interacts with the session stack and how readiness now flows through `SetupAggregator`, documenting the stable behaviour we rely on today.
 
 ## Goals & Constraints
 
@@ -52,8 +52,6 @@ This document captures the current state of the setup flow (November 2025) aft
 
 ## References
 
-- `docs/tasks/done/v2-phase5.md` – Selection → Root → List → Conversation migration summary.
-- `docs/tasks/done/session-migration-plan.md` – Session stack principles and setup integration checkpoints.
 - `Valdis/Features/Setup/Capability/CapabilitySetupFeature.swift`
 - `Valdis/Features/Setup/Health/SetupAggregator.swift`
 - `Valdis/Core/Dependencies/SetupClients/SetupAggregatorClient.swift`

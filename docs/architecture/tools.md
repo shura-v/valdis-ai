@@ -2,7 +2,7 @@
 
 This note documents the current tools architecture in Valdis as of April 2026. It captures the working model that emerged from the incremental tool-loop rollout and the follow-up cleanup tasks, so we have one place that describes ownership, runtime flow, and policy boundaries.
 
-> **Scope.** Covers tool policy, advertised snapshots, runtime ownership, distributed execution, skip semantics, and the current live tool model. Tool-specific business contracts live in the individual task notes and implementations.
+> **Scope.** Covers tool policy, advertised snapshots, runtime ownership, distributed execution, skip semantics, and the current live tool model. Tool-specific business contracts live in OpenSpec and the implementations.
 
 ## Why This Exists
 
@@ -15,17 +15,7 @@ The tools system was implemented incrementally:
 - first live tools (`current_date_time`, `nearby_places`);
 - follow-up rules like `skip tools` and `device-only`.
 
-That rollout was correct, but the source of truth ended up spread across multiple completed tasks. This document summarizes the current architecture and the intended ownership model without repeating the implementation history inline.
-
-Related task history:
-
-- [docs/tasks/done/tools.md](/Users/super/git/valdis-swift/docs/tasks/done/tools.md)
-- [docs/tasks/done/tools-v2.md](/Users/super/git/valdis-swift/docs/tasks/done/tools-v2.md)
-- [docs/tasks/done/tools-skip.md](/Users/super/git/valdis-swift/docs/tasks/done/tools-skip.md)
-- [docs/tasks/done/current-date-time-tool.md](/Users/super/git/valdis-swift/docs/tasks/done/current-date-time-tool.md)
-- [docs/tasks/done/nearby-places-tool.md](/Users/super/git/valdis-swift/docs/tasks/done/nearby-places-tool.md)
-- [docs/tasks/done/device-tools.md](/Users/super/git/valdis-swift/docs/tasks/done/device-tools.md)
-- [docs/research/tools.md](/Users/super/git/valdis-swift/docs/research/tools.md)
+That rollout was correct, and this document summarizes the current architecture and the intended ownership model without repeating the implementation history inline.
 
 ## Core Model
 
@@ -52,9 +42,9 @@ This layer does not own:
 
 Current code anchors:
 
-- [ClientTool.swift](/Users/super/git/valdis-swift/Valdis/Core/v2/Tools/ClientTool.swift)
-- [ClientToolRegistry.swift](/Users/super/git/valdis-swift/Valdis/Core/v2/Tools/ClientToolRegistry.swift)
-- [ClientToolDefinitionCatalog.swift](/Users/super/git/valdis-swift/Valdis/Core/Types/ClientToolDefinitionCatalog.swift)
+- [ClientTool.swift](../../Valdis/Core/v2/Tools/ClientTool.swift)
+- [ClientToolRegistry.swift](../../Valdis/Core/v2/Tools/ClientToolRegistry.swift)
+- [ClientToolDefinitionCatalog.swift](../../Valdis/Core/Types/ClientToolDefinitionCatalog.swift)
 
 Important rules:
 
@@ -104,7 +94,7 @@ This owner must not absorb:
 
 Current code anchor:
 
-- [ClientToolsSessionCoordinator.swift](/Users/super/git/valdis-swift/Valdis/Core/Infrastructure/Networking/Realtime/ClientToolsSessionCoordinator.swift)
+- [ClientToolsSessionCoordinator.swift](../../Valdis/Core/Infrastructure/Networking/Realtime/ClientToolsSessionCoordinator.swift)
 
 ### 4. Host Distributed Execution Broker
 
@@ -127,7 +117,7 @@ This broker must not decide:
 
 Current code anchor:
 
-- [ClientToolExecutionBroker.swift](/Users/super/git/valdis-swift/Valdis/Core/Infrastructure/Networking/Realtime/ClientToolExecutionBroker.swift)
+- [ClientToolExecutionBroker.swift](../../Valdis/Core/Infrastructure/Networking/Realtime/ClientToolExecutionBroker.swift)
 
 ### 5. Tool Loop and Tool Implementation
 
@@ -149,8 +139,8 @@ Actual tools are just business implementations. They validate input, call platfo
 
 Current live tools:
 
-- [CurrentDateTimeTool.swift](/Users/super/git/valdis-swift/Valdis/Core/v2/Tools/CurrentDateTimeTool.swift)
-- [NearbyPlacesTool.swift](/Users/super/git/valdis-swift/Valdis/Core/v2/Tools/NearbyPlacesTool.swift)
+- [CurrentDateTimeTool.swift](../../Valdis/Core/v2/Tools/CurrentDateTimeTool.swift)
+- [NearbyPlacesTool.swift](../../Valdis/Core/v2/Tools/NearbyPlacesTool.swift)
 
 ## End-to-End Flow
 
@@ -236,11 +226,11 @@ OAuth credentials are stored in the Keychain per source definition by `MCPAuthor
 
 Current code anchors:
 
-- [MCPToolCatalog.swift](/Users/super/git/valdis-swift/Valdis/Core/Infrastructure/MCP/MCPToolCatalog.swift)
-- [MCPToolSourceOperation.swift](/Users/super/git/valdis-swift/Valdis/Core/Infrastructure/MCP/MCPToolSourceOperation.swift)
-- [MCPAuthorizationRegistry.swift](/Users/super/git/valdis-swift/Valdis/Core/Infrastructure/MCP/MCPAuthorizationRegistry.swift)
-- [MCPAuthorizationTokenStorage.swift](/Users/super/git/valdis-swift/Valdis/Core/Infrastructure/MCP/MCPAuthorizationTokenStorage.swift)
-- [ToolExecutorClient+Live.swift](/Users/super/git/valdis-swift/Valdis/Core/v2/Tools/ToolExecutorClient+Live.swift)
+- [MCPToolCatalog.swift](../../Valdis/Core/Infrastructure/MCP/MCPToolCatalog.swift)
+- [MCPToolSourceOperation.swift](../../Valdis/Core/Infrastructure/MCP/MCPToolSourceOperation.swift)
+- [MCPAuthorizationRegistry.swift](../../Valdis/Core/Infrastructure/MCP/MCPAuthorizationRegistry.swift)
+- [MCPAuthorizationTokenStorage.swift](../../Valdis/Core/Infrastructure/MCP/MCPAuthorizationTokenStorage.swift)
+- [ToolExecutorClient+Live.swift](../../Valdis/Core/v2/Tools/ToolExecutorClient+Live.swift)
 
 ## Error Contract
 
@@ -300,10 +290,6 @@ Current policy:
 - keep `unknown` separate from `unsupported`;
 - do not invent a fake runtime certainty just because tool use is documented generally.
 
-Research note:
-
-- [docs/research/tools.md](/Users/super/git/valdis-swift/docs/research/tools.md)
-
 ## Current Owners
 
 These are the intended owners in the current architecture:
@@ -333,6 +319,5 @@ Those layers may call into the tool architecture, but they should not absorb too
 
 ## Updating This Document
 
-- When tool ownership changes, update this file first rather than scattering rationale across task checklists.
-- When a new tool introduces a new cross-cutting rule, add the rule here and keep tool-specific business details in the task note or implementation.
-- If the final model diverges materially from the task history, preserve the current architecture here and leave the old task files as historical rollout records.
+- When tool ownership changes, update this file first rather than scattering rationale across specs or changelogs.
+- When a new tool introduces a new cross-cutting rule, add the rule here and keep tool-specific business details in OpenSpec or the implementation.

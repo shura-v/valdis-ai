@@ -20,15 +20,15 @@ WhisperKit emits transcript chunks plus `.started/.finished/.error` markers. `Wh
 ## Stop-path evidence
 Current code evidence says Whisper stop is best-effort teardown, not a realistic provider failure path.
 
-- `SttCapability.endTranscribe()` is now non-throwing in [`SttCapability.swift`](/Users/super/git/valdis-swift/Valdis/Core/v2/Capabilities/SttCapability.swift), which matches the real stop-path behavior.
-- `WhisperSttCapability.endTranscribe()` just forwards into `performEndTranscribe()` in [`WhisperSttCapability.swift`](/Users/super/git/valdis-swift/Valdis/Core/v2/Capabilities/WhisperSttCapability.swift).
+- `SttCapability.endTranscribe()` is now non-throwing in [`SttCapability.swift`](../../Valdis/Core/v2/Capabilities/SttCapability.swift), which matches the real stop-path behavior.
+- `WhisperSttCapability.endTranscribe()` just forwards into `performEndTranscribe()` in [`WhisperSttCapability.swift`](../../Valdis/Core/v2/Capabilities/WhisperSttCapability.swift).
 - `performEndTranscribe()` no longer checks for caller-task cancellation before teardown. It always:
   - bumps `transcriptionGeneration`
   - cancels the current transcription task
   - awaits `transcriber.stopRecording(nil)`
   - awaits `currentTask?.value`
   - clears local state
-- `WhisperTranscriberClient.stopRecording` is non-throwing in [`WhisperTranscriberClient.swift`](/Users/super/git/valdis-swift/Valdis/Core/Dependencies/WhisperTranscriberClient.swift).
+- `WhisperTranscriberClient.stopRecording` is non-throwing in [`WhisperTranscriberClient.swift`](../../Valdis/Core/Dependencies/WhisperTranscriberClient.swift).
 - `WhisperTranscriberRuntime.stopRecording(ifCurrent:)` is also non-throwing. It cancels the active task, emits `.finished`, stops the live transcriber, clears audio processor state, and resets language.
 - iOS audio-session reset errors are explicitly swallowed inside `resetAudioSession()`: they are logged and not propagated.
 - `currentTask?.value` in `performEndTranscribe()` cannot throw because `transcriptionTask` is `Task<Void, Never>`.
