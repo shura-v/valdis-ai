@@ -485,6 +485,95 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testServerBackedEntryUpdateForSameInstancePreservesUnsavedDraft() async {
+        let providerID = UUID()
+        let initialSnapshot = ProviderSnapshot(
+            id: providerID,
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Valdis on your Mac",
+            baseURL: "",
+            authKind: .none
+        )
+        let selection = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: providerID,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        let initialEntry = CapabilityStore.State.Entry(
+            selection: selection,
+            provider: initialSnapshot,
+            providers: [initialSnapshot]
+        )
+        let initialPayload = ServerBackedSetupFeature.InitialPayload(
+            instanceId: providerID,
+            baseURL: "",
+            isPersisted: false,
+            keychainRef: "",
+            hasStoredSecret: false,
+            authKind: .none
+        )
+
+        let store = TestStore(initialState: CapabilitySetupFeature.State(capability: .llm)) {
+            CapabilitySetupFeature()
+        }
+        store.dependencies.storageClient = .unimplemented
+
+        await store.send(.capabilityEntryUpdated(initialEntry)) {
+            $0.capabilityEntry = initialEntry
+            $0.selectedProviderId = providerID
+            $0.lastHydration = .serverBacked(initialPayload)
+        }
+        await store.receive(.hydrate(.serverBacked(initialPayload))) {
+            $0.providerKind = .serverBacked
+            $0.mode = .serverBacked(ServerBackedSetupFeature.State())
+        }
+        await store.receive(.mode(.serverBacked(.loadInitial(initialPayload)))) {
+            var expected = ServerBackedSetupFeature.State()
+            expected.instanceId = providerID
+            $0.mode = .serverBacked(expected)
+        }
+
+        await store.send(.mode(.serverBacked(.setHost("https://my-mac.ts.net")))) {
+            var expected = ServerBackedSetupFeature.State()
+            expected.instanceId = providerID
+            expected.host = "https://my-mac.ts.net"
+            $0.mode = .serverBacked(expected)
+        }
+
+        let updatedSnapshot = ProviderSnapshot(
+            id: providerID,
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Valdis on your Mac",
+            baseURL: "wss://previous.ts.net:11303",
+            authKind: .none
+        )
+        let updatedEntry = CapabilityStore.State.Entry(
+            selection: selection,
+            provider: updatedSnapshot,
+            providers: [updatedSnapshot]
+        )
+        let updatedPayload = ServerBackedSetupFeature.InitialPayload(
+            instanceId: providerID,
+            baseURL: "wss://previous.ts.net:11303",
+            isPersisted: true,
+            keychainRef: "",
+            hasStoredSecret: false,
+            authKind: .none
+        )
+
+        await store.send(.capabilityEntryUpdated(updatedEntry)) {
+            $0.capabilityEntry = updatedEntry
+            $0.lastHydration = .serverBacked(updatedPayload)
+        }
+        await store.receive(.hydrate(.serverBacked(updatedPayload)))
+        await store.finish()
+    }
+
 }
 
 // Models a storage call that has started and finishes even if its task is cancelled.

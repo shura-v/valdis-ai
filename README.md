@@ -18,11 +18,17 @@
   <a href="https://valdis.app/privacy">Privacy</a>
 </p>
 
+<p align="center">
+  <img src="images/macos-chat.png" alt="Valdis chat with image attachments on macOS" height="330" />
+  &nbsp;
+  <img src="images/macos-avatar.png" alt="Valdis 3D voice avatar on macOS" height="330" />
+</p>
+
 ---
 
 ## Highlights
 
-- **Native Apple experience:** 100% Swift 6 and SwiftUI for **macOS 15+** and **iOS/iPadOS 18+** (no Electron or WebView shell).
+- **Native Apple experience:** 100% Swift 6 and SwiftUI for **macOS 15.6+** and **iOS/iPadOS 18.6+** (no Electron or WebView shell).
 - **Flexible LLM backends:** Apple Foundation Models (offline on-device) plus any local or cloud HTTP LLM via standard **OpenAI Chat Completions**, **OpenAI Responses**, or **Anthropic Messages** APIs (Ollama, LM Studio, oMLX, OpenRouter, etc.).
 - **Walk & Talk voice pipeline:** on-device speech-to-text and text-to-speech powered by **WhisperKit** and **TTSKit** alongside Apple system voices, with background audio support.
 - **Mac ↔ iPhone/iPad sync:** macOS runs a built-in **Vapor** REST + WebSocket server so your iPhone/iPad can use your Mac's local models and stay in sync over LAN or Tailscale.
@@ -44,7 +50,7 @@
 
 ### Requirements
 
-- macOS with Xcode supporting **Swift 6** and **macOS 15+ / iOS 18+** SDKs.
+- macOS with Xcode supporting **Swift 6** and **macOS 15.6+ / iOS 18.6+** SDKs.
 
 ### Steps
 

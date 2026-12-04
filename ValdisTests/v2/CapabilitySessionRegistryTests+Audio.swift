@@ -291,6 +291,52 @@ extension CapabilitySessionRegistryTests {
         XCTAssertEqual(current.inventory, expectedInventory)
     }
 
+    func testTtsHandshakePublishesInventoryAtomicallyWithConnectedPhase() async throws {
+        let voices = [
+            TTSVoice(id: "isha", name: "Isha (Premium)", language: "en-IN")
+        ]
+        let capability = InventoryReportingTtsCapability(voices: voices)
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: TtsCapabilityFactory { _ in capability },
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+        )
+
+        let expectedInventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+        let updatesStream = await sessionRegistry.observe(capability: .tts, replayCurrent: true)
+        var iterator = updatesStream.makeAsyncIterator()
+        let initialState = await iterator.next()
+        XCTAssertEqual(initialState?.phase, .idle)
+
+        let snapshot = makeSnapshot(
+            capability: .tts,
+            kind: .apple,
+            baseURL: ""
+        )
+        try await applySelection(snapshot, capability: .tts, registry: registry, store: providerStore)
+
+        var observedStates: [SessionState] = []
+        while let state = await iterator.next() {
+            observedStates.append(state)
+            if state.phase == .connected {
+                break
+            }
+        }
+
+        XCTAssertFalse(
+            observedStates.contains { $0.phase == .connecting && $0.inventory.isEmpty == false },
+            "TTS handshake must not emit an intermediate .connecting state with populated inventory"
+        )
+        XCTAssertEqual(observedStates.last?.phase, .connected)
+        XCTAssertEqual(observedStates.last?.inventory, expectedInventory)
+    }
+
     func testTtsHandshakeUsesCapabilitySupportedLanguages() async throws {
         let voices = [
             TTSVoice(id: "serena", name: "Serena", language: ""),
