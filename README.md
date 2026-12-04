@@ -1,5 +1,7 @@
 <p align="center">
-  <img src="Valdis/Assets.xcassets/LlamaSpeaking.appiconset/icon_256x256.png" alt="Valdis app icon" width="128" height="128" />
+  <a href="https://apps.apple.com/app/id6757744130">
+    <img src="Valdis/Assets.xcassets/LlamaSpeaking.appiconset/icon_256x256.png" alt="Valdis on the App Store" width="128" height="128" />
+  </a>
 </p>
 
 <h1 align="center">Valdis</h1>
@@ -19,9 +21,9 @@
 </p>
 
 <p align="center">
-  <img src="images/macos-chat.png" alt="Valdis chat with image attachments on macOS" height="330" />
-  &nbsp;
   <img src="images/macos-avatar.png" alt="Valdis 3D voice avatar on macOS" height="330" />
+  &nbsp;
+  <img src="images/macos-chat.png" alt="Valdis chat with image attachments on macOS" height="330" />
 </p>
 
 ---
