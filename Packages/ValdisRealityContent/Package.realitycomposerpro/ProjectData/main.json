@@ -1,22 +1,16 @@
 {
   "pathsToIds" : {
-    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-asian-dress\/idle.usdc" : "64151739-A5A0-4D5E-9616-77D5933C63EF",
-    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-asian-dress\/main.usdc" : "3284D7C1-8C6D-466B-97F5-830F72E494F0",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-pink-hair\/idle.usdc" : "90C46FDA-A6B8-407F-9568-D04F37234ABB",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/f-pink-hair\/main.usdc" : "D5FD387C-0E46-4BA2-972C-5FD2E866E833",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-jacket\/m-jacket MixamoBreathingIdle.usdc" : "396A8F37-DDBD-4D0F-8A9D-DEC37DB62267",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/m-jacket\/main.usdc" : "17BB4EA8-A8AA-4155-A48B-3A6D5A262F88",
-    "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/n-bear\/idle.usdc" : "6E8ED75A-6755-4A2A-A6BA-1487DCA5DB10",
     "ValdisRealityContent\/Sources\/ValdisRealityContent\/ValdisRealityContent.rkassets\/n-bear\/main.usdc" : "1E3D3C14-57AE-474B-8467-9FDF51D6CFFF"
   },
   "projectID" : 5475537266552776302,
   "uuidToIntID" : {
     "17BB4EA8-A8AA-4155-A48B-3A6D5A262F88" : 6252678491402991741,
     "1E3D3C14-57AE-474B-8467-9FDF51D6CFFF" : -5072063621643428942,
-    "3284D7C1-8C6D-466B-97F5-830F72E494F0" : -6433251532772131376,
     "396A8F37-DDBD-4D0F-8A9D-DEC37DB62267" : 6252678491402991740,
-    "64151739-A5A0-4D5E-9616-77D5933C63EF" : 6252678491402991737,
-    "6E8ED75A-6755-4A2A-A6BA-1487DCA5DB10" : 6252678491402991744,
     "90C46FDA-A6B8-407F-9568-D04F37234ABB" : 6252678491402991738,
     "D5FD387C-0E46-4BA2-972C-5FD2E866E833" : 6252678491402991739
   }
