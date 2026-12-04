@@ -1,3 +1,10 @@
+### v2.1.1 (2026-12-05)
+
+- **Reliable client/server history sync:** Fixed a sync hang that could leave chat history stuck when connecting a client device to your Mac server.
+- **Apple TTS health check fix:** Fixed an issue where Apple Text-to-Speech could stay stuck on a loading indicator in Health Check after voices were ready.
+- **Server & HTTP setup polish:** Preserved typed server host addresses during edits and retries, added smoother field navigation (`Host → Port → Password`) with clear buttons and an iOS `Next` keyboard action, moved HTTP connection management into a dedicated sheet when using other providers, and prevented closing the sheet while deleting a connection.
+- **System requirements & stability:** Raised minimum requirements to **iOS 18.6** and **macOS 15.6** to avoid a system crash on iOS 18.0 when rendering chat messages, and updated the Issues link to the public `valdis-ai` GitHub repository.
+
 ### v2.1.0 (2026-11-30)
 
 - **Smoother chat scrolling & Markdown rendering:** Upgraded chat rendering to a faster native Markdown engine with smooth streaming updates, syntax-highlighted code blocks with line numbers, and jitter-free scrolling in long conversations.
