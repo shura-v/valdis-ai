@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest an improvement or new capability for Valdis
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow or pain point are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you'd like this to work.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context (optional)
+      description: Platforms (macOS / iOS / iPadOS), mockups, or references.
+    validations:
+      required: false

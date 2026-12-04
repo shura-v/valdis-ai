@@ -1,0 +1,46 @@
+name: Bug report
+description: Report a crash, bug, or unexpected behavior in Valdis
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues before opening a new one. Do **not** include API keys, tokens, passwords, or private chat content.
+  - type: input
+    id: environment
+    attributes:
+      label: Device & OS version
+      placeholder: "e.g. MacBook Pro M3 (macOS 15.4) / iPhone 16 Pro (iOS 18.4)"
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: "macOS: Valdis → About Valdis → Copy diagnostics | iOS/iPadOS: Settings → About → Copy diagnostics"
+      placeholder: Paste diagnostics output here
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs actual behavior
+      description: Describe what you expected to happen and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / screenshots (optional)
+      description: "Optional debug logs (About → Debug logging → restart → Copy logs). Logs exclude prompts, messages, tokens, and secrets."
+    validations:
+      required: false

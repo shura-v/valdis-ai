@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: FAQ & Support
+    url: https://valdis.app/faq
+    about: Check common setup questions (LAN/Tailscale, local LLMs, voice)
+  - name: Security Vulnerability
+    url: mailto:security@valdis.app
+    about: Do not open a public issue for security reports — email security@valdis.app
