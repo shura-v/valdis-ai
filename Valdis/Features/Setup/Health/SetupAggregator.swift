@@ -37,7 +37,9 @@ actor SetupAggregator {
     private var continuations: [UUID: AsyncStream<Snapshot>.Continuation] = [:]
     private var cachedSnapshot: Snapshot
     private var channels: [SetupHealthCheckKind: CapabilityChannels]
-    private var sessionStates: [SetupHealthCheckKind: SessionState?] = [:]
+    private var sessionStates: [SetupHealthCheckKind: SessionState] = [:]
+    private var refreshGenerations: [SetupHealthCheckKind: UInt64] = [:]
+    private var pendingSttHealthRefresh = false
     private var languageCode: String?
     private var useServerInferenceSettingsForServerBacked = true
 
@@ -176,9 +178,10 @@ private extension SetupAggregator {
         let normalized = code?.nonEmpty
         guard languageCode != normalized else { return }
         languageCode = normalized
-        sessionStates[.llm] = nil
-        sessionStates[.stt] = nil
-        sessionStates[.tts] = nil
+        for kind in SetupHealthCheckKind.allCases {
+            sessionStates[kind] = nil
+            _ = nextGeneration(for: kind)
+        }
         await refresh(kind: .llm)
         await refresh(kind: .stt)
         await refresh(kind: .tts)
@@ -220,6 +223,9 @@ private extension SetupAggregator {
 
         case let .installableUpdated(capability):
             let kind = SetupHealthCheckKind(capability: capability)
+            if capability == .stt {
+                pendingSttHealthRefresh = true
+            }
             await refresh(
                 kind: kind,
                 refreshSelectedResourceHealth: capability == .stt
@@ -227,45 +233,63 @@ private extension SetupAggregator {
         }
     }
 
+    private func nextGeneration(for kind: SetupHealthCheckKind) -> UInt64 {
+        let next = (refreshGenerations[kind] ?? 0) &+ 1
+        refreshGenerations[kind] = next
+        return next
+    }
+
     func refresh(
         kind: SetupHealthCheckKind,
         refreshSelectedResourceHealth: Bool = false
     ) async {
+        let generation = nextGeneration(for: kind)
         let capability = kind.capability
         var session: SessionState?
         if let cached = sessionStates[kind] {
             session = cached
         } else {
-            session = await capabilitySessions.current(capability)
+            let fetched = await capabilitySessions.current(capability)
+            guard refreshGenerations[kind] == generation else { return }
+            session = fetched
+            sessionStates[kind] = fetched
         }
-        sessionStates[kind] = session
         let entry = await entry(for: capability)
-        if refreshSelectedResourceHealth,
-           kind == .stt,
-           session?.provider?.id == entry.selection?.instanceId,
-           let resourceID = entry.selection?.resourceID.nonEmpty {
-            do {
-                let health = try await capabilitySessions.withSttSessionValue { session, _ in
-                    try await session.health(resourceID: resourceID)
+        guard refreshGenerations[kind] == generation else { return }
+        let shouldRefreshSttHealth = kind == .stt && (refreshSelectedResourceHealth || pendingSttHealthRefresh)
+        if shouldRefreshSttHealth {
+            if session?.provider?.id == entry.selection?.instanceId,
+               let resourceID = entry.selection?.resourceID.nonEmpty {
+                do {
+                    let health = try await capabilitySessions.withSttSessionValue { session, _ in
+                        try await session.health(resourceID: resourceID)
+                    }
+                    guard refreshGenerations[kind] == generation else { return }
+                    pendingSttHealthRefresh = false
+                    var updatedSession = session
+                    updatedSession?.selectedResourceHealth = health
+                    session = updatedSession
+                    sessionStates[kind] = updatedSession
+                } catch {
+                    guard refreshGenerations[kind] == generation else { return }
+                    pendingSttHealthRefresh = false
+                    var updatedSession = session
+                    let appError = AppError.from(error)
+                    updatedSession?.selectedResourceHealth = nil
+                    updatedSession?.phase = .failed
+                    updatedSession?.failure = SessionFailure(
+                        reason: nil,
+                        message: nil,
+                        occurredAt: .now,
+                        appError: appError
+                    )
+                    session = updatedSession
+                    sessionStates[kind] = updatedSession
                 }
-                var updatedSession = session
-                updatedSession?.selectedResourceHealth = health
-                session = updatedSession
-            } catch {
-                var updatedSession = session
-                let appError = AppError.from(error)
-                updatedSession?.selectedResourceHealth = nil
-                updatedSession?.phase = .failed
-                updatedSession?.failure = SessionFailure(
-                    reason: nil,
-                    message: nil,
-                    occurredAt: .now,
-                    appError: appError
-                )
-                session = updatedSession
+            } else {
+                pendingSttHealthRefresh = false
             }
         }
-        sessionStates[kind] = session
         let updatedChannels = await Self.makeChannels(
             for: kind,
             session: session,
@@ -274,6 +298,7 @@ private extension SetupAggregator {
             installables: installables,
             useServerInferenceSettingsForServerBacked: useServerInferenceSettingsForServerBacked
         )
+        guard refreshGenerations[kind] == generation else { return }
         channels[kind] = updatedChannels
         cachedSnapshot = Snapshot(channels: channels)
         for continuation in continuations.values {

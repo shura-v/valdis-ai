@@ -108,14 +108,13 @@ extension CapabilitySessionRegistry {
             }
             let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
             let supportedLanguages = await session.supportedLanguages()
-            await sessionStateRegistry.updateState(for: .tts) { state in
-                state.inventory = inventory
-                state.supportedLanguages = supportedLanguages
-            }
             logger.debug("TTS handshake succeeded", metadata: [
                 "provider": .string(snapshot.id.uuidString)
             ])
-            await markConnectionReady(capability: .tts)
+            await markConnectionReady(capability: .tts) { state in
+                state.inventory = inventory
+                state.supportedLanguages = supportedLanguages
+            }
         } catch {
             logger.warning("TTS handshake failed", metadata: [
                 "provider": .string(snapshot.id.uuidString),

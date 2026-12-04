@@ -6,8 +6,12 @@ extension CapabilitySessionRegistry {
         await performPeriodicProbe(for: .stt)
     }
 
-    internal func markConnectionReady(capability: Capability) async {
+    internal func markConnectionReady(
+        capability: Capability,
+        updating extraMutation: (@Sendable (inout SessionState) -> Void)? = nil
+    ) async {
         await updateState(for: capability) { state in
+            extraMutation?(&state)
             state.phase = .connected
             state.failure = nil
         }

@@ -790,6 +790,137 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             .missing("TTS model not installed.")
         )
     }
+
+    func testSetupAggregatorDoesNotOverwriteConnectedAppleTTSWithStaleConnectingRefresh() async {
+        let provider = makeProvider(.tts, .apple, "Apple")
+        let voice = TTSVoice(
+            id: "com.apple.voice.premium.en-IN.Isha",
+            name: "Isha (Premium)",
+            language: "en-IN"
+        )
+        let selection = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: provider.id,
+            resourceID: voice.id,
+            paramsJSON: TTSParams(voiceID: voice.id).toData() ?? Data(),
+            updatedAt: Date()
+        )
+        let connectingSession = makeSession(
+            capability: .tts,
+            provider: provider,
+            phase: .connecting
+        )
+        let connectedSession: SessionState = {
+            var state = makeSession(
+                capability: .tts,
+                provider: provider,
+                phase: .connected,
+                inventory: [.ttsVoice(voice)]
+            )
+            state.supportedLanguages = ["en"]
+            return state
+        }()
+
+        let capabilityStore = Store(
+            initialState: CapabilityStore.State(
+                entries: [
+                    .tts: .init(
+                        selection: selection,
+                        provider: provider
+                    )
+                ]
+            )
+        ) {
+            Reduce<CapabilityStore.State, CapabilityStore.Action> { _, _ in .none }
+        }
+
+        let ttsSessionUpdates = AsyncStream<SessionState>.makeStream(bufferingPolicy: .unbounded)
+        let llmSessionUpdates = AsyncStream<SessionState>.makeStream(bufferingPolicy: .unbounded)
+        let gate = StalledSessionFetchGate()
+        let capabilityEvents = CapabilityEvents.live()
+
+        let aggregator = SetupAggregator(
+            capabilitySessions: .init(
+                current: { capability in
+                    guard capability == .tts else { return nil }
+                    let isStaleFetch = await gate.waitForReleaseOnFirstCall()
+                    return isStaleFetch ? connectingSession : connectedSession
+                },
+                observeStream: { capability, _ in
+                    switch capability {
+                    case .tts:
+                        return ttsSessionUpdates.stream
+                    case .llm:
+                        return llmSessionUpdates.stream
+                    case .stt:
+                        return AsyncStream { $0.finish() }
+                    }
+                },
+                observeHistory: { _ in AsyncStream { $0.finish() } },
+                withLlmSession: { _ in },
+                withSttSession: { _ in },
+                withTtsSession: { _ in },
+                withHistorySession: { _ in },
+                historySessionSnapshot: { nil },
+                updateInventory: { _, _ in },
+                refreshInventory: { _ in },
+                ensurePersistentConnections: {}
+            ),
+            capabilityStore: capabilityStore,
+            capabilityEvents: capabilityEvents,
+            installables: .noop,
+            languageSource: .init(
+                current: { "en" },
+                updates: { AsyncStream { $0.finish() } }
+            ),
+            serverInferenceSettingsSource: .init(
+                current: { true },
+                updates: { AsyncStream { $0.finish() } }
+            )
+        )
+
+        // Wait until the initial refresh(kind: .tts) is suspended inside capabilitySessions.current(.tts).
+        await gate.waitUntilEntered()
+
+        // Deliver the newer connected session while the stale .connecting fetch is still in flight.
+        ttsSessionUpdates.continuation.yield(connectedSession)
+        let connectedSnapshot = await waitForSnapshot(
+            from: aggregator,
+            where: { snapshot in
+                snapshot.channels[.tts]?.session?.phase == .connected
+                    && snapshot.channels[.tts]?.resource == .ok
+            }
+        )
+        XCTAssertEqual(connectedSnapshot.channels[.tts]?.session?.phase, .connected)
+
+        // Now release the stalled .connecting fetch; it must not overwrite sessionStates[.tts] or channels[.tts].
+        await gate.release()
+        capabilityEvents.emit(.roleSelectionUpdated(.tts))
+
+        // Synchronize after the released stale fetch and follow-up event refresh have drained.
+        let llmProvider = makeProvider(.llm, .apple, "Apple Foundation")
+        llmSessionUpdates.continuation.yield(makeSession(capability: .llm, provider: llmProvider, phase: .connected))
+        let finalSnapshot = await waitForSnapshot(
+            from: aggregator,
+            where: { $0.channels[.llm]?.session?.provider?.id == llmProvider.id }
+        )
+
+        XCTAssertEqual(finalSnapshot.channels[.tts]?.session?.phase, .connected)
+        XCTAssertEqual(finalSnapshot.channels[.tts]?.resource, .ok)
+
+        let store = makeStore()
+        await store.send(.snapshotUpdated(finalSnapshot)) {
+            $0.items[id: .llm]?.status = .error("Model not selected")
+            $0.items[id: .llm]?.detail = "Model not selected"
+            $0.items[id: .stt]?.status = .error("Transcription model not selected")
+            $0.items[id: .stt]?.detail = "Transcription model not selected"
+            $0.items[id: .tts]?.status = .ok
+            $0.items[id: .tts]?.detail = "Apple"
+        }
+
+        ttsSessionUpdates.continuation.finish()
+        llmSessionUpdates.continuation.finish()
+    }
 }
 
 @MainActor
@@ -892,6 +1023,46 @@ private final class SetupAggregatorHarness {
 
     func yield(_ snapshot: SetupAggregator.Snapshot) {
         continuation.yield(snapshot)
+    }
+}
+
+private actor StalledSessionFetchGate {
+    private var hasEntered = false
+    private var isReleased = false
+    private var entryContinuations: [CheckedContinuation<Void, Never>] = []
+    private var releaseContinuations: [CheckedContinuation<Void, Never>] = []
+
+    func waitForReleaseOnFirstCall() async -> Bool {
+        if hasEntered {
+            return false
+        }
+        hasEntered = true
+        let waiters = entryContinuations
+        entryContinuations.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
+        guard isReleased == false else { return true }
+        await withCheckedContinuation { continuation in
+            releaseContinuations.append(continuation)
+        }
+        return true
+    }
+
+    func waitUntilEntered() async {
+        guard hasEntered == false else { return }
+        await withCheckedContinuation { continuation in
+            entryContinuations.append(continuation)
+        }
+    }
+
+    func release() {
+        isReleased = true
+        let waiters = releaseContinuations
+        releaseContinuations.removeAll()
+        for waiter in waiters {
+            waiter.resume()
+        }
     }
 }
 
