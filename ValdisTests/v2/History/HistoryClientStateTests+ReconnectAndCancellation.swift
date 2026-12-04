@@ -401,4 +401,248 @@ extension HistoryClientStateTests {
         let pipelineState = await historyClient.state(conversationID)
         XCTAssertEqual(pipelineState.phase, HistoryConversationPipelineState.Phase.waitingForSession)
     }
+
+    func testHistorySyncTimesOutWithoutHangingWhenResponseNeverArrives() async throws {
+        let conversationID = UUID()
+        let sessionHolder = SessionStateHolder()
+        let historySessionHolder = HistorySessionHolder()
+        let stream = AsyncStream<SessionState>.makeStream()
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "History",
+            baseURL: "wss://example.com"
+        )
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        await sessionHolder.set(connectedState)
+        stream.continuation.yield(connectedState)
+
+        let policy = SessionPolicy(requestTimeout: .milliseconds(80))
+        let baseTransport = HangingHistoryTransportConnection(policy: policy)
+        let transport = BroadcastingTransportConnection(base: baseTransport)
+        await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: transport))
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return await sessionHolder.get()
+            },
+            observeStream: { capability, _ in
+                guard capability == .llm else {
+                    return AsyncStream { $0.finish() }
+                }
+                return stream.stream
+            },
+            observeHistory: { _ in stream.stream },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { body in
+                if let session = await historySessionHolder.get() {
+                    await body(session)
+                }
+            },
+            historySessionSnapshot: {
+                await historySessionHolder.get()
+            },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
+        )
+
+        let historyClient = withDependencies {
+            $0.historySyncStateClient = historySyncStateClient
+            $0.capabilitySessions = capabilitySessions
+            $0.storageClient = .live(storage: storage)
+            $0.messages = .live(repo: storage.messages)
+            $0.sessionPolicy = policy
+        } operation: {
+            HistoryClient.live(logger: logger)
+        }
+
+        let status = await historyClient.syncConversation(conversationID)
+        XCTAssertEqual(status, .failed(HistorySyncError(message: "Connection unavailable")))
+        await transport.shutdown()
+    }
+
+    func testHistorySyncReceivesImmediateResponseOverBroadcastingTransport() async throws {
+        let conversationID = UUID()
+        let sessionHolder = SessionStateHolder()
+        let historySessionHolder = HistorySessionHolder()
+        let stream = AsyncStream<SessionState>.makeStream()
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "History",
+            baseURL: "wss://example.com"
+        )
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        await sessionHolder.set(connectedState)
+        stream.continuation.yield(connectedState)
+
+        let policy = SessionPolicy(requestTimeout: .seconds(2))
+        let recorder = HistoryTransportRecorder()
+        let baseTransport = NoisyImmediateHistoryTransportConnection(policy: policy, recorder: recorder)
+        let transport = BroadcastingTransportConnection(base: baseTransport)
+        await historySessionHolder.set(HistorySession(mode: .sharedWithLlm, transport: transport))
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return await sessionHolder.get()
+            },
+            observeStream: { capability, _ in
+                guard capability == .llm else {
+                    return AsyncStream { $0.finish() }
+                }
+                return stream.stream
+            },
+            observeHistory: { _ in stream.stream },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { body in
+                if let session = await historySessionHolder.get() {
+                    await body(session)
+                }
+            },
+            historySessionSnapshot: {
+                await historySessionHolder.get()
+            },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in },
+            ensurePersistentConnections: { }
+        )
+
+        let historyClient = withDependencies {
+            $0.historySyncStateClient = historySyncStateClient
+            $0.capabilitySessions = capabilitySessions
+            $0.storageClient = .live(storage: storage)
+            $0.messages = .live(repo: storage.messages)
+            $0.sessionPolicy = policy
+        } operation: {
+            HistoryClient.live(logger: logger)
+        }
+
+        let status = await historyClient.syncConversation(conversationID)
+        XCTAssertEqual(status, .success)
+        await transport.shutdown()
+    }
+}
+
+private actor HangingHistoryTransportConnection: TransportConnection {
+    nonisolated let policy: SessionPolicy
+    private let eventStream: AsyncStream<RealtimeSessionEvent>
+    private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
+
+    init(policy: SessionPolicy) {
+        self.policy = policy
+        let pair = AsyncStream<RealtimeSessionEvent>.makeStream()
+        self.eventStream = pair.stream
+        self.eventContinuation = pair.continuation
+    }
+
+    func send(_ command: TransportCommand) async throws {
+        guard case let .realtime(envelope) = command.payload else { return }
+        // Reply to preflight so we specifically exercise historySyncRequest timeout.
+        if envelope.type == .attachmentSyncPreflightRequest,
+           let request = envelope.decode(AttachmentSyncPreflightRequestEvent.self) {
+            let response = AttachmentSyncPreflightResponseEvent(
+                request_id: request.request_id,
+                conversation_id: request.conversation_id,
+                upload_attachment_ids: [],
+                download_attachment_ids: []
+            )
+            let responseEnvelope = try RealtimeEventEnvelope(response)
+            eventContinuation.yield(.message(responseEnvelope))
+        }
+    }
+
+    nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
+        eventStream
+    }
+
+    nonisolated func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+        AsyncStream { $0.finish() }
+    }
+
+    nonisolated func cancel(id _: TransportCancellation) {}
+
+    func shutdown() async {
+        eventContinuation.finish()
+    }
+}
+
+private actor NoisyImmediateHistoryTransportConnection: TransportConnection {
+    nonisolated let policy: SessionPolicy
+    private let recorder: HistoryTransportRecorder
+    private let eventStream: AsyncStream<RealtimeSessionEvent>
+    private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
+
+    init(policy: SessionPolicy, recorder: HistoryTransportRecorder) {
+        self.policy = policy
+        self.recorder = recorder
+        let pair = AsyncStream<RealtimeSessionEvent>.makeStream()
+        self.eventStream = pair.stream
+        self.eventContinuation = pair.continuation
+    }
+
+    func send(_ command: TransportCommand) async throws {
+        await recorder.record(command)
+        guard case let .realtime(envelope) = command.payload else { return }
+
+        if envelope.type == .attachmentSyncPreflightRequest,
+           let request = envelope.decode(AttachmentSyncPreflightRequestEvent.self) {
+            let response = AttachmentSyncPreflightResponseEvent(
+                request_id: request.request_id,
+                conversation_id: request.conversation_id,
+                upload_attachment_ids: [],
+                download_attachment_ids: []
+            )
+            eventContinuation.yield(.message(try RealtimeEventEnvelope(response)))
+            // Immediately overwrite broadcaster's replayLatest slot with unrelated noise.
+            eventContinuation.yield(.connected)
+            return
+        }
+
+        if envelope.type == .historySyncRequest,
+           let request = envelope.decode(HistorySyncRequestEvent.self) {
+            let response = HistorySyncResponseEvent(
+                request_id: request.request_id,
+                conversation_id: request.conversation_id,
+                cursor: request.cursor,
+                messages: []
+            )
+            eventContinuation.yield(.message(try RealtimeEventEnvelope(response)))
+            eventContinuation.yield(.connected)
+        }
+    }
+
+    nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
+        eventStream
+    }
+
+    nonisolated func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+        AsyncStream { $0.finish() }
+    }
+
+    nonisolated func cancel(id _: TransportCancellation) {}
+
+    func shutdown() async {
+        eventContinuation.finish()
+    }
 }

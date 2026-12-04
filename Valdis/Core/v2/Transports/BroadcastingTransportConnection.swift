@@ -1,4 +1,5 @@
 import Foundation
+import struct os.OSAllocatedUnfairLock
 
 final class BroadcastingTransportConnection: TransportConnection, @unchecked Sendable {
     let policy: SessionPolicy
@@ -37,74 +38,99 @@ final class BroadcastingTransportConnection: TransportConnection, @unchecked Sen
     }
 }
 
-actor AsyncStreamBroadcaster<Event: Sendable> {
-    private var continuations: [UUID: AsyncStream<Event>.Continuation] = [:]
-    private var lastValue: Event?
+final class AsyncStreamBroadcaster<Event: Sendable>: Sendable {
+    private struct State: Sendable {
+        var continuations: [UUID: AsyncStream<Event>.Continuation] = [:]
+        var lastValue: Event?
+        var isFinished = false
+        var pumpTask: Task<Void, Never>?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
     private let replayLatest: Bool
-    private var pumpTask: Task<Void, Never>?
 
     init(source: AsyncStream<Event>, replayLatest: Bool = false) {
         self.replayLatest = replayLatest
-        Task { await self.startPump(source: source) }
+        let task = Task { [weak self] in
+            for await value in source {
+                guard let self else { return }
+                self.broadcast(value)
+            }
+            self?.finishAll()
+        }
+        state.withLock { $0.pumpTask = task }
     }
 
     deinit {
-        pumpTask?.cancel()
+        let task = state.withLock { state -> Task<Void, Never>? in
+            let current = state.pumpTask
+            state.pumpTask = nil
+            return current
+        }
+        task?.cancel()
     }
 
-    nonisolated func stream() -> AsyncStream<Event> {
+    func stream() -> AsyncStream<Event> {
         AsyncStream { continuation in
             let id = UUID()
-            Task { await self.add(continuation, id: id) }
-            continuation.onTermination = { _ in
-                Task { await self.remove(id) }
+            continuation.onTermination = { [weak self] _ in
+                self?.remove(id)
+            }
+            let alreadyFinished: Bool = state.withLock { state in
+                if state.isFinished {
+                    return true
+                }
+                if replayLatest, let lastValue = state.lastValue {
+                    _ = continuation.yield(lastValue)
+                }
+                state.continuations[id] = continuation
+                return false
+            }
+            if alreadyFinished {
+                continuation.finish()
             }
         }
     }
 
-    private func add(
-        _ continuation: AsyncStream<Event>.Continuation,
-        id: UUID
-    ) {
-        continuations[id] = continuation
-        if replayLatest, let lastValue {
-            _ = continuation.yield(lastValue)
-        }
-    }
-
     private func remove(_ id: UUID) {
-        let continuation = continuations.removeValue(forKey: id)
-        continuation?.finish()
+        state.withLock {
+            _ = $0.continuations.removeValue(forKey: id)
+        }
     }
 
     private func broadcast(_ value: Event) {
-        if replayLatest {
-            lastValue = value
+        let sinks = state.withLock { state -> [AsyncStream<Event>.Continuation] in
+            guard state.isFinished == false else { return [] }
+            if replayLatest {
+                state.lastValue = value
+            }
+            return Array(state.continuations.values)
         }
-        for continuation in continuations.values {
+        for continuation in sinks {
             continuation.yield(value)
         }
     }
 
     private func finishAll() {
-        lastValue = nil
-        let sinks = continuations.values
-        continuations.removeAll()
-        sinks.forEach { $0.finish() }
+        let sinks = state.withLock { state -> [AsyncStream<Event>.Continuation] in
+            state.isFinished = true
+            state.lastValue = nil
+            let values = Array(state.continuations.values)
+            state.continuations.removeAll()
+            return values
+        }
+        for continuation in sinks {
+            continuation.finish()
+        }
     }
 
     func finish() async {
-        pumpTask?.cancel()
-        finishAll()
-    }
-
-    private func startPump(source: AsyncStream<Event>) async {
-        pumpTask = Task { [weak self] in
-            guard let self else { return }
-            for await value in source {
-                await self.broadcast(value)
-            }
-            await self.finishAll()
+        let task = state.withLock { state -> Task<Void, Never>? in
+            let current = state.pumpTask
+            state.pumpTask = nil
+            return current
         }
+        task?.cancel()
+        finishAll()
     }
 }

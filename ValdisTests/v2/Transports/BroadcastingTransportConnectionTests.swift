@@ -67,6 +67,24 @@ final class BroadcastingTransportConnectionTests: XCTestCase {
         let replayed = await collectEvents(stream: transport.events(), count: 1)
         XCTAssertEqual(replayed, [.connected])
     }
+
+    func testImmediateEventAfterSubscribeIsNotMissedWhenFollowedByAnotherEvent() async {
+        let base = PassthroughTransportConnection()
+        let transport = BroadcastingTransportConnection(base: base)
+
+        let stream = transport.events()
+        let first = RealtimeSessionEvent.connected
+        let second = RealtimeSessionEvent.disconnected(
+            RealtimeSessionDisconnection(reason: "drop", willRetry: true)
+        )
+
+        base.emit(first)
+        base.emit(second)
+        base.finish()
+
+        let received = await collectEvents(stream: stream, count: 2)
+        XCTAssertEqual(received, [first, second])
+    }
 }
 
 private func collectEvents(

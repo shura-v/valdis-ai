@@ -536,65 +536,54 @@ extension HistoryClientActor {
     ) async throws -> HistorySyncResponseEvent {
         let envelope = try RealtimeEventEnvelope(request)
         let command = TransportCommand(id: requestID, payload: .realtime(envelope))
+        let events = transport.events()
 
-        let responseTask = Task<HistorySyncResponseEvent, Swift.Error> {
-            for await event in transport.events() {
-                switch event {
-                case .message(let inbound):
-                    if inbound.type == .historySyncResponse,
-                       let response = inbound.decode(HistorySyncResponseEvent.self),
-                       response.request_id == requestID {
-                        return response
-                    }
-                    if inbound.type == .error,
-                       let error = inbound.decode(ErrorEvent.self) {
-                        let matches = error.error.details["request_id"]?
-                            .caseInsensitiveCompare(requestID.uuidString) == .orderedSame
-                        if matches {
-                            throw SyncError.requestFailed(
-                                message: error.error.message,
-                                details: error.error.details
-                            )
+        try await transport.send(command)
+
+        return try await withThrowingTaskGroup(of: HistorySyncResponseEvent.self) { group in
+            group.addTask {
+                for await event in events {
+                    switch event {
+                    case .message(let inbound):
+                        if inbound.type == .historySyncResponse,
+                           let response = inbound.decode(HistorySyncResponseEvent.self),
+                           response.request_id == requestID {
+                            return response
                         }
+                        if inbound.type == .error,
+                           let error = inbound.decode(ErrorEvent.self) {
+                            let matches = error.error.details["request_id"]?
+                                .caseInsensitiveCompare(requestID.uuidString) == .orderedSame
+                            if matches {
+                                throw SyncError.requestFailed(
+                                    message: error.error.message,
+                                    details: error.error.details
+                                )
+                            }
+                        }
+                    case .failure(let failure):
+                        throw SyncError.requestFailed(
+                            message: failure.error.message,
+                            details: failure.error.details
+                        )
+                    case .disconnected:
+                        await onDisconnect()
+                        throw SyncError.connectionUnavailable
+                    case .connected:
+                        continue
                     }
-                case .failure(let failure):
-                    throw SyncError.requestFailed(
-                        message: failure.error.message,
-                        details: failure.error.details
-                    )
-                case .disconnected:
-                    await onDisconnect()
-                    throw SyncError.connectionUnavailable
-                case .connected:
-                    continue
                 }
+                throw SyncError.connectionUnavailable
             }
-            throw SyncError.connectionUnavailable
-        }
-
-        do {
-            try await transport.send(command)
-        } catch {
-            responseTask.cancel()
-            throw error
-        }
-
-        do {
-            return try await withThrowingTaskGroup(of: HistorySyncResponseEvent.self) { group in
-                group.addTask { try await responseTask.value }
-                group.addTask {
-                    try await Task.sleep(for: timeout)
-                    throw SyncError.connectionUnavailable
-                }
-                defer { group.cancelAll() }
-                guard let result = try await group.next() else {
-                    throw SyncError.connectionUnavailable
-                }
-                return result
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                throw SyncError.connectionUnavailable
             }
-        } catch {
-            responseTask.cancel()
-            throw error
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else {
+                throw SyncError.connectionUnavailable
+            }
+            return result
         }
     }
 
@@ -607,65 +596,54 @@ extension HistoryClientActor {
     ) async throws -> AttachmentSyncPreflightResponseEvent {
         let envelope = try RealtimeEventEnvelope(request)
         let command = TransportCommand(id: requestID, payload: .realtime(envelope))
+        let events = transport.events()
 
-        let responseTask = Task<AttachmentSyncPreflightResponseEvent, Swift.Error> {
-            for await event in transport.events() {
-                switch event {
-                case .message(let inbound):
-                    if inbound.type == .attachmentSyncPreflightResponse,
-                       let response = inbound.decode(AttachmentSyncPreflightResponseEvent.self),
-                       response.request_id == requestID {
-                        return response
-                    }
-                    if inbound.type == .error,
-                       let error = inbound.decode(ErrorEvent.self) {
-                        let matches = error.error.details["request_id"]?
-                            .caseInsensitiveCompare(requestID.uuidString) == .orderedSame
-                        if matches {
-                            throw SyncError.requestFailed(
-                                message: error.error.message,
-                                details: error.error.details
-                            )
+        try await transport.send(command)
+
+        return try await withThrowingTaskGroup(of: AttachmentSyncPreflightResponseEvent.self) { group in
+            group.addTask {
+                for await event in events {
+                    switch event {
+                    case .message(let inbound):
+                        if inbound.type == .attachmentSyncPreflightResponse,
+                           let response = inbound.decode(AttachmentSyncPreflightResponseEvent.self),
+                           response.request_id == requestID {
+                            return response
                         }
+                        if inbound.type == .error,
+                           let error = inbound.decode(ErrorEvent.self) {
+                            let matches = error.error.details["request_id"]?
+                                .caseInsensitiveCompare(requestID.uuidString) == .orderedSame
+                            if matches {
+                                throw SyncError.requestFailed(
+                                    message: error.error.message,
+                                    details: error.error.details
+                                )
+                            }
+                        }
+                    case .failure(let failure):
+                        throw SyncError.requestFailed(
+                            message: failure.error.message,
+                            details: failure.error.details
+                        )
+                    case .disconnected:
+                        await onDisconnect()
+                        throw SyncError.connectionUnavailable
+                    case .connected:
+                        continue
                     }
-                case .failure(let failure):
-                    throw SyncError.requestFailed(
-                        message: failure.error.message,
-                        details: failure.error.details
-                    )
-                case .disconnected:
-                    await onDisconnect()
-                    throw SyncError.connectionUnavailable
-                case .connected:
-                    continue
                 }
+                throw SyncError.connectionUnavailable
             }
-            throw SyncError.connectionUnavailable
-        }
-
-        do {
-            try await transport.send(command)
-        } catch {
-            responseTask.cancel()
-            throw error
-        }
-
-        do {
-            return try await withThrowingTaskGroup(of: AttachmentSyncPreflightResponseEvent.self) { group in
-                group.addTask { try await responseTask.value }
-                group.addTask {
-                    try await Task.sleep(for: timeout)
-                    throw SyncError.connectionUnavailable
-                }
-                defer { group.cancelAll() }
-                guard let result = try await group.next() else {
-                    throw SyncError.connectionUnavailable
-                }
-                return result
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                throw SyncError.connectionUnavailable
             }
-        } catch {
-            responseTask.cancel()
-            throw error
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else {
+                throw SyncError.connectionUnavailable
+            }
+            return result
         }
     }
 
