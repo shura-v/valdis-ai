@@ -31,7 +31,7 @@
 ## Highlights
 
 - **Native Apple experience:** 100% Swift 6 and SwiftUI for **macOS 15.6+** and **iOS/iPadOS 18.6+** (no Electron or WebView shell).
-- **Flexible LLM backends:** Apple Foundation Models (offline on-device) plus any local or cloud HTTP LLM via standard **OpenAI Chat Completions**, **OpenAI Responses**, or **Anthropic Messages** APIs (Ollama, LM Studio, oMLX, OpenRouter, etc.).
+- **Flexible LLM backends:** Apple Foundation Models (offline on-device) plus any local or cloud HTTP LLM via standard **OpenAI Chat Completions**, **OpenAI Responses**, or **Anthropic Messages** APIs (oMLX, Ollama, LM Studio, OpenRouter, etc.).
 - **Walk & Talk voice pipeline:** on-device speech-to-text and text-to-speech powered by **WhisperKit** and **TTSKit** alongside Apple system voices, with background audio support.
 - **Mac ↔ iPhone/iPad sync:** macOS runs a built-in **Vapor** REST + WebSocket server so your iPhone/iPad can use your Mac's local models and stay in sync over LAN or Tailscale.
 - **3D avatar with lip-sync:** powered by **RealityKit** and Reality Composer Pro (`Packages/ValdisRealityContent`).
@@ -111,7 +111,7 @@ open -a Valdis --args --reset-data --reset-settings --reset-history
 
 ## Security
 
-Do **not** open a public issue for security vulnerabilities. Email `security@valdis.app`.
+Do **not** open a public issue for security vulnerabilities. Email `security@valdis.app` — see [SECURITY.md](SECURITY.md) for our security policy and reporting guidelines.
 
 ## Contributing
 
