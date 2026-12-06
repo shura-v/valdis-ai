@@ -7,7 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct ConversationsClient: Sendable {
     var importConversation: @Sendable (_ dto: ConversationDTO, _ stateOnly: Bool) async throws -> Void
@@ -44,52 +44,52 @@ struct ConversationsClient: Sendable {
 extension ConversationsClient {
     static let unimplemented = Self(
         importConversation: { _, _ in
-            XCTFail("ConversationsClient.importConversation is unimplemented")
+            reportIssue("ConversationsClient.importConversation is unimplemented")
         },
         importConversations: { _ in
-            XCTFail("ConversationsClient.importConversations is unimplemented")
+            reportIssue("ConversationsClient.importConversations is unimplemented")
         },
         create: { _, _, _ in
-            XCTFail("ConversationsClient.create is unimplemented")
+            reportIssue("ConversationsClient.create is unimplemented")
             return UUID()
         },
         createWithId: { _, _, _, _ in
-            XCTFail("ConversationsClient.createWithId is unimplemented")
+            reportIssue("ConversationsClient.createWithId is unimplemented")
         },
         upsert: { _ in
-            XCTFail("ConversationsClient.upsert is unimplemented")
+            reportIssue("ConversationsClient.upsert is unimplemented")
         },
         rename: { _, _ in
-            XCTFail("ConversationsClient.rename is unimplemented")
+            reportIssue("ConversationsClient.rename is unimplemented")
             return nil
         },
         delete: { _ in
-            XCTFail("ConversationsClient.delete is unimplemented")
+            reportIssue("ConversationsClient.delete is unimplemented")
             return nil
         },
         markActivity: { _, _ in
-            XCTFail("ConversationsClient.markActivity is unimplemented")
+            reportIssue("ConversationsClient.markActivity is unimplemented")
         },
         updateState: { _, _, _, _ in
-            XCTFail("ConversationsClient.updateState is unimplemented")
+            reportIssue("ConversationsClient.updateState is unimplemented")
         },
         setDeletionState: { _, _ in
-            XCTFail("ConversationsClient.setDeletionState is unimplemented")
+            reportIssue("ConversationsClient.setDeletionState is unimplemented")
         },
         deletionState: { _ in
-            XCTFail("ConversationsClient.deletionState is unimplemented")
+            reportIssue("ConversationsClient.deletionState is unimplemented")
             return nil
         },
         snapshot: { _ in
-            XCTFail("ConversationsClient.snapshot is unimplemented")
+            reportIssue("ConversationsClient.snapshot is unimplemented")
             return nil
         },
         listOrderedByActivity: {
-            XCTFail("ConversationsClient.listOrderedByActivity is unimplemented")
+            reportIssue("ConversationsClient.listOrderedByActivity is unimplemented")
             return []
         },
         observe: { _, _ in
-            XCTFail("ConversationsClient.observe is unimplemented")
+            reportIssue("ConversationsClient.observe is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }

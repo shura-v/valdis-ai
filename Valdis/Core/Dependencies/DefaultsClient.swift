@@ -1,6 +1,6 @@
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 private struct _SendableObserver: @unchecked Sendable {
     let token: NSObjectProtocol
@@ -30,20 +30,20 @@ struct DefaultsClient: Sendable {
 
 extension DefaultsClient {
     static let unimplemented = Self(
-        getBool: { _ in XCTFail("DefaultsClient.getBool unimplemented"); return nil },
-        setBool: { _, _ in XCTFail("DefaultsClient.setBool unimplemented") },
+        getBool: { _ in reportIssue("DefaultsClient.getBool unimplemented"); return nil },
+        setBool: { _, _ in reportIssue("DefaultsClient.setBool unimplemented") },
         observeBool: { _ in AsyncStream { $0.finish() } },
-        getInt: { _ in XCTFail("DefaultsClient.getInt unimplemented"); return nil },
-        setInt: { _, _ in XCTFail("DefaultsClient.setInt unimplemented") },
+        getInt: { _ in reportIssue("DefaultsClient.getInt unimplemented"); return nil },
+        setInt: { _, _ in reportIssue("DefaultsClient.setInt unimplemented") },
         observeInt: { _ in AsyncStream { $0.finish() } },
-        getUUID: { _ in XCTFail("DefaultsClient.getUUID unimplemented"); return nil },
-        setUUID: { _, _ in XCTFail("DefaultsClient.setUUID unimplemented") },
+        getUUID: { _ in reportIssue("DefaultsClient.getUUID unimplemented"); return nil },
+        setUUID: { _, _ in reportIssue("DefaultsClient.setUUID unimplemented") },
         observeUUID: { _ in AsyncStream { $0.finish() } },
-        getString: { _ in XCTFail("DefaultsClient.getString unimplemented"); return nil },
-        setString: { _, _ in XCTFail("DefaultsClient.setString unimplemented") },
+        getString: { _ in reportIssue("DefaultsClient.getString unimplemented"); return nil },
+        setString: { _, _ in reportIssue("DefaultsClient.setString unimplemented") },
         observeString: { _ in AsyncStream { $0.finish() } },
-        getStringArray: { _ in XCTFail("DefaultsClient.getStringArray unimplemented"); return nil },
-        setStringArray: { _, _ in XCTFail("DefaultsClient.setStringArray unimplemented") },
+        getStringArray: { _ in reportIssue("DefaultsClient.getStringArray unimplemented"); return nil },
+        setStringArray: { _, _ in reportIssue("DefaultsClient.setStringArray unimplemented") },
         observeStringArray: { _ in AsyncStream { $0.finish() } }
     )
 }

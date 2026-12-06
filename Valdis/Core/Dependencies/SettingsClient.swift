@@ -7,7 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct SettingsClient: Sendable {
     var setFirstLaunch: @Sendable (SettingsSetFirstLaunchIntent) async throws -> SettingsSnapshot
@@ -17,11 +17,11 @@ struct SettingsClient: Sendable {
 extension SettingsClient {
     static let unimplemented = Self(
         setFirstLaunch: { _ in
-            XCTFail("SettingsClient.setFirstLaunch is unimplemented")
+            reportIssue("SettingsClient.setFirstLaunch is unimplemented")
             throw SettingsClientUnimplementedError()
         },
         setInitialSetupComplete: { _ in
-            XCTFail("SettingsClient.setInitialSetupComplete is unimplemented")
+            reportIssue("SettingsClient.setInitialSetupComplete is unimplemented")
             throw SettingsClientUnimplementedError()
         }
     )

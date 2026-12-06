@@ -7,7 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct StorageProviderInstancesClient: Sendable {
     var list: @Sendable (_ capability: Capability) async -> [ProviderSnapshot]
@@ -57,23 +57,23 @@ extension StorageProviderInstancesClient {
     static var unimplemented: Self {
         Self(
             list: { _ in
-                XCTFail("StorageProviderInstancesClient.list is unimplemented")
+                reportIssue("StorageProviderInstancesClient.list is unimplemented")
                 return []
             },
             edit: { _ in
-                XCTFail("StorageProviderInstancesClient.edit is unimplemented")
+                reportIssue("StorageProviderInstancesClient.edit is unimplemented")
                 return nil
             },
             snapshot: { _ in
-                XCTFail("StorageProviderInstancesClient.snapshot is unimplemented")
+                reportIssue("StorageProviderInstancesClient.snapshot is unimplemented")
                 return nil
             },
             kind: { _ in
-                XCTFail("StorageProviderInstancesClient.kind is unimplemented")
+                reportIssue("StorageProviderInstancesClient.kind is unimplemented")
                 return nil
             },
             observe: { capability, _ in
-                XCTFail("StorageProviderInstancesClient.observe(\(capability)) is unimplemented")
+                reportIssue("StorageProviderInstancesClient.observe(\(capability)) is unimplemented")
                 return AsyncStream { continuation in continuation.finish() }
             }
         )

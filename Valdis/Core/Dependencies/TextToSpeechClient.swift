@@ -1,7 +1,7 @@
 import Dependencies
 import Foundation
 import Logging
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct TextToSpeechClient: Sendable {
     var prepare: @Sendable (_ providerID: UUID?, _ resourceID: String?, _ params: TTSParams?) async throws -> Void
@@ -131,34 +131,34 @@ extension TextToSpeechClient {
 
     static let unimplemented = Self(
         prepare: { _, _, _ in
-            XCTFail("TextToSpeechClient.prepare is unimplemented")
+            reportIssue("TextToSpeechClient.prepare is unimplemented")
         },
         speak: { _ in
-            XCTFail("TextToSpeechClient.speak is unimplemented")
+            reportIssue("TextToSpeechClient.speak is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }
         },
         stop: {
-            XCTFail("TextToSpeechClient.stop is unimplemented")
+            reportIssue("TextToSpeechClient.stop is unimplemented")
         },
         playbackStateStream: {
-            XCTFail("TextToSpeechClient.playbackStateStream is unimplemented")
+            reportIssue("TextToSpeechClient.playbackStateStream is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }
         },
         amplitudeStream: {
-            XCTFail("TextToSpeechClient.amplitudeStream is unimplemented")
+            reportIssue("TextToSpeechClient.amplitudeStream is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }
         },
         setPaused: { _ in
-            XCTFail("TextToSpeechClient.setPaused is unimplemented")
+            reportIssue("TextToSpeechClient.setPaused is unimplemented")
         },
         supportsPause: {
-            XCTFail("TextToSpeechClient.supportsPause is unimplemented")
+            reportIssue("TextToSpeechClient.supportsPause is unimplemented")
             return false
         }
     )

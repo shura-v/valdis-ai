@@ -7,7 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct ChatClockClient: Sendable {
     var sleep: @Sendable (_ duration: Duration) async throws -> Void
@@ -16,7 +16,7 @@ struct ChatClockClient: Sendable {
 extension ChatClockClient {
     static let unimplemented = Self(
         sleep: { _ in
-            XCTFail("ChatClockClient.sleep is unimplemented")
+            reportIssue("ChatClockClient.sleep is unimplemented")
             struct Unimplemented: Error {}
             throw Unimplemented()
         }

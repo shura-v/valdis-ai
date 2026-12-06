@@ -1,6 +1,6 @@
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct ClientToolCatalogInvalidationClient: Sendable {
     var invalidate: @Sendable () async -> Void
@@ -10,10 +10,10 @@ struct ClientToolCatalogInvalidationClient: Sendable {
 extension ClientToolCatalogInvalidationClient {
     static let unimplemented = Self(
         invalidate: {
-            XCTFail("ClientToolCatalogInvalidationClient.invalidate is unimplemented")
+            reportIssue("ClientToolCatalogInvalidationClient.invalidate is unimplemented")
         },
         observe: {
-            XCTFail("ClientToolCatalogInvalidationClient.observe is unimplemented")
+            reportIssue("ClientToolCatalogInvalidationClient.observe is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }

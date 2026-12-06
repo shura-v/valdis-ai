@@ -6,7 +6,7 @@
 //
 
 import ComposableArchitecture
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct SecretsClient: Sendable {
     var getSecret: @Sendable (_ keychainRef: String) async throws -> String?
@@ -58,18 +58,18 @@ extension SecretsClient {
 extension SecretsClient {
     static let unimplemented = Self(
         getSecret: { _ in
-            XCTFail("SecretsClient.getSecret is unimplemented")
+            reportIssue("SecretsClient.getSecret is unimplemented")
             return nil
         },
         hasSecret: { _ in
-            XCTFail("SecretsClient.hasSecret is unimplemented")
+            reportIssue("SecretsClient.hasSecret is unimplemented")
             return false
         },
         setSecret: { _, _ in
-            XCTFail("SecretsClient.setSecret is unimplemented")
+            reportIssue("SecretsClient.setSecret is unimplemented")
         },
         deleteSecret: { _ in
-            XCTFail("SecretsClient.deleteSecret is unimplemented")
+            reportIssue("SecretsClient.deleteSecret is unimplemented")
         }
     )
 }

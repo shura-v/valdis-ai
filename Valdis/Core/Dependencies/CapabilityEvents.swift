@@ -1,6 +1,6 @@
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 enum CapabilityEvent: Sendable, Equatable {
     case roleSelectionUpdated(Capability)
@@ -37,7 +37,7 @@ extension CapabilityEvents {
             }
         },
         emit: { _ in
-            XCTFail("CapabilityEvents.emit is unimplemented")
+            reportIssue("CapabilityEvents.emit is unimplemented")
         }
     )
 }

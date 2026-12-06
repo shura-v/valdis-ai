@@ -2,7 +2,7 @@ import AVFoundation
 import Dependencies
 import Foundation
 import Logging
-import XCTestDynamicOverlay
+import IssueReporting
 
 enum AudioInputAvailability: String, Sendable, Equatable {
     case available
@@ -18,7 +18,7 @@ extension AudioInputAvailabilityClient {
 
     static let unimplemented = Self(
         observe: {
-            XCTFail("AudioInputAvailabilityClient.observe is unimplemented")
+            reportIssue("AudioInputAvailabilityClient.observe is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }

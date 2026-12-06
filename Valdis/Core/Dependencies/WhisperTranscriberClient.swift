@@ -3,7 +3,7 @@ import Dependencies
 import Foundation
 import Logging
 @preconcurrency import WhisperKit
-import XCTestDynamicOverlay
+import IssueReporting
 
 typealias AppLogger = Logger
 
@@ -79,23 +79,23 @@ extension WhisperTranscriberClient {
 
     static let unimplemented = Self(
         startRecording: { _ in
-            XCTFail("WhisperTranscriberClient.startRecording is unimplemented")
+            reportIssue("WhisperTranscriberClient.startRecording is unimplemented")
             return RecordingSession(
                 token: UUID(),
                 events: AsyncStream { $0.finish() }
             )
         },
         stopRecording: { _ in
-            XCTFail("WhisperTranscriberClient.stopRecording is unimplemented")
+            reportIssue("WhisperTranscriberClient.stopRecording is unimplemented")
         },
         pauseRecording: {
-            XCTFail("WhisperTranscriberClient.pauseRecording is unimplemented")
+            reportIssue("WhisperTranscriberClient.pauseRecording is unimplemented")
         },
         resumeRecording: {
-            XCTFail("WhisperTranscriberClient.resumeRecording is unimplemented")
+            reportIssue("WhisperTranscriberClient.resumeRecording is unimplemented")
         },
         setInputSuppressed: { _ in
-            XCTFail("WhisperTranscriberClient.setInputSuppressed is unimplemented")
+            reportIssue("WhisperTranscriberClient.setInputSuppressed is unimplemented")
         }
     )
 }

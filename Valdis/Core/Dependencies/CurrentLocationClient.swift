@@ -2,7 +2,7 @@ import CoreLocation
 import Dependencies
 import Foundation
 import Logging
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct CurrentLocationFix: Sendable, Equatable {
     let latitude: Double
@@ -48,7 +48,7 @@ extension CurrentLocationClient {
 
     static let unimplemented = Self(
         requestOneShotFix: {
-            XCTFail("CurrentLocationClient.requestOneShotFix is unimplemented")
+            reportIssue("CurrentLocationClient.requestOneShotFix is unimplemented")
             throw CancellationError()
         }
     )

@@ -1,6 +1,6 @@
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct WebSearchRequest: Equatable, Sendable {
     let query: String
@@ -36,7 +36,7 @@ struct WebSearchClient: Sendable {
 extension WebSearchClient {
     static let unimplemented = Self(
         search: { request in
-            XCTFail("WebSearchClient.search(\(request.query)) is unimplemented")
+            reportIssue("WebSearchClient.search(\(request.query)) is unimplemented")
             throw CancellationError()
         }
     )

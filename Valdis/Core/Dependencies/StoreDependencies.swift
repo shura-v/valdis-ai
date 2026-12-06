@@ -1,6 +1,6 @@
 import Combine
 import ComposableArchitecture
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct SessionStateStoreDependency: Sendable {
     private let resolve: @Sendable @MainActor () -> StoreOf<SessionStateFeature>
@@ -22,7 +22,7 @@ extension SessionStateStoreDependency {
 
     static let unimplemented = SessionStateStoreDependency(resolve: {
         @MainActor in
-        XCTFail("SessionStateStoreDependency is not configured")
+        reportIssue("SessionStateStoreDependency is not configured")
         return Store(initialState: SessionStateFeature.State()) {
             SessionStateFeature()
         }
@@ -59,7 +59,7 @@ extension CapabilityStoreDependency {
     static let unimplemented = CapabilityStoreDependency(
         resolve: {
             @MainActor in
-            XCTFail("CapabilityStoreDependency is not configured")
+            reportIssue("CapabilityStoreDependency is not configured")
             return Store(initialState: CapabilityStore.State()) {
                 Reduce { _, _ in .none }
             }

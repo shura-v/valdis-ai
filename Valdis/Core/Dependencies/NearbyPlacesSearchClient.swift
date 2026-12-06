@@ -3,7 +3,7 @@ import Dependencies
 import Foundation
 import Logging
 @preconcurrency import MapKit
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct NearbyPlacesSearchRequest: Sendable, Equatable {
     let query: String
@@ -42,7 +42,7 @@ extension NearbyPlacesSearchClient {
 
     static let unimplemented = Self(
         search: { _ in
-            XCTFail("NearbyPlacesSearchClient.search is unimplemented")
+            reportIssue("NearbyPlacesSearchClient.search is unimplemented")
             throw CancellationError()
         }
     )

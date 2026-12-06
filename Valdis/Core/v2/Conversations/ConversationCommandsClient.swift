@@ -1,6 +1,6 @@
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct ConversationCommandsClient: Sendable {
     var rename: @Sendable (_ id: UUID, _ title: String?) async throws -> Void
@@ -24,16 +24,16 @@ struct ConversationCommandsClient: Sendable {
 extension ConversationCommandsClient {
     static let unimplemented = Self(
         rename: { _, _ in
-            XCTFail("ConversationCommandsClient.rename is unimplemented")
+            reportIssue("ConversationCommandsClient.rename is unimplemented")
         },
         delete: { _ in
-            XCTFail("ConversationCommandsClient.delete is unimplemented")
+            reportIssue("ConversationCommandsClient.delete is unimplemented")
         },
         requestList: { _ in
-            XCTFail("ConversationCommandsClient.requestList is unimplemented")
+            reportIssue("ConversationCommandsClient.requestList is unimplemented")
         },
         regenerateTitle: { _, _ in
-            XCTFail("ConversationCommandsClient.regenerateTitle is unimplemented")
+            reportIssue("ConversationCommandsClient.regenerateTitle is unimplemented")
             return .skipped
         }
     )

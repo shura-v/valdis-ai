@@ -1,5 +1,5 @@
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct LocalConversationsFacetClient: Sendable {
     var create: @Sendable (_ id: UUID, _ title: String?) async throws -> Void
@@ -10,13 +10,13 @@ struct LocalConversationsFacetClient: Sendable {
 extension LocalConversationsFacetClient {
     static let unimplemented = Self(
         create: { _, _ in
-            XCTFail("LocalConversationsFacetClient.create is unimplemented")
+            reportIssue("LocalConversationsFacetClient.create is unimplemented")
         },
         edit: { _, _ in
-            XCTFail("LocalConversationsFacetClient.edit is unimplemented")
+            reportIssue("LocalConversationsFacetClient.edit is unimplemented")
         },
         delete: { _ in
-            XCTFail("LocalConversationsFacetClient.delete is unimplemented")
+            reportIssue("LocalConversationsFacetClient.delete is unimplemented")
         }
     )
 

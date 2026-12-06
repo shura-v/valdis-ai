@@ -1,7 +1,7 @@
 import Dependencies
 import Foundation
 import TikTokenSwift
-import XCTestDynamicOverlay
+import IssueReporting
 
 actor PromptTokenizer {
     private nonisolated(unsafe) let model: GptModel
@@ -33,7 +33,7 @@ extension TokenCounterClient {
     static let unimplemented = Self(
         count: { _ in
 #if DEBUG
-            XCTFail("TokenCounterClient.count is unimplemented")
+            reportIssue("TokenCounterClient.count is unimplemented")
 #endif
             return nil
         }

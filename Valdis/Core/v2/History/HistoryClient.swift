@@ -2,7 +2,7 @@ import Dependencies
 import Foundation
 import Logging
 #if DEBUG
-import XCTestDynamicOverlay
+import IssueReporting
 #endif
 
 enum HistorySyncStatus: Equatable, Sendable {
@@ -20,7 +20,7 @@ extension HistoryClient {
     static let unimplemented = Self(
         syncConversation: { _ in
 #if DEBUG
-            XCTFail("HistoryClient.syncConversation is unimplemented")
+            reportIssue("HistoryClient.syncConversation is unimplemented")
 #endif
             return .skipped
         },

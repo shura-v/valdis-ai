@@ -1,7 +1,7 @@
 import Dependencies
 import Foundation
 import Logging
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct InferenceSessionsClient: Sendable {
     var current: @Sendable (_ capability: Capability) async -> SessionState?
@@ -80,27 +80,27 @@ extension InferenceSessionsClient {
 extension InferenceSessionsClient {
     static let unimplemented = Self(
         current: { capability in
-            XCTFail("InferenceSessionsClient.current(\(capability)) is unimplemented")
+            reportIssue("InferenceSessionsClient.current(\(capability)) is unimplemented")
             return nil
         },
         observeStream: { capability, _ in
-            XCTFail("InferenceSessionsClient.observe(\(capability)) is unimplemented")
+            reportIssue("InferenceSessionsClient.observe(\(capability)) is unimplemented")
             return AsyncStream<SessionState> { continuation in continuation.finish() }
         },
         withSession: { capability, _ in
-            XCTFail("InferenceSessionsClient.withSession(\(capability)) is unimplemented")
+            reportIssue("InferenceSessionsClient.withSession(\(capability)) is unimplemented")
             throw AppError.localLlmSessionUnavailable(capability: capability)
         },
         runInferenceEvents: { _ in
-            XCTFail("InferenceSessionsClient.runInferenceEvents is unimplemented")
+            reportIssue("InferenceSessionsClient.runInferenceEvents is unimplemented")
             throw AppError.localLlmSessionUnavailable(capability: .llm)
         },
         resumeInferenceEvents: { _ in
-            XCTFail("InferenceSessionsClient.resumeInferenceEvents is unimplemented")
+            reportIssue("InferenceSessionsClient.resumeInferenceEvents is unimplemented")
             throw AppError.localLlmSessionUnavailable(capability: .llm)
         },
         cancelInference: { _ in
-            XCTFail("InferenceSessionsClient.cancelInference is unimplemented")
+            reportIssue("InferenceSessionsClient.cancelInference is unimplemented")
         }
     )
 

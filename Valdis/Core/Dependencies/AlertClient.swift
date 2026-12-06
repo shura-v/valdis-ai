@@ -1,6 +1,6 @@
 import ComposableArchitecture
 import Dependencies
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct AlertDescriptor: Equatable, Sendable {
     var title: String
@@ -39,10 +39,10 @@ struct AlertClient: Sendable {
 extension AlertClient {
     static let unimplemented = Self(
         present: { _ in
-            XCTFail("AlertClient.present is unimplemented")
+            reportIssue("AlertClient.present is unimplemented")
         },
         dismiss: {
-            XCTFail("AlertClient.dismiss is unimplemented")
+            reportIssue("AlertClient.dismiss is unimplemented")
         }
     )
 

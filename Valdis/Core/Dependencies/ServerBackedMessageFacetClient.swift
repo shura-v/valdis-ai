@@ -1,6 +1,6 @@
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct ServerBackedMessageStageRequest: Sendable, Equatable {
     var provider: ProviderSnapshot
@@ -113,31 +113,31 @@ struct ServerBackedMessageFacetClient: Sendable {
 extension ServerBackedMessageFacetClient {
     static let unimplemented = Self(
         stage: { _ in
-            XCTFail("ServerBackedMessageFacetClient.stage is unimplemented")
+            reportIssue("ServerBackedMessageFacetClient.stage is unimplemented")
         },
         edit: { _ in
-            XCTFail("ServerBackedMessageFacetClient.edit is unimplemented")
+            reportIssue("ServerBackedMessageFacetClient.edit is unimplemented")
         },
         resumeResponse: { _ in
-            XCTFail("ServerBackedMessageFacetClient.resumeResponse is unimplemented")
+            reportIssue("ServerBackedMessageFacetClient.resumeResponse is unimplemented")
         },
         cancelActiveInference: { _ in
-            XCTFail("ServerBackedMessageFacetClient.cancelActiveInference is unimplemented")
+            reportIssue("ServerBackedMessageFacetClient.cancelActiveInference is unimplemented")
         },
         handleMessageCreated: { _ in
-            XCTFail("ServerBackedMessageFacetClient.handleMessageCreated is unimplemented")
+            reportIssue("ServerBackedMessageFacetClient.handleMessageCreated is unimplemented")
         },
         handleMessageUpdated: { _ in
-            XCTFail("ServerBackedMessageFacetClient.handleMessageUpdated is unimplemented")
+            reportIssue("ServerBackedMessageFacetClient.handleMessageUpdated is unimplemented")
         },
         handleConversationCreated: { _ in
-            XCTFail("ServerBackedMessageFacetClient.handleConversationCreated is unimplemented")
+            reportIssue("ServerBackedMessageFacetClient.handleConversationCreated is unimplemented")
         },
         handleConversationUpdated: { _ in
-            XCTFail("ServerBackedMessageFacetClient.handleConversationUpdated is unimplemented")
+            reportIssue("ServerBackedMessageFacetClient.handleConversationUpdated is unimplemented")
         },
         handleConversationDeleted: { _ in
-            XCTFail("ServerBackedMessageFacetClient.handleConversationDeleted is unimplemented")
+            reportIssue("ServerBackedMessageFacetClient.handleConversationDeleted is unimplemented")
         }
     )
 

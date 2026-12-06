@@ -1,5 +1,5 @@
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct MessageDeletionClient: Sendable {
     var deleteMessage: @Sendable (_ id: UUID) async throws -> Void
@@ -24,10 +24,10 @@ extension MessageDeletionClient {
 
     static let unimplemented = Self(
         deleteMessage: { _ in
-            XCTFail("MessageDeletionClient.deleteMessage is unimplemented")
+            reportIssue("MessageDeletionClient.deleteMessage is unimplemented")
         },
         deleteConversationMessages: { _ in
-            XCTFail("MessageDeletionClient.deleteConversationMessages is unimplemented")
+            reportIssue("MessageDeletionClient.deleteConversationMessages is unimplemented")
         }
     )
 }

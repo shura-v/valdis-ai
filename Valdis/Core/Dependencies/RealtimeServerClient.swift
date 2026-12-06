@@ -7,7 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct RealtimeServerClient: Sendable {
     var configure: @Sendable (_ configuration: RealtimeServerConfiguration) async -> RealtimeServerEvent
@@ -57,19 +57,19 @@ extension RealtimeServerClient {
 extension RealtimeServerClient {
     static let unimplemented = Self(
         configure: { _ in
-            XCTFail("RealtimeServerClient.configure is unimplemented")
+            reportIssue("RealtimeServerClient.configure is unimplemented")
             return .failed(.init(message: "unimplemented", detail: nil, attemptedPort: nil, code: nil, domain: nil))
         },
         start: { _ in
-            XCTFail("RealtimeServerClient.start is unimplemented")
+            reportIssue("RealtimeServerClient.start is unimplemented")
             return .failed(.init(message: "unimplemented", detail: nil, attemptedPort: nil, code: nil, domain: nil))
         },
         stop: {
-            XCTFail("RealtimeServerClient.stop is unimplemented")
+            reportIssue("RealtimeServerClient.stop is unimplemented")
             return .failed(.init(message: "unimplemented", detail: nil, attemptedPort: nil, code: nil, domain: nil))
         },
         shutdown: {
-            XCTFail("RealtimeServerClient.shutdown is unimplemented")
+            reportIssue("RealtimeServerClient.shutdown is unimplemented")
             return .failed(.init(message: "unimplemented", detail: nil, attemptedPort: nil, code: nil, domain: nil))
         }
     )

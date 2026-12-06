@@ -8,7 +8,6 @@
 import ComposableArchitecture
 import Foundation
 import Logging
-import XCTestDynamicOverlay
 
 struct StorageClient: Sendable {
     var selections: StorageSelectionClient

@@ -1,7 +1,7 @@
 import Dependencies
 import Foundation
 import Network
-import XCTestDynamicOverlay
+import IssueReporting
 
 enum ReachabilityStatus: String, Sendable, Equatable {
     case satisfied
@@ -16,7 +16,7 @@ struct ReachabilityClient: Sendable {
 extension ReachabilityClient {
     static let unimplemented = Self(
         observe: {
-            XCTFail("ReachabilityClient.observe is unimplemented")
+            reportIssue("ReachabilityClient.observe is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }

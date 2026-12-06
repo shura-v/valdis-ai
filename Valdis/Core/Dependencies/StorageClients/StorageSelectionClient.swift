@@ -8,7 +8,7 @@
 import ComposableArchitecture
 import Foundation
 import Logging
-import XCTestDynamicOverlay
+import IssueReporting
 
 private let storageSelectionLogger = Logger(label: "Storage.Selection")
 
@@ -89,13 +89,13 @@ extension StorageSelectionClient {
 extension StorageSelectionClient {
     static var unimplemented: Self {
         Self(
-            apply: { _ in XCTFail("StorageSelectionClient.apply is unimplemented") },
+            apply: { _ in reportIssue("StorageSelectionClient.apply is unimplemented") },
             snapshot: { capability in
-                XCTFail("StorageSelectionClient.snapshot(\(capability)) is unimplemented")
+                reportIssue("StorageSelectionClient.snapshot(\(capability)) is unimplemented")
                 return nil
             },
             observe: { capability, _ in
-                XCTFail("StorageSelectionClient.observe(\(capability)) is unimplemented")
+                reportIssue("StorageSelectionClient.observe(\(capability)) is unimplemented")
                 return AsyncStream { continuation in continuation.finish() }
             }
         )

@@ -1,6 +1,6 @@
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct LocalMessageRequest: Sendable, Equatable {
     var session: SessionState?
@@ -105,22 +105,22 @@ struct LocalMessageFacetClient: Sendable {
 extension LocalMessageFacetClient {
     static let unimplemented = Self(
         ingest: { _ in
-            XCTFail("LocalMessageFacetClient.ingest is unimplemented")
+            reportIssue("LocalMessageFacetClient.ingest is unimplemented")
         },
         startResponse: { _ in
-            XCTFail("LocalMessageFacetClient.startResponse is unimplemented")
+            reportIssue("LocalMessageFacetClient.startResponse is unimplemented")
         },
         submit: { _ in
-            XCTFail("LocalMessageFacetClient.submit is unimplemented")
+            reportIssue("LocalMessageFacetClient.submit is unimplemented")
         },
         edit: { _ in
-            XCTFail("LocalMessageFacetClient.edit is unimplemented")
+            reportIssue("LocalMessageFacetClient.edit is unimplemented")
         },
         cancelActiveInference: { _ in
-            XCTFail("LocalMessageFacetClient.cancelActiveInference is unimplemented")
+            reportIssue("LocalMessageFacetClient.cancelActiveInference is unimplemented")
         },
         regenerateTitle: { _, _ in
-            XCTFail("LocalMessageFacetClient.regenerateTitle is unimplemented")
+            reportIssue("LocalMessageFacetClient.regenerateTitle is unimplemented")
             return .inFlight
         }
     )

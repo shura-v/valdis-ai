@@ -1,5 +1,5 @@
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct StorageAttachmentsClient: Sendable {
     var snapshot: @Sendable (UUID) async throws -> AttachmentSnapshot?
@@ -60,24 +60,24 @@ extension StorageAttachmentsClient {
     static var unimplemented: Self {
         Self(
             snapshot: { _ in
-                XCTFail("StorageAttachmentsClient.snapshot is unimplemented")
+                reportIssue("StorageAttachmentsClient.snapshot is unimplemented")
                 return nil
             },
             snapshots: { _ in
-                XCTFail("StorageAttachmentsClient.snapshots is unimplemented")
+                reportIssue("StorageAttachmentsClient.snapshots is unimplemented")
                 return []
             },
             upsert: { _ in
-                XCTFail("StorageAttachmentsClient.upsert is unimplemented")
+                reportIssue("StorageAttachmentsClient.upsert is unimplemented")
             },
             delete: { _ in
-                XCTFail("StorageAttachmentsClient.delete is unimplemented")
+                reportIssue("StorageAttachmentsClient.delete is unimplemented")
             },
             deleteMany: { _ in
-                XCTFail("StorageAttachmentsClient.deleteMany is unimplemented")
+                reportIssue("StorageAttachmentsClient.deleteMany is unimplemented")
             },
             assignConversation: { _, _ in
-                XCTFail("StorageAttachmentsClient.assignConversation is unimplemented")
+                reportIssue("StorageAttachmentsClient.assignConversation is unimplemented")
             }
         )
     }

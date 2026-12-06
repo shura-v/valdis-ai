@@ -1,5 +1,5 @@
 import ComposableArchitecture
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct RealtimeServerStoreDependency: Sendable {
     private let resolve: @Sendable @MainActor () -> StoreOf<RealtimeServerFeature>
@@ -21,7 +21,7 @@ extension RealtimeServerStoreDependency {
 
     static let unimplemented = Self(resolve: {
         @MainActor in
-        XCTFail("RealtimeServerStoreDependency is unimplemented")
+        reportIssue("RealtimeServerStoreDependency is unimplemented")
         return Store(initialState: .init()) {
             RealtimeServerFeature()
         }

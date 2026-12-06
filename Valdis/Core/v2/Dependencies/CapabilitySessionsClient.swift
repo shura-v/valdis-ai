@@ -1,6 +1,6 @@
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct CapabilitySessionsClient: Sendable {
     var current: @Sendable (_ capability: Capability) async -> SessionState?
@@ -102,27 +102,27 @@ extension CapabilitySessionsClient {
 
     static let unimplemented = Self(
         current: { capability in
-            XCTFail("CapabilitySessionsClient.current(\(capability)) is unimplemented")
+            reportIssue("CapabilitySessionsClient.current(\(capability)) is unimplemented")
             return nil
         },
         observeStream: { capability, _ in
-            XCTFail("CapabilitySessionsClient.observe(\(capability)) is unimplemented")
+            reportIssue("CapabilitySessionsClient.observe(\(capability)) is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }
         },
         observeHistory: { _ in
-            XCTFail("CapabilitySessionsClient.observeHistory is unimplemented")
+            reportIssue("CapabilitySessionsClient.observeHistory is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }
         },
         withLlmSession: { _ in
-            XCTFail("CapabilitySessionsClient.withLlmSession is unimplemented")
+            reportIssue("CapabilitySessionsClient.withLlmSession is unimplemented")
             throw AppError.llmProviderUnavailable(capability: .llm)
         },
         withSttSession: { _ in
-            XCTFail("CapabilitySessionsClient.withSttSession is unimplemented")
+            reportIssue("CapabilitySessionsClient.withSttSession is unimplemented")
             throw AppError(
                 code: .provider(.unavailable),
                 details: AppErrorDetails([
@@ -132,7 +132,7 @@ extension CapabilitySessionsClient {
             )
         },
         withTtsSession: { _ in
-            XCTFail("CapabilitySessionsClient.withTtsSession is unimplemented")
+            reportIssue("CapabilitySessionsClient.withTtsSession is unimplemented")
             throw AppError(
                 code: .provider(.unavailable),
                 details: AppErrorDetails([
@@ -142,30 +142,30 @@ extension CapabilitySessionsClient {
             )
         },
         ttsSupportsPause: {
-            XCTFail("CapabilitySessionsClient.ttsSupportsPause is unimplemented")
+            reportIssue("CapabilitySessionsClient.ttsSupportsPause is unimplemented")
             return false
         },
         prewarmTtsForAudioInteraction: {
-            XCTFail("CapabilitySessionsClient.prewarmTtsForAudioInteraction is unimplemented")
+            reportIssue("CapabilitySessionsClient.prewarmTtsForAudioInteraction is unimplemented")
         },
         withHistorySession: { _ in
-            XCTFail("CapabilitySessionsClient.withHistorySession is unimplemented")
+            reportIssue("CapabilitySessionsClient.withHistorySession is unimplemented")
         },
         historySessionSnapshot: {
-            XCTFail("CapabilitySessionsClient.historySessionSnapshot is unimplemented")
+            reportIssue("CapabilitySessionsClient.historySessionSnapshot is unimplemented")
             return nil
         },
         updateInventory: { capability, _ in
-            XCTFail("CapabilitySessionsClient.updateInventory(\(capability)) is unimplemented")
+            reportIssue("CapabilitySessionsClient.updateInventory(\(capability)) is unimplemented")
         },
         refreshInventory: { capability in
-            XCTFail("CapabilitySessionsClient.refreshInventory(\(capability)) is unimplemented")
+            reportIssue("CapabilitySessionsClient.refreshInventory(\(capability)) is unimplemented")
         },
         refreshSttHealth: {
-            XCTFail("CapabilitySessionsClient.refreshSttHealth is unimplemented")
+            reportIssue("CapabilitySessionsClient.refreshSttHealth is unimplemented")
         },
         ensurePersistentConnections: {
-            XCTFail("CapabilitySessionsClient.ensurePersistentConnections is unimplemented")
+            reportIssue("CapabilitySessionsClient.ensurePersistentConnections is unimplemented")
         }
     )
 

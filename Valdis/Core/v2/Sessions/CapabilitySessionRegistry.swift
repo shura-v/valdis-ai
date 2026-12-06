@@ -1,6 +1,6 @@
 import Foundation
 import Logging
-import XCTestDynamicOverlay
+import IssueReporting
 
 enum CapabilitySessionRegistryEvent: Equatable, Sendable {
     case activeProviderChanged(capability: Capability, provider: ProviderSnapshot?)
@@ -30,19 +30,19 @@ struct CapabilitySessionRegistryClient: Sendable {
 extension CapabilitySessionRegistryClient {
     static let unimplemented = Self(
         events: {
-            XCTFail("CapabilitySessionRegistryClient.events is unimplemented")
+            reportIssue("CapabilitySessionRegistryClient.events is unimplemented")
             return AsyncStream<CapabilitySessionRegistryEvent> { continuation in
                 continuation.finish()
             }
         },
         sessionEvents: {
-            XCTFail("CapabilitySessionRegistryClient.sessionEvents is unimplemented")
+            reportIssue("CapabilitySessionRegistryClient.sessionEvents is unimplemented")
             return AsyncStream<SessionEvent> { continuation in
                 continuation.finish()
             }
         },
         currentSelection: { capability in
-            XCTFail("CapabilitySessionRegistryClient.currentSelection(\(capability)) is unimplemented")
+            reportIssue("CapabilitySessionRegistryClient.currentSelection(\(capability)) is unimplemented")
             return nil
         }
     )

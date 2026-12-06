@@ -6,7 +6,7 @@
 //
 
 import ComposableArchitecture
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct AppleTTSVoicesClient: Sendable {
     var invalidateVoiceCache: @Sendable () async -> Void
@@ -29,10 +29,10 @@ extension AppleTTSVoicesClient {
 extension AppleTTSVoicesClient {
     static let unimplemented = Self(
         invalidateVoiceCache: {
-            XCTFail("AppleTTSVoicesClient.invalidateVoiceCache is unimplemented")
+            reportIssue("AppleTTSVoicesClient.invalidateVoiceCache is unimplemented")
         },
         loadVoices: { _ in
-            XCTFail("AppleTTSVoicesClient.loadVoices is unimplemented")
+            reportIssue("AppleTTSVoicesClient.loadVoices is unimplemented")
             return []
         }
     )

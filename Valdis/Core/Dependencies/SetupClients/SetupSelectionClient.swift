@@ -7,7 +7,7 @@
 
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct SetupSelectionClient: Sendable {
     var snapshot: @Sendable (_ capability: Capability) async -> RoleSelectionRecord?
@@ -43,15 +43,15 @@ extension SetupSelectionClient {
 extension SetupSelectionClient {
     static let unimplemented = Self(
         snapshot: { capability in
-            XCTFail("SetupSelectionClient.snapshot(\(capability)) is unimplemented")
+            reportIssue("SetupSelectionClient.snapshot(\(capability)) is unimplemented")
             return nil
         },
         observeStream: { capability, _ in
-            XCTFail("SetupSelectionClient.observe(\(capability)) is unimplemented")
+            reportIssue("SetupSelectionClient.observe(\(capability)) is unimplemented")
             return AsyncStream { continuation in continuation.finish() }
         },
         providerSnapshot: { instanceId in
-            XCTFail("SetupSelectionClient.providerSnapshot(\(instanceId)) is unimplemented")
+            reportIssue("SetupSelectionClient.providerSnapshot(\(instanceId)) is unimplemented")
             return nil
         }
     )

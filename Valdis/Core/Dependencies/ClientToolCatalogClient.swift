@@ -1,6 +1,6 @@
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct ClientToolCatalogClient: Sendable {
     var snapshot: @Sendable (
@@ -13,11 +13,11 @@ struct ClientToolCatalogClient: Sendable {
 extension ClientToolCatalogClient {
     static let unimplemented = Self(
         snapshot: { _, _ in
-            XCTFail("ClientToolCatalogClient.snapshot is unimplemented")
+            reportIssue("ClientToolCatalogClient.snapshot is unimplemented")
             return []
         },
         observeChanges: {
-            XCTFail("ClientToolCatalogClient.observeChanges is unimplemented")
+            reportIssue("ClientToolCatalogClient.observeChanges is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }

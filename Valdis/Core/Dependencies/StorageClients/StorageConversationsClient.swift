@@ -7,7 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct StorageConversationsClient: Sendable {
     var importConversation: @Sendable (_ dto: ConversationDTO, _ stateOnly: Bool) async throws -> Void
@@ -66,39 +66,39 @@ extension StorageConversationsClient {
 extension StorageConversationsClient {
     static var unimplemented: Self {
         Self(
-            importConversation: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.importConversation"),
-            importConversations: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.importConversations"),
+            importConversation: IssueReporting.unimplemented("StorageConversationsClient.importConversation"),
+            importConversations: IssueReporting.unimplemented("StorageConversationsClient.importConversations"),
             create: { _, _, _ in
-                XCTFail("StorageConversationsClient.create is unimplemented")
+                reportIssue("StorageConversationsClient.create is unimplemented")
                 return UUID()
             },
-            createWithId: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.createWithId"),
-            upsert: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.upsert"),
+            createWithId: IssueReporting.unimplemented("StorageConversationsClient.createWithId"),
+            upsert: IssueReporting.unimplemented("StorageConversationsClient.upsert"),
             rename: { _, _ in
-                XCTFail("StorageConversationsClient.rename is unimplemented")
+                reportIssue("StorageConversationsClient.rename is unimplemented")
                 return nil
             },
             delete: { _ in
-                XCTFail("StorageConversationsClient.delete is unimplemented")
+                reportIssue("StorageConversationsClient.delete is unimplemented")
                 return nil
             },
-            markActivity: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.markActivity"),
-            updateState: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.updateState"),
-            setDeletionState: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.setDeletionState"),
+            markActivity: IssueReporting.unimplemented("StorageConversationsClient.markActivity"),
+            updateState: IssueReporting.unimplemented("StorageConversationsClient.updateState"),
+            setDeletionState: IssueReporting.unimplemented("StorageConversationsClient.setDeletionState"),
             deletionState: { _ in
-                XCTFail("StorageConversationsClient.deletionState is unimplemented")
+                reportIssue("StorageConversationsClient.deletionState is unimplemented")
                 return nil
             },
             snapshot: { _ in
-                XCTFail("StorageConversationsClient.snapshot is unimplemented")
+                reportIssue("StorageConversationsClient.snapshot is unimplemented")
                 return nil
             },
             listOrderedByActivity: {
-                XCTFail("StorageConversationsClient.listOrderedByActivity is unimplemented")
+                reportIssue("StorageConversationsClient.listOrderedByActivity is unimplemented")
                 return []
             },
             observe: { _, _ in
-                XCTFail("StorageConversationsClient.observe is unimplemented")
+                reportIssue("StorageConversationsClient.observe is unimplemented")
                 return AsyncStream { continuation in
                     continuation.finish()
                 }

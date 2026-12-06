@@ -1,6 +1,6 @@
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct AvatarControlClient: Sendable {
     var playAnimation: @Sendable (_ animation: AvatarAnimation) async -> Void
@@ -11,13 +11,13 @@ struct AvatarControlClient: Sendable {
 extension AvatarControlClient {
     static let unimplemented = AvatarControlClient(
         playAnimation: { animation in
-            XCTFail("AvatarControlClient.playAnimation(\(animation)) is unimplemented")
+            reportIssue("AvatarControlClient.playAnimation(\(animation)) is unimplemented")
         },
         setSpeak: { level in
-            XCTFail("AvatarControlClient.setSpeak(\(level)) is unimplemented")
+            reportIssue("AvatarControlClient.setSpeak(\(level)) is unimplemented")
         },
         setSmile: { level in
-            XCTFail("AvatarControlClient.setSmile(\(level)) is unimplemented")
+            reportIssue("AvatarControlClient.setSmile(\(level)) is unimplemented")
         }
     )
 

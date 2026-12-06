@@ -1,6 +1,6 @@
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct PromptTemplateClient: Sendable {
     var globalPrompt: @Sendable (_ language: String) -> String
@@ -64,23 +64,23 @@ extension PromptTemplateClient {
 
     static let unimplemented = Self(
         globalPrompt: { _ in
-            XCTFail("PromptTemplateClient.globalPrompt is unimplemented")
+            reportIssue("PromptTemplateClient.globalPrompt is unimplemented")
             return ""
         },
         textPrompt: { _ in
-            XCTFail("PromptTemplateClient.textPrompt is unimplemented")
+            reportIssue("PromptTemplateClient.textPrompt is unimplemented")
             return ""
         },
         appleTextPrompt: { _ in
-            XCTFail("PromptTemplateClient.appleTextPrompt is unimplemented")
+            reportIssue("PromptTemplateClient.appleTextPrompt is unimplemented")
             return ""
         },
         voicePrompt: { _ in
-            XCTFail("PromptTemplateClient.voicePrompt is unimplemented")
+            reportIssue("PromptTemplateClient.voicePrompt is unimplemented")
             return ""
         },
         titlePrompt: { _ in
-            XCTFail("PromptTemplateClient.titlePrompt is unimplemented")
+            reportIssue("PromptTemplateClient.titlePrompt is unimplemented")
             return ""
         }
     )

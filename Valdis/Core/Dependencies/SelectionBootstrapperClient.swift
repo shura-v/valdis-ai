@@ -6,7 +6,7 @@
 //
 
 import ComposableArchitecture
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct SelectionBootstrapperClient: Sendable {
     var bootstrapSelectionsIfNeeded: @Sendable () async -> Void
@@ -25,7 +25,7 @@ extension SelectionBootstrapperClient {
 extension SelectionBootstrapperClient {
     static let unimplemented = Self(
         bootstrapSelectionsIfNeeded: {
-            XCTFail("SelectionBootstrapperClient.bootstrapSelectionsIfNeeded is unimplemented")
+            reportIssue("SelectionBootstrapperClient.bootstrapSelectionsIfNeeded is unimplemented")
         }
     )
 }

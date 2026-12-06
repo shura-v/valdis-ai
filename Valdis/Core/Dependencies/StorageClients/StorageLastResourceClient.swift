@@ -7,7 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct StorageLastResourceClient: Sendable {
     var snapshot: @Sendable (_ instanceId: UUID) async -> LastResourceSnapshot?
@@ -27,7 +27,7 @@ extension StorageLastResourceClient {
     static var unimplemented: Self {
         Self(
             snapshot: { instanceId in
-                XCTFail("StorageLastResourceClient.snapshot(\(instanceId)) is unimplemented")
+                reportIssue("StorageLastResourceClient.snapshot(\(instanceId)) is unimplemented")
                 return nil
             }
         )

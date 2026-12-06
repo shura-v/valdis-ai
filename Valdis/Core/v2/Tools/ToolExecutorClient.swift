@@ -1,6 +1,6 @@
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct ToolExecutionRequest: Equatable, Sendable {
     let toolCallID: UUID
@@ -83,7 +83,7 @@ extension ToolExecutorClient {
 
     static let unimplemented = Self(
         execute: { request in
-            XCTFail("ToolExecutorClient.execute(\(request.toolName)) is unimplemented")
+            reportIssue("ToolExecutorClient.execute(\(request.toolName)) is unimplemented")
             return .failure(
                 AppError(
                     code: .inference(.toolExecutionUnavailable),

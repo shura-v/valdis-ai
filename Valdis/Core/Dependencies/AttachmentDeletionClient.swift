@@ -1,5 +1,5 @@
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct AttachmentDeletionClient: Sendable {
     var deleteMany: @Sendable (_ ids: [UUID]) async throws -> Void
@@ -16,7 +16,7 @@ extension AttachmentDeletionClient {
 
     static let unimplemented = Self(
         deleteMany: { _ in
-            XCTFail("AttachmentDeletionClient.deleteMany is unimplemented")
+            reportIssue("AttachmentDeletionClient.deleteMany is unimplemented")
         }
     )
 }

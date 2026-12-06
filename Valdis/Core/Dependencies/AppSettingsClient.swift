@@ -1,6 +1,6 @@
 import Foundation
 import ComposableArchitecture
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct AppSettingsClient: Sendable {
     var setFirstLaunch: @Sendable (Bool) async -> Void
@@ -18,17 +18,17 @@ struct AppSettingsClient: Sendable {
 
 extension AppSettingsClient {
     static let unimplemented = Self(
-        setFirstLaunch: { _ in XCTFail("AppSettingsClient.setFirstLaunch is unimplemented") },
-        setInitialSetupComplete: { _ in XCTFail("AppSettingsClient.setInitialSetupComplete is unimplemented") },
-        setLocalRealtimeServerEnabled: { _ in XCTFail("AppSettingsClient.setLocalRealtimeServerEnabled is unimplemented") },
-        setAvatarActive: { _ in XCTFail("AppSettingsClient.setAvatarActive is unimplemented") },
-        setRealtimeLocalServerPort: { _ in XCTFail("AppSettingsClient.setRealtimeLocalServerPort is unimplemented") },
-        setActiveConversationId: { _ in XCTFail("AppSettingsClient.setActiveConversationId is unimplemented") },
-        setLanguageCode: { _ in XCTFail("AppSettingsClient.setLanguageCode is unimplemented") },
-        setGlobalSystemPrompt: { _ in XCTFail("AppSettingsClient.setGlobalSystemPrompt is unimplemented") },
-        setEnabledLocalTools: { _ in XCTFail("AppSettingsClient.setEnabledLocalTools is unimplemented") },
-        setUseServerTools: { _ in XCTFail("AppSettingsClient.setUseServerTools is unimplemented") },
-        setWebSearchEnabled: { _ in XCTFail("AppSettingsClient.setWebSearchEnabled is unimplemented") }
+        setFirstLaunch: { _ in reportIssue("AppSettingsClient.setFirstLaunch is unimplemented") },
+        setInitialSetupComplete: { _ in reportIssue("AppSettingsClient.setInitialSetupComplete is unimplemented") },
+        setLocalRealtimeServerEnabled: { _ in reportIssue("AppSettingsClient.setLocalRealtimeServerEnabled is unimplemented") },
+        setAvatarActive: { _ in reportIssue("AppSettingsClient.setAvatarActive is unimplemented") },
+        setRealtimeLocalServerPort: { _ in reportIssue("AppSettingsClient.setRealtimeLocalServerPort is unimplemented") },
+        setActiveConversationId: { _ in reportIssue("AppSettingsClient.setActiveConversationId is unimplemented") },
+        setLanguageCode: { _ in reportIssue("AppSettingsClient.setLanguageCode is unimplemented") },
+        setGlobalSystemPrompt: { _ in reportIssue("AppSettingsClient.setGlobalSystemPrompt is unimplemented") },
+        setEnabledLocalTools: { _ in reportIssue("AppSettingsClient.setEnabledLocalTools is unimplemented") },
+        setUseServerTools: { _ in reportIssue("AppSettingsClient.setUseServerTools is unimplemented") },
+        setWebSearchEnabled: { _ in reportIssue("AppSettingsClient.setWebSearchEnabled is unimplemented") }
     )
 
     static func live(store: StoreOf<AppSettingsFeature>) -> Self {
@@ -115,7 +115,7 @@ extension AppSettingsDependency: TestDependencyKey {
 extension AppSettingsDependency {
     static let unimplemented = AppSettingsDependency(resolve: {
         @MainActor in
-        XCTFail("AppSettingsDependency.unimplemented is not configured")
+        reportIssue("AppSettingsDependency.unimplemented is not configured")
         return Store(initialState: .init()) { AppSettingsFeature() }
     })
 

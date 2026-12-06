@@ -1,7 +1,7 @@
 import Dependencies
 import Foundation
 import Logging
-import XCTestDynamicOverlay
+import IssueReporting
 
 protocol HistorySyncStateClientType: Sendable {
     func loadCursor(for conversationID: UUID) async -> HistorySyncCursor
@@ -240,34 +240,34 @@ private enum HistorySyncStateClientMetadata {
 
 private struct UnimplementedHistorySyncStateClient: HistorySyncStateClientType {
     func loadCursor(for conversationID: UUID) async -> HistorySyncCursor {
-        XCTFail("historySyncStateClient.loadCursor is unimplemented for conversation: \(conversationID)")
+        reportIssue("historySyncStateClient.loadCursor is unimplemented for conversation: \(conversationID)")
         return HistorySyncCursor()
     }
 
     func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws {
         _ = cursor
-        XCTFail("historySyncStateClient.saveCursor is unimplemented for conversation: \(conversationID)")
+        reportIssue("historySyncStateClient.saveCursor is unimplemented for conversation: \(conversationID)")
     }
 
     func removeCursor(for conversationID: UUID) async throws {
-        XCTFail("historySyncStateClient.removeCursor is unimplemented for conversation: \(conversationID)")
+        reportIssue("historySyncStateClient.removeCursor is unimplemented for conversation: \(conversationID)")
     }
 
     func resetState() async throws {
-        XCTFail("historySyncStateClient.resetState is unimplemented")
+        reportIssue("historySyncStateClient.resetState is unimplemented")
     }
 
     func hasCompletedInitialSync(for conversationID: UUID) async -> Bool {
-        XCTFail("historySyncStateClient.hasCompletedInitialSync is unimplemented for conversation: \(conversationID)")
+        reportIssue("historySyncStateClient.hasCompletedInitialSync is unimplemented for conversation: \(conversationID)")
         return false
     }
 
     func markInitialSyncCompleted(for conversationID: UUID) async throws {
-        XCTFail("historySyncStateClient.markInitialSyncCompleted is unimplemented for conversation: \(conversationID)")
+        reportIssue("historySyncStateClient.markInitialSyncCompleted is unimplemented for conversation: \(conversationID)")
     }
 
     func clearInitialSyncState(for conversationID: UUID) async throws {
-        XCTFail("historySyncStateClient.clearInitialSyncState is unimplemented for conversation: \(conversationID)")
+        reportIssue("historySyncStateClient.clearInitialSyncState is unimplemented for conversation: \(conversationID)")
     }
 }
 

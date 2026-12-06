@@ -7,7 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct ChatSettingsClient: Sendable {
     var activeConversationId: @Sendable @MainActor () -> UUID?
@@ -19,18 +19,18 @@ struct ChatSettingsClient: Sendable {
 extension ChatSettingsClient {
     static let unimplemented = Self(
         activeConversationId: {
-            XCTFail("ChatSettingsClient.activeConversationId is unimplemented")
+            reportIssue("ChatSettingsClient.activeConversationId is unimplemented")
             return nil
         },
         setActiveConversationId: { _ in
-            XCTFail("ChatSettingsClient.setActiveConversationId is unimplemented")
+            reportIssue("ChatSettingsClient.setActiveConversationId is unimplemented")
         },
         isAvatarSurfaceActive: {
-            XCTFail("ChatSettingsClient.isAvatarSurfaceActive is unimplemented")
+            reportIssue("ChatSettingsClient.isAvatarSurfaceActive is unimplemented")
             return false
         },
         setAvatarActive: { _ in
-            XCTFail("ChatSettingsClient.setAvatarActive is unimplemented")
+            reportIssue("ChatSettingsClient.setAvatarActive is unimplemented")
         }
     )
 }

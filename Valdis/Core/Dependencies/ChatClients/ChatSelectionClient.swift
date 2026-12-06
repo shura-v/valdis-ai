@@ -7,7 +7,7 @@
 
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct LlmSelectionContext: Equatable, Sendable {
     var selection: RoleSelectionSnapshot<LLMParams>?
@@ -23,15 +23,15 @@ struct ChatSelectionClient: Sendable {
 extension ChatSelectionClient {
     static let unimplemented = Self(
         llmSelection: {
-            XCTFail("ChatSelectionClient.llmSelection is unimplemented")
+            reportIssue("ChatSelectionClient.llmSelection is unimplemented")
             return nil
         },
         llmProvider: {
-            XCTFail("ChatSelectionClient.llmProvider is unimplemented")
+            reportIssue("ChatSelectionClient.llmProvider is unimplemented")
             return nil
         },
         llmContext: {
-            XCTFail("ChatSelectionClient.llmContext is unimplemented")
+            reportIssue("ChatSelectionClient.llmContext is unimplemented")
             return LlmSelectionContext(selection: nil, provider: nil)
         }
     )

@@ -1,6 +1,6 @@
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct ToolExecutionStatusClient: Sendable {
     var observe: @Sendable (_ conversationID: UUID) async -> AsyncStream<[ToolExecutionStatus]>
@@ -22,11 +22,11 @@ extension ToolExecutionStatusClient {
 
     static let unimplemented = Self(
         observe: { _ in
-            XCTFail("ToolExecutionStatusClient.observe is unimplemented")
+            reportIssue("ToolExecutionStatusClient.observe is unimplemented")
             return AsyncStream { $0.finish() }
         },
         current: { _ in
-            XCTFail("ToolExecutionStatusClient.current is unimplemented")
+            reportIssue("ToolExecutionStatusClient.current is unimplemented")
             return []
         }
     )

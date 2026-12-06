@@ -1,7 +1,7 @@
 import Combine
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct SetupAggregatorClient: Sendable {
     var start: @Sendable () async -> Void
@@ -118,17 +118,17 @@ extension SetupAggregatorClient {
 
     static let unimplemented = Self(
         start: {
-            XCTFail("SetupAggregatorClient.start is unimplemented")
+            reportIssue("SetupAggregatorClient.start is unimplemented")
         },
         stop: {
-            XCTFail("SetupAggregatorClient.stop is unimplemented")
+            reportIssue("SetupAggregatorClient.stop is unimplemented")
         },
         subscribe: {
-            XCTFail("SetupAggregatorClient.subscribe is unimplemented")
+            reportIssue("SetupAggregatorClient.subscribe is unimplemented")
             return AsyncStream { $0.finish() }
         },
         current: {
-            XCTFail("SetupAggregatorClient.current is unimplemented")
+            reportIssue("SetupAggregatorClient.current is unimplemented")
             return SetupAggregator.Snapshot(channels: [:])
         }
     )

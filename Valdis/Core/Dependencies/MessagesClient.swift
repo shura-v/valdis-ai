@@ -7,7 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 struct MessagesClient: Sendable {
     var importMessage: @Sendable (_ dto: MessageDTO) async throws -> Void
@@ -27,46 +27,46 @@ struct MessagesClient: Sendable {
 extension MessagesClient {
     static let unimplemented = Self(
         importMessage: { _ in
-            XCTFail("MessagesClient.importMessage is unimplemented")
+            reportIssue("MessagesClient.importMessage is unimplemented")
         },
         importMessages: { _ in
-            XCTFail("MessagesClient.importMessages is unimplemented")
+            reportIssue("MessagesClient.importMessages is unimplemented")
         },
         upsert: { _ in
-            XCTFail("MessagesClient.upsert is unimplemented")
+            reportIssue("MessagesClient.upsert is unimplemented")
         },
         snapshot: { _ in
-            XCTFail("MessagesClient.snapshot is unimplemented")
+            reportIssue("MessagesClient.snapshot is unimplemented")
             return nil
         },
         updateText: { _, _, _ in
-            XCTFail("MessagesClient.updateText is unimplemented")
+            reportIssue("MessagesClient.updateText is unimplemented")
             return nil
         },
         markDeletedAfter: { _, _ in
-            XCTFail("MessagesClient.markDeletedAfter is unimplemented")
+            reportIssue("MessagesClient.markDeletedAfter is unimplemented")
             return []
         },
         orderedMessages: { _, _, _ in
-            XCTFail("MessagesClient.orderedMessages is unimplemented")
+            reportIssue("MessagesClient.orderedMessages is unimplemented")
             return []
         },
         historySnapshots: { _ in
-            XCTFail("MessagesClient.historySnapshots is unimplemented")
+            reportIssue("MessagesClient.historySnapshots is unimplemented")
             return []
         },
         latestMessages: { _, _ in
-            XCTFail("MessagesClient.latestMessages is unimplemented")
+            reportIssue("MessagesClient.latestMessages is unimplemented")
             return []
         },
         deleteConversation: { _ in
-            XCTFail("MessagesClient.deleteConversation is unimplemented")
+            reportIssue("MessagesClient.deleteConversation is unimplemented")
         },
         delete: { _ in
-            XCTFail("MessagesClient.delete is unimplemented")
+            reportIssue("MessagesClient.delete is unimplemented")
         },
         softDelete: { _, _ in
-            XCTFail("MessagesClient.softDelete is unimplemented")
+            reportIssue("MessagesClient.softDelete is unimplemented")
         }
     )
 }

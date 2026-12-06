@@ -1,7 +1,7 @@
 import CoreLocation
 import Dependencies
 import Foundation
-import XCTestDynamicOverlay
+import IssueReporting
 
 enum LocationAuthorizationStatus: String, Sendable, Equatable {
     case denied
@@ -21,17 +21,17 @@ struct LocationAuthorizationClient: Sendable {
 extension LocationAuthorizationClient {
     static let unimplemented = Self(
         current: {
-            XCTFail("LocationAuthorizationClient.current is unimplemented")
+            reportIssue("LocationAuthorizationClient.current is unimplemented")
             return .denied
         },
         observe: {
-            XCTFail("LocationAuthorizationClient.observe is unimplemented")
+            reportIssue("LocationAuthorizationClient.observe is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }
         },
         requestAuthorization: {
-            XCTFail("LocationAuthorizationClient.requestAuthorization is unimplemented")
+            reportIssue("LocationAuthorizationClient.requestAuthorization is unimplemented")
         }
     )
 
